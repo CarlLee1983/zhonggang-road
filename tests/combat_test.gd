@@ -14,7 +14,7 @@ func _initialize() -> void:
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
-		_test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
+		_test_boss_rewards, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
 	]
 	for test: Callable in tests:
 		if test.call() != true:
@@ -343,24 +343,33 @@ func _test_river_purchases() -> bool:
 	_expect(not outside_message.is_empty() and game.cash == 0 and game.hero.hp == 100, "station rejects purchases")
 	_reach_river(game)
 	game.hero.hp = 20
-	for index in [-1, 3]:
+	for index in [-1, 5]:
 		var invalid_message: String = game.buy(index)
 		_expect(not invalid_message.is_empty() and game.cash == 700 and game.hero.hp == 20, "invalid menu selection leaves wallet and health intact")
 	var heal_message: String = game.buy(0)
 	_expect(not heal_message.is_empty() and game.cash == 610 and game.hero.hp == 60, "tea heals 40 HP and costs NT$90")
 	game.buy(1)
-	_expect(game.cash == 370 and game.hero.hp == 125 and game.hero.max_hp == 125, "meal increases max HP and fully heals")
+	_expect(game.cash == 370 and game.hero.hp == 115 and game.hero.max_hp == 115, "meal increases max HP and fully heals")
 	game.buy(0)
 	game.buy(1)
-	_expect(game.cash == 370 and game.hero.max_hp == 125, "full health and the max HP cap prevent waste")
+	_expect(game.cash == 370 and game.hero.max_hp == 115, "full health and the max HP cap prevent waste")
 	game.buy(2)
-	_expect(game.cash == 50 and game.attack_bonus == 10, "snack upgrades attacks and deducts its price")
+	_expect(game.cash == 50 and game.attack_bonus == 3, "snack upgrades attacks and deducts its price")
 	game.cash = 320
 	game.buy(2)
-	_expect(game.cash == 320 and game.attack_bonus == 10, "repeat attack upgrades do not charge")
+	_expect(game.cash == 320 and game.attack_bonus == 3, "repeat attack upgrades do not charge")
 	game.hero.hp = 110
 	game.buy(0)
-	_expect(game.cash == 230 and game.hero.hp == 125, "healing tops out at the upgraded max HP")
+	_expect(game.cash == 230 and game.hero.hp == 115, "healing tops out at the upgraded max HP")
+	game.cash = 400
+	game.buy(3)
+	game.buy(4)
+	_expect(game.cash == 70 and game.supply_damage_scale == 0.8 and game.supply_attack_scale == 1.2,
+		"both next-fight snacks can be purchased and active together")
+	game.cash = 400
+	game.buy(3)
+	game.buy(4)
+	_expect(game.cash == 400, "the same rest stop rejects repeat tactical purchases")
 	game.cash = 89
 	game.hero.hp = 90
 	game.buy(0)
@@ -386,7 +395,7 @@ func _test_market_boss() -> bool:
 	_walk_to_exit(game)
 	_fight_encounter(game, true)
 	_expect(game.state == "clear" and game.enemies.is_empty() and game.hero.hp > 0, "held kick with purchased upgrades clears the market")
-	game.retry_river()
+	game.retry_checkpoint()
 	_expect(game.state == "clear" and game.stage == 3, "retry leaves the cleared market awaiting the exit")
 	_walk_to_exit(game)
 	_expect(game.state == "fight" and game.stage == 4, "the right exit from the market opens chapter two")
@@ -396,23 +405,85 @@ func _test_market_boss() -> bool:
 func _test_market_retry() -> bool:
 	var game := Combat.new()
 	_reach_river(game)
-	game.buy(1)
+	var river_wallet := game.cash
+	var wallet := 700
+	game.cash = wallet
+	game.hero.hp = 72
 	game.buy(2)
-	game.retry_river()
-	_expect(game.cash == 140 and game.hero.max_hp == 125, "retry during rest preserves upgrades and wallet")
-	for attempt in range(2):
-		_walk_to_exit(game)
-		_expect(game.stage == 3 and game.enemies[0].hp == 300, "entering the market starts a fresh boss fight")
-		game.retry_river()
-		_expect(game.state == "fight" and game.stage == 3, "retry during combat leaves the encounter active")
+	game.buy(3)
+	game.buy(4)
+	_walk_to_exit(game)
+	_expect(game.enemies[0].hp == 300 and game.hero.hp == 72, "the market begins at the player's entry health")
+	for attempt in range(1, 5):
+		var initial_hp := game.hero.hp
+		for frame in range(300):
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			if game.hero.hp < initial_hp:
+				break
+		_expect(initial_hp - game.hero.hp == 12, "the first sidekick deals 12 HP with the defensive snack")
 		_wait_for_loss(game)
-		_expect(game.state == "lost" and game.hero.hp == 0, "an undefended hero loses at the market")
-		game.retry_river()
-		_expect(game.stage == 2 and game.started and game.state == "rest" and game.enemies.is_empty(), "market retry returns to an active river rest")
-		_expect(game.cash == 700 and game.hero.hp == 100 and game.hero.max_hp == 100 and game.attack_bonus == 0, "market retry restores the river wallet and base full health")
-		game.buy(1)
-		game.buy(2)
-		_expect(game.cash == 140 and game.attack_bonus == 10, "a retry allows upgrades to be repurchased")
+		_expect(game.state == "lost" and game.hero.hp == 0, "idle play loses the boss challenge")
+		_expect(game.can_accept_boss_assistance() == (attempt >= 3), "boss aid is offered after three losses even after a return to the stall")
+		if attempt < 3:
+			game.retry_boss(true)
+			_expect(game.state == "lost", "early assistance leaves the failed fight unchanged")
+		if attempt == 2:
+			game.retry_checkpoint()
+			_expect(game.stage == 2 and game.started and game.state == "rest" and game.enemies.is_empty(),
+				"returning to the river skips the streets and restores an active rest stop")
+			_expect(game.cash == river_wallet and game.attack_bonus == 0 and game.hero.hp == 100
+				and game.supply_damage_scale == 1.0 and game.supply_attack_scale == 1.0,
+				"returning to the stall restores the pre-purchase wallet, growth, health and supplies")
+			game.cash = wallet
+			game.hero.hp = 72
+			game.buy(2)
+			game.buy(3)
+			game.buy(4)
+			_walk_to_exit(game)
+		elif attempt < 4:
+			game.retry_boss()
+		_expect(game.cash == wallet - 650 and game.attack_bonus == 3, "boss retries preserve purchases or allow buying them again")
+		if attempt < 4:
+			_expect(game.stage == 3 and game.state == "fight" and game.enemies[0].hp == 300
+				and game.hero.hp == 72 and not game.boss_assisted and not game.market.enraged,
+				"immediate retry restores entry life and restarts the boss at full health in phase one")
+	game.retry_boss(true)
+	_expect(game.hero.hp == 100 and game.boss_assisted, "accepted boss aid retries at full health")
+	for frame in range(300):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if game.hero.hp < 100:
+			break
+	_expect(game.hero.hp == 90, "defensive snack and aid multiply to 68 percent received damage")
+	_wait_for_loss(game)
+	game.retry_boss()
+	_expect(game.hero.hp == 100 and game.boss_assisted, "aid persists for retries of the same boss")
+	game.hero.pos.x = game.enemies[0].pos.x - 135.0
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(game.enemies[0].hp == 292, "upgraded kick and the offensive snack still stack after a retry")
+	_fight_encounter(game, false, true)
+	_expect(game.state == "clear" and game.cash == wallet - 350 and not game.boss_assisted
+		and game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
+		"boss victory awards the same cash and ends aid and next-fight effects")
+	return true
+
+
+func _test_boss_rewards() -> bool:
+	var game := _enter_market()
+	var wallet := game.cash
+	game.hero.hp = 61
+	game.enemies[0].hp = 1
+	for frame in range(240):
+		if game.state != "fight":
+			break
+		game.step(FRAME, Vector2.RIGHT, false, true, false)
+	var victory_hp := game.hero.hp
+	_expect(game.state == "clear" and game.cash == wallet + 300 and victory_hp == 91,
+		"defeating the first boss immediately pays $300 and heals 30 HP")
+	for frame in 90:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_walk_to_exit(game)
+	_expect(game.stage == 4 and game.cash == wallet + 300 and game.hero.hp == victory_hp,
+		"waiting and exiting after a boss victory do not award the reward again")
 	return true
 
 
@@ -433,7 +504,7 @@ func _test_checkpoint_retry() -> bool:
 	var entry_cash: int = game.cash
 	game.buy(1)
 	game.buy(2)
-	_expect(game.cash == entry_cash and game.hero.max_hp == 125 and game.attack_bonus == 10, "a second rest in the same chapter keeps purchase limits")
+	_expect(game.cash == entry_cash and game.hero.max_hp == 115 and game.attack_bonus == 3, "a second rest in the same chapter keeps purchase limits")
 	for attempt in range(2):
 		game.hero.hp = 30
 		game.buy(0)
@@ -443,7 +514,7 @@ func _test_checkpoint_retry() -> bool:
 		_expect(game.state == "lost", "the science museum boss can defeat an undefended hero")
 		game.retry_checkpoint()
 		_expect(game.stage == 5 and game.state == "rest" and game.cash == entry_cash, "retry restores the park checkpoint's wallet on each attempt")
-		_expect(game.hero.hp == 125 and game.hero.max_hp == 125 and game.attack_bonus == 10, "retry retains prior upgrades and restores HP")
+		_expect(game.hero.hp == 115 and game.hero.max_hp == 115 and game.attack_bonus == 3, "retry retains prior upgrades and restores HP")
 		game.buy(1)
 		game.buy(2)
 		_expect(game.cash == entry_cash, "retry restores purchase limits from the checkpoint's entry")
@@ -465,11 +536,11 @@ func _test_later_upgrades_and_fight_retry() -> bool:
 	for attempt in range(2):
 		game.buy(1)
 		game.buy(2)
-		_expect(game.cash == entry_cash - 560 and game.hero.hp == 150 and game.hero.max_hp == 150 and game.attack_bonus == 20,
+		_expect(game.cash == entry_cash - 560 and game.hero.hp == 130 and game.hero.max_hp == 130 and game.attack_bonus == 6,
 			"a new chapter allows both upgrades again")
 		game.buy(1)
 		game.buy(2)
-		_expect(game.cash == entry_cash - 560 and game.hero.max_hp == 150 and game.attack_bonus == 20,
+		_expect(game.cash == entry_cash - 560 and game.hero.max_hp == 130 and game.attack_bonus == 6,
 			"chapter two rejects repeat upgrades")
 		_walk_to_exit(game)
 		_fight_encounter(game, false, true)
@@ -481,7 +552,7 @@ func _test_later_upgrades_and_fight_retry() -> bool:
 		game.retry_checkpoint()
 		_expect(game.state == "rest" and game.stage == 8 and game.cash == entry_cash,
 			"standard fight retry undoes spending and rewards since the last rest")
-		_expect(game.hero.hp == 125 and game.hero.max_hp == 125 and game.attack_bonus == 10,
+		_expect(game.hero.hp == 115 and game.hero.max_hp == 115 and game.attack_bonus == 3,
 			"standard fight retry retains upgrades from earlier chapters")
 	return true
 

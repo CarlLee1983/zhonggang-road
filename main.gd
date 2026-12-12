@@ -25,8 +25,9 @@ const KEYS = {
 	"west": [KEY_A, KEY_LEFT], "east": [KEY_D, KEY_RIGHT],
 	"north": [KEY_W, KEY_UP], "south": [KEY_S, KEY_DOWN],
 	"punch": [KEY_J], "kick": [KEY_K], "hop": [KEY_SPACE],
-	"interact": [KEY_E], "checkpoint": [KEY_C],
+	"interact": [KEY_E], "checkpoint": [KEY_C], "return_to_shop": [KEY_B],
 	"item1": [KEY_1], "item2": [KEY_2], "item3": [KEY_3],
+	"item4": [KEY_4], "item5": [KEY_5],
 	"mute": [KEY_M],
 	"retry": [KEY_R], "pause_game": [KEY_P], "back": [KEY_ESCAPE],
 }
@@ -84,11 +85,18 @@ func _physics_process(dt: float) -> void:
 	if Input.is_action_just_pressed("mute"):
 		quiet = not quiet
 		sound.set_quiet(quiet)
-	var assisted_retry := game.can_accept_street_assistance() and Input.is_action_just_pressed("interact")
+	var boss_retry := game.can_retry_boss()
+	var assisted_retry := (game.can_accept_street_assistance() or game.can_accept_boss_assistance()) \
+		and Input.is_action_just_pressed("interact")
 	var retry := assisted_retry or (Input.is_action_just_pressed("checkpoint") and game.state == "lost"
 		and (game.checkpoint_stage > 0 or game.station != null))
-	if Input.is_action_just_pressed("retry") or retry:
-		if retry:
+	var return_to_shop := boss_retry and Input.is_action_just_pressed("return_to_shop")
+	if Input.is_action_just_pressed("retry") or retry or return_to_shop:
+		if return_to_shop:
+			game.retry_checkpoint()
+		elif retry and boss_retry:
+			game.retry_boss(assisted_retry)
+		elif retry:
 			game.retry_checkpoint(assisted_retry)
 		else:
 			game.reset()
@@ -100,7 +108,7 @@ func _physics_process(dt: float) -> void:
 			buffered[key] = 0.0
 		paused = false
 		sound.set_paused(false)
-		sound.set_scene(Route.STOPS[game.stage].chapter, Route.STOPS[game.stage].type if retry else "lost")
+		sound.set_scene(Route.STOPS[game.stage].chapter, Route.STOPS[game.stage].type if retry or return_to_shop else "lost")
 		camera_x = 0
 		impact = 0
 		transition = 0
@@ -187,6 +195,11 @@ func _physics_process(dt: float) -> void:
 			street_reward_time = 2.0
 			if game.state != "clear":
 				sound.cue("clear")
+	if previous == "fight" and game.state == "clear" and Route.STOPS[stage].type == "boss":
+		street_reward = "頭目擊敗  +$%d" % (game.cash - cash)
+		if game.hero.hp > hp:
+			street_reward += "  +%d HP" % (game.hero.hp - hp)
+		street_reward_time = 2.0
 	if game.attack_count != attack_count:
 		buffered.punch = 0.0
 		buffered.kick = 0.0
@@ -393,22 +406,33 @@ func _draw_chief() -> void:
 	chief.draw_texture_rect_region(sheet, Rect2(-pivot, -228, 240, 240), crop, tint)
 
 func _draw_shop() -> void:
-	draw_rect(Rect2(0, 0, 1280, 720), Color("0c12378c"))
-	draw_rect(Rect2(296, 142, 692, 448), INK)
-	draw_rect(Rect2(290, 136, 692, 448), MINT)
-	draw_rect(Rect2(295, 141, 682, 438), INK)
-	_label(Route.STOPS[game.stage].name + "小吃", Vector2(327, 196), 36, GOLD)
-	_label("$ %d" % game.cash, Vector2(832, 195), 30, GOLD)
-	_label("體力  %d / %d      攻擊  +%d" % [game.hero.hp, game.hero.max_hp, game.attack_bonus], Vector2(329, 236), 21, MINT)
+	draw_rect(Rect2(0, 0, 1280, 720), Color("0c1237a8"))
+	draw_rect(Rect2(259, 91, 776, 550), Color("090c23"))
+	draw_rect(Rect2(252, 84, 776, 550), MINT)
+	draw_rect(Rect2(256, 88, 768, 542), INK)
+	draw_rect(Rect2(256, 88, 768, 5), GOLD)
+	_label(Route.STOPS[game.stage].name + "小吃", Vector2(282, 140), 36, GOLD)
+	_right("$ %d" % game.cash, 997, 140, 32, GOLD)
+	_label("體力  %d / %d     攻擊  +%d" % [game.hero.hp, game.hero.max_hp, game.attack_bonus], Vector2(284, 181), 22, MINT)
 	for i in Combat.MENU.size():
 		var food: Dictionary = Combat.MENU[i]
-		var y := 292 + i * 65
-		draw_rect(Rect2(325, y - 37, 623, 54), Color("272d4a"))
-		_label("[%d]  %s" % [i + 1, food.name], Vector2(338, y), 23)
-		_label(food.description, Vector2(518, y), 19, MINT)
-		_label("$%d" % food.price, Vector2(864, y), 22, GOLD)
-	_label(receipt, Vector2(329, 488), 22, GOLD)
-	_label("按 1、2、3 購買       E / Esc  離開", Vector2(329, 550), 20)
+		var blocker := game.purchase_blocker(i)
+		var available := blocker.is_empty()
+		var accent := MINT if available else Color("a7afc3")
+		var y := 201 + i * 62
+		draw_rect(Rect2(280, y, 720, 54), Color("272d4a") if available else Color("22263e"))
+		draw_rect(Rect2(280, y, 4, 54), accent)
+		draw_rect(Rect2(294, y + 10, 34, 34), accent)
+		draw_string(font, Vector2(304, y + 35), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, INK)
+		_label(food.name, Vector2(344, y + 35), 24, Color.WHITE if available else accent)
+		_label(food.description, Vector2(513, y + 34), 20, accent)
+		if not available:
+			_right(blocker, 899, y + 34, 17, accent)
+		_right("$%d" % food.price, 981, y + 35, 23, GOLD if available else accent)
+	_label(receipt, Vector2(284, 549), 22, GOLD)
+	_label("1–5  購買", Vector2(284, 597), 20)
+	_right("E / Esc  離開", 994, 597, 20)
+
 
 func _label(value: String, pos: Vector2, size: int, color := Color.WHITE) -> void:
 	draw_string_outline(font, pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, INK)
@@ -446,8 +470,15 @@ func _hud() -> void:
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
 	if game.station != null:
 		_draw_station_progress()
-		if game.station.assisted:
-			_label("援助中  減傷 15%", Vector2(110, 136), 18, MINT)
+	if game.boss_assisted or (game.station != null and game.station.assisted):
+		_label("援助中  減傷 15%", Vector2(110, 136), 18, MINT)
+	if game.supply_attack_scale > 1.0 or game.supply_damage_scale < 1.0:
+		var supplies := PackedStringArray()
+		if game.supply_attack_scale > 1.0:
+			supplies.append("攻擊 +20%")
+		if game.supply_damage_scale < 1.0:
+			supplies.append("減傷 20%")
+		_label("補給  " + "  /  ".join(supplies), Vector2(110, 161), 18, MINT)
 	if street_reward_time > 0.0:
 		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
 		_center(street_reward, 119, 19, MINT)
@@ -527,6 +558,12 @@ func _overlay(stop: Dictionary) -> void:
 	else:
 		_center("再來一場！", 346, 56, GOLD)
 		var hint := "R  從車站開始"
+		if game.can_retry_boss():
+			_center("C  立即再戰     B  返回%s補給     R  從車站開始" % Route.STOPS[game.checkpoint_stage].name,
+				408, 26)
+			if game.can_accept_boss_assistance():
+				_center("E  接受援助   /   滿血再戰、本場減傷 15%", 461, 23, MINT)
+			return
 		if game.station != null:
 			var retry_label := "C  援助重試" if game.station.assisted else "C  重試本站"
 			hint = retry_label + "     " + hint

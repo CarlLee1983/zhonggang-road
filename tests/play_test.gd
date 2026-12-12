@@ -105,9 +105,9 @@ func _play(main: Node) -> bool:
 	_expect(game.hero.pos == river_pos, "shop blocks movement")
 	await _tap(KEY_2)
 	await _tap(KEY_3)
-	_expect(game.cash == 140 and game.attack_bonus == 10 and game.hero.max_hp == 125, "buy two upgrades")
+	_expect(game.cash == 140 and game.attack_bonus == 3 and game.hero.max_hp == 115, "buy two upgrades")
 	await _tap(KEY_3)
-	_expect(game.cash == 140 and game.attack_bonus == 10, "repeat purchase rejected")
+	_expect(game.cash == 140 and game.attack_bonus == 3, "repeat purchase rejected")
 	await _tap(KEY_ESCAPE)
 	_expect(not main.shopping and not main.paused, "escape closes shop")
 	await _right_until(game, 3)
@@ -117,15 +117,34 @@ func _play(main: Node) -> bool:
 			break
 	_expect(game.state == "lost", "boss punishes idle hero")
 	await _tap(KEY_C)
-	_expect(game.state == "rest" and game.cash == 700 and game.attack_bonus == 0, "river retry")
+	if not _expect(game.state == "fight" and game.stage == 3 and game.cash == 140
+			and game.attack_bonus == 3 and game.hero.hp == 115 and game.enemies[0].hp == 300,
+			"C immediately restarts the market with purchases intact"):
+		return false
+	for i in 1800:
+		await physics_frame
+		if game.state == "lost":
+			break
+	await _tap(KEY_B)
+	_expect(game.state == "rest" and game.cash == 700 and game.attack_bonus == 0, "B returns to the river and restores the pre-purchase wallet")
 	await _walk_to_stall(game)
 	await _tap(KEY_E)
 	await _tap(KEY_2)
 	await _tap(KEY_3)
 	await _tap(KEY_E)
 	await _right_until(game, 3)
+	for i in 1800:
+		await physics_frame
+		if game.state == "lost":
+			break
+	if not _expect(game.state == "lost", "third idle attempt loses at the market"):
+		return false
+	await _tap(KEY_E)
+	if not _expect(game.state == "fight" and game.boss_assisted and game.hero.hp == 115,
+			"E accepts the boss aid offer and retries immediately"):
+		return false
 	await _fight(game, true)
-	_expect(game.state == "clear", "upgraded player clears market and campaign continues")
+	_expect(game.state == "clear" and not game.boss_assisted, "the upgraded player defeats the market boss and aid ends")
 	_key(KEY_J, true)
 	_key(KEY_A, true)
 	_key(KEY_D, true)
@@ -262,7 +281,7 @@ func _fight(game: RefCounted, boss: bool) -> void:
 	for key in held:
 		_key(key, false)
 
-func _campaign(main: Node) -> bool:
+func _campaign(main: Node, strategy: String) -> bool:
 	var game = main.game
 	await _tap(KEY_R)
 	if not _expect(game.stage == 0 and not game.started, "campaign begins at the station"):
@@ -276,6 +295,10 @@ func _campaign(main: Node) -> bool:
 		if stop.type == "rest":
 			if not _expect(game.state == "rest", "%s is a rest stop" % label):
 				return false
+			if strategy == "skill":
+				if not await _right_until(game, stage + 1):
+					return false
+				continue
 			await _walk_to_stall(game)
 			await _tap(KEY_E)
 			if not _expect(main.shopping, "E opens shop at %s" % label):
@@ -284,20 +307,32 @@ func _campaign(main: Node) -> bool:
 			var hp_before: int = game.hero.max_hp
 			var attack_before: int = game.attack_bonus
 			var cash_before: int = game.cash
+			var buys_snack: bool = strategy == "growth" or stop.chapter % 2 == 1
 			await _tap(KEY_2)
-			await _tap(KEY_3)
-			if not _expect(game.hero.max_hp == hp_before + (25 if new_chapter else 0)
-					and game.attack_bonus == attack_before + (10 if new_chapter else 0)
-					and game.cash == cash_before - (560 if new_chapter else 0),
+			if buys_snack:
+				await _tap(KEY_3)
+			var upgrade_cost := (560 if buys_snack else 240) if new_chapter else 0
+			if not _expect(game.hero.max_hp == hp_before + (15 if new_chapter else 0)
+					and game.attack_bonus == attack_before + (3 if new_chapter and buys_snack else 0)
+					and game.cash == cash_before - upgrade_cost,
 					"one set of paid upgrades per chapter at %s" % label):
 				return false
 			upgraded_chapter = stop.chapter
-			if not new_chapter:
+			if strategy == "general" and stage == 5:
+				var cash_before_supplies: int = game.cash
+				await _tap(KEY_4)
+				await _tap(KEY_5)
+				_expect(game.cash == cash_before_supplies - 330 and game.supply_attack_scale == 1.2
+					and game.supply_damage_scale == 0.8, "4 and 5 buy both tactical dishes at the park")
+				var cash_after_supplies: int = game.cash
+				await _tap(KEY_4)
+				await _tap(KEY_5)
+				_expect(game.cash == cash_after_supplies, "4 and 5 respect per-stall purchase limits")
+			if strategy == "general" and game.hero.hp < game.hero.max_hp:
 				var cash_before_heal: int = game.cash
 				var expected_hp: int = mini(game.hero.hp + 40, game.hero.max_hp)
-				var heal_cost := 90 if game.hero.hp < game.hero.max_hp else 0
 				await _tap(KEY_1)
-				if not _expect(game.hero.hp == expected_hp and game.cash == cash_before_heal - heal_cost,
+				if not _expect(game.hero.hp == expected_hp and game.cash == cash_before_heal - 90,
 						"1 pays for healing when wounded at %s" % label):
 					return false
 			await _tap(KEY_E)
@@ -311,6 +346,10 @@ func _campaign(main: Node) -> bool:
 				return false
 		if stage < Route.STOPS.size() - 1 and not await _right_until(game, stage + 1):
 			return false
+	var expected_hp := 100 if strategy == "skill" else 220
+	var expected_attack: int = [0, 12, 24][["skill", "general", "growth"].find(strategy)]
+	_expect(game.hero.max_hp == expected_hp and game.attack_bonus == expected_attack,
+		"%s route reached the ending with its expected growth" % strategy)
 	await _tap(KEY_D)
 	_expect(game.state == "won" and game.stage == 27, "right stays at final victory")
 	await _tap(KEY_R)
@@ -323,10 +362,11 @@ func _run() -> void:
 	var main := preload("res://main.tscn").instantiate()
 	root.add_child(main)
 	await physics_frame
-	if _expect(await _play(main), "first chapter controls test completes"):
+	_expect(await _play(main), "first chapter controls test completes")
+	for strategy in ["skill", "general", "growth"]:
 		var before_campaign := failures
-		if not await _campaign(main) and failures == before_campaign:
-			_expect(false, "campaign test stopped unexpectedly")
+		if not await _campaign(main, strategy) and failures == before_campaign:
+			_expect(false, "%s campaign stopped unexpectedly" % strategy)
 	await _street_assistance(main)
 	# Fixed FPS advances simulation faster than the audio mixer. Drain queued voices.
 	main.queue_free()

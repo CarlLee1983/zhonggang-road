@@ -13,8 +13,10 @@ const STREET_CLEAR_CASH := 120
 const STREET_CLEAR_HEAL := 10
 const MENU := [
 	{"name": "珍珠奶茶", "price": 90, "description": "最多回復 40 HP"},
-	{"name": "雞排便當", "price": 240, "description": "上限 +25 並回滿，每章限一次"},
-	{"name": "辣味鹽酥雞", "price": 320, "description": "攻擊 +10，每章限一次"},
+	{"name": "雞排便當", "price": 240, "description": "上限 +15 並回滿・每章一次"},
+	{"name": "辣味鹽酥雞", "price": 320, "description": "攻擊 +3・每章一次"},
+	{"name": "大腸包小腸", "price": 150, "description": "下場減傷 20%・本站一次"},
+	{"name": "台中太陽餅", "price": 180, "description": "下場攻擊 +20%・本站一次"},
 ]
 
 # Each wave lists starting feet, HP, sprite kind, and attack style.
@@ -120,6 +122,9 @@ var supply_attack_scale := 1.0
 var supply_damage_scale := 1.0
 var checkpoint_stage := 0
 var _checkpoint: Dictionary = {}
+var _boss_entry: Dictionary = {}
+var _boss_failures := 0
+var boss_assisted := false
 var _meal_chapter := 0
 var _snack_chapter := 0
 var _jump_velocity: float
@@ -139,6 +144,9 @@ func reset() -> void:
 	supply_damage_scale = 1.0
 	checkpoint_stage = 0
 	_checkpoint.clear()
+	_boss_entry.clear()
+	_boss_failures = 0
+	boss_assisted = false
 	_meal_chapter = 0
 	_snack_chapter = 0
 	hero = Fighter.new(Vector2(300.0, 600.0), HERO_BASE_HP, 0, 1)
@@ -207,22 +215,27 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 				supply_damage_scale = 1.0
 			stage += 1
 			if leaving_boss:
-				hero.hp = mini(hero.hp + 30, hero.max_hp)
+				_boss_entry.clear()
+				_boss_failures = 0
 			_load_encounter()
+			if Route.STOPS[stage].type == "boss":
+				_boss_entry = _progress_snapshot()
 			if state == "rest":
-				if stage > 2:
-					hero.hp = maxi(hero.hp, ceili(hero.max_hp * 0.7))
+				hero.hp = maxi(hero.hp, ceili(hero.max_hp * 0.7))
 				checkpoint_stage = stage
-				_checkpoint = {
-					"cash": cash, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
-					"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
-				}
+				_checkpoint = _progress_snapshot()
 		return
 
 	if station != null:
 		return
 
 	if enemies.is_empty():
+		if Route.STOPS[stage].type == "boss":
+			cash += 300
+			hero.hp = mini(hero.max_hp, hero.hp + 30)
+			boss_assisted = false
+			supply_attack_scale = 1.0
+			supply_damage_scale = 1.0
 		state = "won" if stage == Route.STOPS.size() - 1 else "clear"
 		return
 
@@ -230,42 +243,97 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 		_step_enemy(enemy, dt)
 		if hero.hp == 0:
 			state = "lost"
+			if Route.STOPS[stage].type == "boss":
+				_boss_failures += 1
 			return
 
 
-func buy(index: int) -> String:
+func purchase_blocker(index: int) -> String:
 	if state != "rest":
-		return "補給站才有販售。"
+		return "補給站才有販售"
 	if index < 0 or index >= MENU.size():
-		return "沒有這項餐點。"
-	var item: Dictionary = MENU[index]
-	var price: int = item["price"]
+		return "沒有這項餐點"
 	var chapter: int = Route.STOPS[stage].chapter
-	if cash < price:
-		return "現金不足。"
 	match index:
 		0:
 			if hero.hp == hero.max_hp:
-				return "生命值已滿。"
-			hero.hp = mini(hero.hp + 40, hero.max_hp)
+				return "生命值已滿"
 		1:
 			if _meal_chapter == chapter:
-				return "本章已享用雞排便當。"
-			_meal_chapter = chapter
-			hero.max_hp += 25
-			hero.hp = hero.max_hp
+				return "本章已購買"
 		2:
 			if _snack_chapter == chapter:
-				return "本章已享用辣味鹽酥雞。"
+				return "本章已購買"
+		3:
+			if supply_damage_scale < 1.0:
+				return "本站已購買"
+		4:
+			if supply_attack_scale > 1.0:
+				return "本站已購買"
+	if cash < MENU[index].price:
+		return "現金不足"
+	return ""
+
+
+func buy(index: int) -> String:
+	var blocker := purchase_blocker(index)
+	if not blocker.is_empty():
+		return blocker
+	var item: Dictionary = MENU[index]
+	var chapter: int = Route.STOPS[stage].chapter
+	match index:
+		0:
+			hero.hp = mini(hero.hp + 40, hero.max_hp)
+		1:
+			_meal_chapter = chapter
+			hero.max_hp += 15
+			hero.hp = hero.max_hp
+		2:
 			_snack_chapter = chapter
-			attack_bonus += 10
-	cash -= price
-	return "已購買%s。%s" % [item["name"], item["description"]]
+			attack_bonus += 3
+		3:
+			supply_damage_scale = 0.8
+		4:
+			supply_attack_scale = 1.2
+	cash -= item.price
+	return "已購買 %s" % item.name
 
 
-func retry_river() -> void:
-	if stage == 3:
-		retry_checkpoint()
+func _progress_snapshot() -> Dictionary:
+	return {
+		"cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
+		"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
+		"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
+	}
+
+
+func _restore_progress(progress: Dictionary) -> void:
+	cash = progress.cash
+	hero.hp = progress.hp
+	hero.max_hp = progress.max_hp
+	attack_bonus = progress.attack_bonus
+	_meal_chapter = progress.meal_chapter
+	_snack_chapter = progress.snack_chapter
+	supply_attack_scale = progress.supply_attack_scale
+	supply_damage_scale = progress.supply_damage_scale
+
+
+func can_retry_boss() -> bool:
+	return state == "lost" and Route.STOPS[stage].type == "boss"
+
+
+func can_accept_boss_assistance() -> bool:
+	return can_retry_boss() and _boss_failures >= 3 and not boss_assisted
+
+
+func retry_boss(with_assistance := false) -> void:
+	if not can_retry_boss() or (with_assistance and not can_accept_boss_assistance()):
+		return
+	boss_assisted = boss_assisted or with_assistance
+	_restore_progress(_boss_entry)
+	if boss_assisted:
+		hero.hp = hero.max_hp
+	_load_encounter()
 
 
 func can_accept_street_assistance() -> bool:
@@ -289,11 +357,7 @@ func retry_checkpoint(with_assistance := false) -> void:
 		reset()
 		return
 	stage = checkpoint_stage
-	cash = _checkpoint.cash
-	attack_bonus = _checkpoint.attack_bonus
-	_meal_chapter = _checkpoint.meal_chapter
-	_snack_chapter = _checkpoint.snack_chapter
-	hero.max_hp = _checkpoint.max_hp
+	_restore_progress(_checkpoint)
 	hero.hp = hero.max_hp
 	_load_encounter()
 
@@ -356,9 +420,7 @@ func _hero_attack(kick: bool) -> void:
 		if enemy.hp == 0:
 			if station != null:
 				enemy.pose = "defeated"
-			elif enemy.kind == 3 and stage > 3:
-				cash += 300
-			else:
+			elif enemy.kind != 3:
 				cash += 100 if enemy.kind == 1 else 150
 			enemies.remove_at(index)
 
@@ -579,7 +641,7 @@ func _in_reach(attacker: Fighter, target: Fighter, distance: float, lane: float)
 func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int, immunity: float) -> void:
 	if target == hero:
 		var scale := supply_damage_scale
-		if station != null and station.assisted:
+		if boss_assisted or (station != null and station.assisted):
 			scale *= 0.85
 		damage = roundi(damage * scale)
 	target.hp = maxi(0, target.hp - damage)
