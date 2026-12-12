@@ -58,7 +58,7 @@
 
 ## 驗證
 
-從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
+從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。街景測試需要圖形視窗，會檢查第三至八章的 18 站畫面與街道折返。全程鍵盤測試分別採用不購物、選擇性購物、買齊永久升級三種玩法。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
 
 ```sh
 godot --headless --import
@@ -67,13 +67,16 @@ godot --headless --script tests/route_test.gd
 godot --headless --script tests/combat_test.gd
 godot --headless --script tests/music_test.gd
 godot --headless --script tests/font_test.gd
+godot --headless --script tests/chapter_boss_test.gd
+godot --headless --fixed-fps 60 --script tests/ending_test.gd
+godot --mute-audio --script tests/scenery_test.gd
 godot --headless --fixed-fps 60 --script tests/play_test.gd
 godot --path .
 ```
 
 開發版在終端機以 `[station]` 記錄各站街戰開場、遭遇、清場、出口及戰敗。有效時間包含戰鬥與前進至新路段的時間，停留、折返及重試各自記錄。
 
-route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 播放舊城風雲與不夜商圈十站的原創配樂與環境音，依戰況混音並合成音效。可用 Python 3 與 FFmpeg 執行 `python3 assets/audio/render_station.py` 重建七站音軌，或加上素材前綴（例如 `market`）只重建單站。不夜商圈的三站使用 `python3 assets/audio/render_night_district.py`，可指定 `sogo`、`dinghe` 或 `executive`。美術素材與生成提示詞位於 assets。
+route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 播放全八章的原創配樂與環境音，依戰況混音並合成音效。可用 Python 3 與 FFmpeg 執行 `python3 assets/audio/render_station.py` 重建七站音軌，或加上素材前綴（例如 `market`）只重建單站。不夜商圈的三站使用 `python3 assets/audio/render_night_district.py`，可指定 `sogo`、`dinghe` 或 `executive`。第三至八章請用 `python3 assets/audio/render_west.py`，可指定單站檔名前綴或 `ending` 重建結局曲和尾奏。美術素材與生成提示詞位於 assets。
 
 ## GitHub Pages
 
