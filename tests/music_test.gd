@@ -85,6 +85,25 @@ func _test_music() -> bool:
 	sound.cue("hit")
 	_expect(music.volume_linear > 0.0 and hit.playing, "unmuting restores music and cues")
 
+	sound.set_scene(1, "boss")
+	var market_music := music.stream as AudioStreamWAV
+	var market_volume := music.volume_db
+	await create_timer(0.25).timeout
+	var market_position := music.get_playback_position()
+	sound.set_market_mix(true, true, 0.0)
+	var enraged_music := music.stream as AudioStreamWAV
+	await create_timer(0.10).timeout
+	_expect(enraged_music.data != market_music.data and enraged_music.get_length() == market_music.get_length()
+		and music.get_playback_position() >= market_position - 0.04, "market rage changes arrangement at the current musical position")
+	_expect(is_equal_approx(market_volume - music.volume_db, 5.0), "tornado warnings duck the market music by 5 dB")
+	sound.set_market_mix(true, false, 0.2)
+	_expect(is_equal_approx(market_volume - music.volume_db, 2.5), "the market soundtrack fades back after the tell")
+	sound.set_market_mix(true, false, 0.2)
+	_expect(is_equal_approx(market_volume, music.volume_db), "the market soundtrack restores full volume within 0.4 seconds")
+	sound.set_scene(1, "rest")
+	sound.set_scene(1, "boss")
+	_expect(music.stream == market_music and is_equal_approx(music.volume_db, market_volume), "retrying the market clears rage music and ducking")
+
 	sound.set_scene(8, "lost")
 	_expect(not music.playing, "loss stops background music")
 	sound.set_scene(8, "won")

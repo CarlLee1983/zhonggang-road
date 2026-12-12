@@ -124,13 +124,8 @@ func _play(main: Node) -> bool:
 	await _tap(KEY_3)
 	await _tap(KEY_E)
 	await _right_until(game, 3)
-	_key(KEY_K, true)
-	for i in 1500:
-		await physics_frame
-		if game.state != "fight":
-			break
+	await _fight(game, true)
 	_expect(game.state == "clear", "upgraded player clears market and campaign continues")
-	_key(KEY_K, false)
 	_key(KEY_J, true)
 	_key(KEY_A, true)
 	_key(KEY_D, true)

@@ -15,7 +15,7 @@ const DISTRICTS := [
 const CHIEFS := [preload("res://assets/chiefs0.png"), preload("res://assets/chiefs1.png")]
 const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
-const BOSS = preload("res://assets/boss.png")
+const MarketFx = preload("res://market_boss_fx.gd")
 const STALL_X := 930.0
 const SHEET = preload("res://assets/fighters.png")
 const INK = Color("151831")
@@ -156,6 +156,8 @@ func _physics_process(dt: float) -> void:
 		kick = false
 	var jump := Input.is_action_pressed("hop") or float(buffered.hop) > 0
 	var attack_count := game.attack_count
+	var market_phase := game.market.phase if game.market != null else ""
+	var market_dodge := game.market.result_time if game.market != null else 0.0
 	var station_clears := game.station.cleared if game.station != null else 0
 	var station_poses: Array[String] = []
 	if game.station != null:
@@ -196,6 +198,8 @@ func _physics_process(dt: float) -> void:
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	if previous != game.state and game.state != "fight":
 		sound.cue(game.state)
+	if game.market != null and game.state in ["fight", "clear"]:
+		_update_market_sound(market_phase, market_dodge, dt)
 	if stage != game.stage:
 		station_view.reset()
 		for key: String in buffered:
@@ -207,6 +211,19 @@ func _physics_process(dt: float) -> void:
 		camera_x = 0
 	var target_x := Station.camera_target(game.hero.pos.x) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
 	camera_x = lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
+
+func _update_market_sound(previous_phase: String, previous_feedback: float, dt: float) -> void:
+	var battle := game.market
+	var warning := game.state == "fight" and battle.phase == "warn"
+	if previous_phase != battle.phase:
+		if battle.phase == "enrage":
+			sound.cue("market_enrage")
+		elif warning and battle.move in ["roundhouse", "tornado"]:
+			sound.cue("market_" + battle.move)
+	if game.state == "fight" and battle.result == "dodge" and battle.result_time > previous_feedback:
+		sound.cue("market_dodge")
+	sound.set_market_mix(battle.enraged, warning and battle.move == "tornado", dt)
+
 
 func _near_stall() -> bool:
 	return game.state == "rest" and absf(game.hero.pos.x - STALL_X) <= 180
@@ -252,7 +269,9 @@ func _draw_scenery() -> void:
 	for foe: Combat.Fighter in game.enemies:
 		if foe.kind != 3:
 			continue
-		if foe.pose == "warn":
+		if game.market != null:
+			MarketFx.draw_floor(scenery, game.market, Vector2(roundf(camera_x) - _shake(), 0))
+		elif foe.pose == "warn":
 			_draw_warning(foe)
 		scenery.draw_set_transform(foe.pos - Vector2(camera_x - _shake(), 0), 0, Vector2(1, 0.17))
 		scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
@@ -278,6 +297,8 @@ func _draw() -> void:
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
 		elif fighter.kind != 3:
 			_draw_actor(fighter, Vector2(roundf(camera_x) - shake, 0))
+		elif game.market != null:
+			MarketFx.draw_effects(self, game.market, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0), elapsed)
 		elif fighter.pose == "warn":
 			_label("！", fighter.pos + Vector2(-22 - camera_x, -246), 44, GOLD)
 	if impact > 0:
@@ -345,26 +366,18 @@ func _draw_chief() -> void:
 	var origin := f.pos - Vector2(roundf(camera_x) - _shake(), roundf(2 * sin(elapsed * 6)))
 	var tilt := -0.14 * f.facing if f.pose == "warn" else 0.0
 	var tint := Color(1.4, 0.65, 0.52) if impact > 0.08 and f.pos.distance_to(spark + Vector2(0, 92)) < 65 else Color.WHITE
-	if game.stage > 3:
-		# The eight chapter bosses follow the four-pose sheet layout.
-		var row: int = Route.STOPS[game.stage].chapter - 1
-		var sheet: Texture2D = CHIEFS[row / 4]
-		var size := sheet.get_size() / 4
-		var crop := Rect2(Vector2(col, row % 4) * size, size)
-		var pivot: float = [120, 120, 106, 91][col]
-		var scale_factor := 1.1 if row in [0, 7] else 0.95
-		chief.draw_set_transform(origin, tilt, Vector2(f.facing, 1) * scale_factor)
-		chief.draw_texture_rect_region(sheet, Rect2(-pivot, -228, 240, 240), crop, tint)
+	if game.market != null:
+		MarketFx.draw_chief(chief, game.market, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
 		return
-	chief.draw_set_transform(origin, tilt, Vector2(-f.facing, 1))
-	# The atlas has uneven spacing. Keep the supporting foot over the shadow.
-	var frames := [Rect2(70, 98, 430, 518), Rect2(560, 98, 445, 518),
-		Rect2(1048, 98, 565, 518), Rect2(1640, 98, 532, 518)]
-	var pivot: float = [220, 223, 344, 347][col]
-	var frame: Rect2 = frames[col]
-	var scale_factor := 0.43
-	chief.draw_texture_rect_region(BOSS, Rect2(Vector2(-pivot, -510) * scale_factor,
-		frame.size * scale_factor), frame, tint)
+	# The eight chapter bosses follow the four-pose sheet layout.
+	var row: int = Route.STOPS[game.stage].chapter - 1
+	var sheet: Texture2D = CHIEFS[row / 4]
+	var size := sheet.get_size() / 4
+	var crop := Rect2(Vector2(col, row % 4) * size, size)
+	var pivot: float = [120, 120, 106, 91][col]
+	var scale_factor := 1.1 if row in [0, 7] else 0.95
+	chief.draw_set_transform(origin, tilt, Vector2(f.facing, 1) * scale_factor)
+	chief.draw_texture_rect_region(sheet, Rect2(-pivot, -228, 240, 240), crop, tint)
 
 func _draw_shop() -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color("0c12378c"))
@@ -414,7 +427,7 @@ func _hud() -> void:
 		_label("攻擊 +%d" % game.attack_bonus, Vector2(110, 111), 19, MINT)
 	if stop.type == "boss" and not game.enemies.is_empty():
 		var boss: Combat.Fighter = game.enemies[0]
-		var angry := boss.hp * 2 < boss.max_hp
+		var angry := game.market.enraged if game.market != null else boss.hp * 2 < boss.max_hp
 		_center(stop.boss + ("  •  暴怒" if angry else ""), 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
