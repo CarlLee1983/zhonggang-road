@@ -124,6 +124,8 @@ var cash: int
 var state: String
 var started: bool
 var attack_count := 0
+var enemies_defeated := 0
+var deaths := 0
 var attack_bonus := 0
 var supply_attack_scale := 1.0
 var supply_damage_scale := 1.0
@@ -146,6 +148,8 @@ func reset() -> void:
 	cash = 0
 	started = false
 	attack_count = 0
+	enemies_defeated = 0
+	deaths = 0
 	attack_bonus = 0
 	supply_attack_scale = 1.0
 	supply_damage_scale = 1.0
@@ -210,10 +214,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 		started = true
 
 	if station != null and _station_entry.is_empty():
-		_station_entry = {
-			"cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
-			"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
-		}
+		_station_entry = _progress_snapshot()
 	var before_x := hero.pos.x
 	_step_hero(dt, move.limit_length(), punch, kick, jump)
 	if station != null:
@@ -358,12 +359,8 @@ func retry_checkpoint(with_assistance := false) -> void:
 		return
 	if station != null:
 		station.assisted = station.assisted or with_assistance
-		cash = _station_entry.cash
-		hero.max_hp = _station_entry.max_hp
-		hero.hp = hero.max_hp if station.assisted else maxi(_station_entry.hp, ceili(hero.max_hp * 0.7))
-		attack_bonus = _station_entry.attack_bonus
-		supply_attack_scale = _station_entry.supply_attack_scale
-		supply_damage_scale = _station_entry.supply_damage_scale
+		_restore_progress(_station_entry)
+		hero.hp = hero.max_hp if station.assisted else maxi(hero.hp, ceili(hero.max_hp * 0.7))
 		_load_encounter(true)
 		return
 	if checkpoint_stage == 0:
@@ -449,6 +446,7 @@ func _hero_attack(kick: bool) -> void:
 			else:
 				_receive_hit(enemy, damage, knockback, hero.facing, 0.0)
 		if enemy.hp == 0:
+			enemies_defeated += 1
 			if station != null:
 				if enemy.kind == Station.ELITE_KIND:
 					cash += ELITE_CASH
@@ -787,6 +785,8 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 		if boss_assisted or (station != null and station.assisted):
 			scale *= 0.85
 		damage = roundi(damage * scale)
+		if hero.hp > 0 and damage >= hero.hp:
+			deaths += 1
 	target.hp = maxi(0, target.hp - damage)
 	target.pos = _bounds(target.pos + Vector2(direction * knockback, 0.0))
 	target.pose = "hurt"
