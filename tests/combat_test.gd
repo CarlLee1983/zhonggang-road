@@ -15,7 +15,7 @@ func _initialize() -> void:
 		_test_station_first_wave, _test_station_exploration, _test_station_retry_health,
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
-		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street,
+		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
 		_test_boss_rewards, _test_museum_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
 	]
@@ -733,6 +733,128 @@ func _test_checkpoint_retry() -> bool:
 		game.buy(2)
 		_expect(game.cash == entry_cash and game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
 			"returning to the park restores purchase limits and rolls back tactical dishes")
+	return true
+
+
+func _reach_sogo() -> Combat:
+	var game := Combat.new()
+	while game.stage < 7:
+		var stop := game.stage
+		_fight_encounter(game, false, true)
+		_walk_to_exit(game)
+		if game.stage == stop:
+			break
+	return game
+
+
+func _test_sogo_opening() -> bool:
+	var game := _reach_sogo()
+	_expect(game.stage == 7 and game.enemies.is_empty() and game.station != null,
+		"SOGO opens into a scrollable street before the first encounter")
+	if game.station == null:
+		return false
+	var elapsed := 0.0
+	while game.enemies.is_empty() and elapsed < 3.0:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		elapsed += FRAME
+	_expect(elapsed >= 1.0 and elapsed <= 2.0 and game.enemies.size() == 1,
+		"the first landmark introduces a single local machine after a short approach")
+	return true
+
+
+func _test_sogo_volley() -> bool:
+	var game := _reach_sogo()
+	if game.station == null:
+		return false
+	_enter_station_wave(game)
+	var loader := game.enemies[0]
+	_expect(loader.kind == Combat.Station.LOADER_KIND, "the lone enemy is the department-store loader")
+	for frame in 150:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if loader.pose == "warn":
+			break
+	_expect(loader.pose == "warn", "the loader lifts a crate before throwing")
+	var facing := loader.facing
+	var lane := loader.pos.y
+	var hero_hp := game.hero.hp
+	var tell_frames := 0
+	while game.station.projectiles.is_empty() and tell_frames < 60:
+		game.step(FRAME, Vector2.DOWN, false, false, false)
+		tell_frames += 1
+	_expect(tell_frames >= 41 and tell_frames <= 43, "the first crate leaves after a 0.7-second tell")
+	var peak_boxes := 0
+	var locked := true
+	for frame in 31:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		peak_boxes = maxi(peak_boxes, game.station.projectiles.size())
+		for box: Dictionary in game.station.projectiles:
+			locked = locked and box.direction == facing and is_equal_approx(box.pos.y, lane)
+	_expect(peak_boxes == 3 and locked, "three sequential crates stay on the announced course")
+	_expect(game.hero.hp == hero_hp, "moving out of the marked lane evades the full volley")
+	for frame in 150:
+		var move := Vector2.UP if game.hero.pos.y > lane + 2.0 else Vector2.ZERO
+		game.step(FRAME, move, false, false, false)
+		if game.hero.hp < hero_hp:
+			break
+	_expect(game.hero.hp == hero_hp - 10, "a crate can hit a player who remains in the lane")
+	return true
+
+
+func _test_sogo_retry() -> bool:
+	var game := _reach_sogo()
+	if game.station == null:
+		return false
+	var entry_cash := game.cash
+	var entry_hp := game.hero.hp
+	_fight_encounter(game, false, false, 1)
+	_expect(game.cash == entry_cash + 60, "the first wave grants the standard $60")
+	_enter_station_wave(game)
+	var elite := game.enemies[0]
+	var companion := game.enemies[1]
+	var lineup := [companion.kind, companion.pos]
+	_expect(elite.kind == Combat.Station.ELITE_KIND and elite.pose == "entry",
+		"the second wave gives the elite a distinct visible entry")
+	for frame in 240:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if elite.pose == "warn" and elite.street_move == "forks":
+			break
+	_expect(elite.pose == "warn" and elite.street_move == "forks",
+		"the elite can wind up a separate close-range fork smash")
+	for frame in 600:
+		var offset := elite.pos - game.hero.pos
+		var move := Vector2(signf(offset.x) if absf(offset.x) > 112.0 or offset.x * game.hero.facing < 0.0 else 0.0,
+			signf(offset.y) if absf(offset.y) > 14.0 else 0.0)
+		game.step(FRAME, move, false, true, false)
+		if elite.hp == 0 or game.state == "lost":
+			break
+	_expect(elite.hp == 0 and game.cash == entry_cash + 110 + (60 if companion.hp == 0 else 0),
+		"defeating the elite awards exactly $50 in addition to wave rewards")
+	if game.station.cleared == 2:
+		_enter_station_wave(game)
+	game.hero.hp = 1
+	_wait_for_loss(game)
+	_expect(game.state == "lost", "the attempt can end after earning the elite bounty")
+	game.retry_checkpoint()
+	_expect(game.stage == 7 and game.cash == entry_cash and game.station.cleared == 0
+		and game.station.projectiles.is_empty() and game.hero.hp == maxi(70, entry_hp),
+		"SOGO retry restores entry cash and health and resets the first wave and projectiles")
+	_fight_encounter(game, false, false, 1)
+	_enter_station_wave(game)
+	var replayed := game.enemies[1]
+	_expect([replayed.kind, replayed.pos] == lineup, "retry preserves the rolled elite-wave companion")
+	_fight_encounter(game)
+	_expect(game.state == "clear" and game.cash == entry_cash + 350 and game.station.cleared == 3,
+		"all three waves pay $300 plus a single $50 elite bounty")
+	_walk_to_exit(game)
+	_expect(game.stage == 8 and game.state == "rest" and game.cash == entry_cash + 350,
+		"SOGO leads directly to the Dinghecuo shop")
+	var shop_cash := game.cash
+	game.buy(3)
+	game.buy(4)
+	_expect(game.cash == shop_cash - 330 and game.supply_damage_scale == 0.8 and game.supply_attack_scale == 1.2,
+		"Dinghecuo offers both short-term supplies")
+	game.buy(4)
+	_expect(game.cash == shop_cash - 330, "Dinghecuo rejects buying the same effect twice")
 	return true
 
 

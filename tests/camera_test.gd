@@ -1,5 +1,8 @@
 extends SceneTree
 
+const Station = preload("res://station.gd")
+const FRAME := 1.0 / 60.0
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -60,8 +63,75 @@ func _run() -> void:
 	if forward_pan < 500 or main.camera_x > 1 or main.game.stage != 0 or main.game.station.cleared != 1 or not main.game.enemies.is_empty():
 		failures += 1
 
+	failures += int(not _sogo_camera(main))
+
 	main.queue_free()
 	await process_frame
 	OS.delay_msec(100)
 	await process_frame
 	quit(int(failures > 0))
+
+
+func _sogo_camera(main: Node) -> bool:
+	var game = main.game
+	game.reset()
+	# Isolate camera feedback at the entrance; combat tests cover the full route here.
+	game.stage = Station.SOGO_STOP
+	game.station = Station.new(game.stage, 0)
+	main.camera_x = 0.0
+
+	var ran_back := false
+	var pan_before_backtrack := 0.0
+	var min_speed := 345.0
+	var camera_at_clear := 0.0
+	var camera_after_clear := 0.0
+	var exit_frames := 0
+	var last_screen := 0.0
+	for tick in range(3600):
+		if not ran_back and game.station.cleared == 1 and game.hero.pos.x > 1300:
+			pan_before_backtrack = main.camera_x
+			Input.action_press("west")
+			for reverse_frame in 240:
+				main._physics_process(FRAME)
+			Input.action_release("west")
+			ran_back = main.camera_x < 1.0 and game.station.cleared == 1 and game.enemies.is_empty()
+			if not ran_back:
+				break
+		var move := Vector2.RIGHT
+		for enemy in game.enemies:
+			var offset: Vector2 = enemy.pos - game.hero.pos
+			move.x = signf(offset.x) if offset.x > 110.0 or offset.x * game.hero.facing < -5.0 else 0.0
+			move.y = signf(offset.y) if absf(offset.y) > 18.0 else 0.0
+			break
+		var already_clear: bool = game.state == "clear"
+		_step_inputs(main, move, not already_clear)
+		if game.stage != Station.SOGO_STOP or game.state == "lost":
+			break
+		var screen: float = game.hero.pos.x - main.camera_x
+		if already_clear:
+			min_speed = minf(min_speed, (screen - last_screen) / FRAME)
+			camera_after_clear = main.camera_x
+			exit_frames += 1
+		elif game.state == "clear":
+			camera_at_clear = main.camera_x
+		last_screen = screen
+	var camera_travel := camera_after_clear - camera_at_clear
+	print("SOGO 60Hz backtrack from ", pan_before_backtrack, " camera travel after final hit=", camera_travel,
+		" min screen speed=", min_speed, " clear to exit=", (exit_frames + 1) * FRAME)
+	return ran_back and pan_before_backtrack > 500.0 and game.stage == 8 and camera_travel >= 24.0 \
+		and min_speed >= 65.0 and (exit_frames + 1) * FRAME <= 2.0
+
+
+func _step_inputs(main: Node, move: Vector2, kick: bool) -> void:
+	var actions: Array[StringName] = []
+	if kick:
+		actions.append(&"kick")
+	if move.x != 0.0:
+		actions.append(&"east" if move.x > 0.0 else &"west")
+	if move.y != 0.0:
+		actions.append(&"south" if move.y > 0.0 else &"north")
+	for action: StringName in actions:
+		Input.action_press(action)
+	main._physics_process(FRAME)
+	for action: StringName in actions:
+		Input.action_release(action)

@@ -107,6 +107,9 @@ func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, 
 			var bright := int(time * 18) % 6 == i % 6
 			canvas.draw_rect(Rect2(point - Vector2(3, 2), Vector2(6, 4)), MINT if bright else Color("b3abc0"))
 		return
+	if role == "loader":
+		_cargo_warning(canvas, feet, facing, time)
+		return
 	var is_cart := kind == Station.CART_KIND
 	var charging := is_cart or role == "dash"
 	var front := Station.charge_distance(world_feet.x, facing, kind) + Station.CART_HALF_WIDTH if charging else float(strike.get("reach", Station.MELEE_REACH))
@@ -125,6 +128,42 @@ func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, 
 			canvas.draw_rect(Rect2(corner, Vector2(5, 3)), GOLD)
 			canvas.draw_rect(Rect2(corner.x, -corner.y, 5, 3), GOLD)
 	canvas.draw_set_transform(Vector2.ZERO)
+
+
+func _cargo_warning(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
+	var start := Station.BOX_OFFSET - Station.BOX_HALF_WIDTH
+	var length := Station.BOX_RANGE + Station.BOX_HALF_WIDTH * 2.0
+	var lane := Station.BOX_LANE
+	canvas.draw_set_transform(feet.round(), 0, Vector2(facing, 1))
+	canvas.draw_rect(Rect2(start, -lane, length, lane * 2), Color(INK, 0.42))
+	for x in range(int(start), int(start + length) - 12, 18):
+		var color := GOLD if int(time * 16.0) % 4 == x % 4 else SMOKE
+		canvas.draw_rect(Rect2(x, -lane, 12, 3), color)
+		canvas.draw_rect(Rect2(x, lane - 3, 12, 3), color)
+	for i in range(5):
+		var x := start + 21 + i * 56 + fposmod(time * 65.0, 36.0)
+		canvas.draw_line(Vector2(x, -9), Vector2(x + 10, 0), GOLD, 4)
+		canvas.draw_line(Vector2(x + 10, 0), Vector2(x, 9), GOLD, 4)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+func cargo(canvas: CanvasItem, feet: Vector2, direction: int, time: float) -> void:
+	var shadow := Rect2(feet.round() - Vector2(Station.BOX_HALF_WIDTH, 6), Vector2(Station.BOX_HALF_WIDTH * 2.0, 12))
+	canvas.draw_rect(shadow, Color(INK, 0.65))
+	var center := feet + Vector2(0, -30 + roundf(sin(time * 30.0) * 3.0))
+	for i in range(3):
+		canvas.draw_rect(Rect2((center - Vector2(direction * (30 + 12 * i), -i * 9)).round(), Vector2(10, 3)),
+			Color(SMOKE, 0.85 - i * 0.22))
+	_cardboard(canvas, center.round())
+
+
+func _cardboard(canvas: CanvasItem, center: Vector2) -> void:
+	canvas.draw_rect(Rect2(center - Vector2(19, 17), Vector2(38, 34)), INK)
+	canvas.draw_rect(Rect2(center - Vector2(16, 14), Vector2(32, 28)), Color("ce834e"))
+	canvas.draw_rect(Rect2(center - Vector2(16, 14), Vector2(32, 9)), Color("ffd29a"))
+	canvas.draw_rect(Rect2(center - Vector2(4, 14), Vector2(8, 25)), Color("ffe3ac"))
+	canvas.draw_rect(Rect2(center + Vector2(8, 1), Vector2(8, 7)), Color("a35a3f"))
+	canvas.draw_rect(Rect2(center + Vector2(-13, 4), Vector2(7, 3)), Color("fff0d0"))
 
 
 func heavy_debris(canvas: CanvasItem, feet: Vector2, charge: float) -> void:
@@ -150,7 +189,10 @@ func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -
 		canvas.draw_rect(Rect2(outer - Vector2(2, 2), Vector2(4, 4)), Color.WHITE)
 
 
-func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose: String, remaining: float, time: float) -> void:
+func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose: String, remaining: float, time: float, street_move: String) -> void:
+	if kind in [Station.LOADER_KIND, Station.ELITE_KIND]:
+		_loader(canvas, feet, kind == Station.ELITE_KIND, facing, pose, remaining, time, street_move)
+		return
 	if kind == Station.CART_KIND:
 		cart(canvas, feet, facing, pose, time)
 		return
@@ -193,7 +235,86 @@ func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
+func _loader(canvas: CanvasItem, feet: Vector2, elite: bool, facing: int, pose: String, remaining: float, time: float, street_move: String) -> void:
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 72.0, Color("151126bb"))
+	canvas.draw_set_transform(Vector2.ZERO)
+	var forks := street_move == "forks"
+	var tell := pose == "warn"
+	var lift := (1.0 - remaining / (0.9 if forks else Station.BOX_WARN)) * 33.0 if tell else 0.0
+	if pose == "entry":
+		var progress := 1.0 - remaining / Station.ELITE_ENTRY
+		for i in range(12):
+			var ray := Vector2.RIGHT.rotated(TAU * i / 12.0)
+			var point := (feet - Vector2(0, 12) + ray * Vector2(149, 45) * progress).round()
+			canvas.draw_rect(Rect2(point, Vector2(10, 4)), Color(GOLD if i % 2 else Color.WHITE, 1.0 - progress))
+		lift = 10.0 * roundf(sin(progress * PI))
+	var bob := roundf(absf(sin(time * 18.0)) * 4.0) if pose == "walk" else 0.0
+	var tilt := -0.11 if tell else (0.14 if pose in ["throw", "punch"] else 0.0)
+	canvas.draw_set_transform(feet.round() - Vector2(0, bob), tilt * facing, Vector2(facing, 1))
+	var tint := Color("ffc0aa") if pose == "hurt" else Color.WHITE
+	_loader_body(canvas, elite, tint, lift)
+	if tell and not forks:
+		_cardboard(canvas, Vector2(81, -69 - lift).round())
+	elif pose == "throw":
+		for i in range(4):
+			canvas.draw_rect(Rect2(82 + i * 12, -42 - i * 4, 10, 3), SMOKE)
+	elif pose == "punch" and forks:
+		for i in range(4):
+			canvas.draw_rect(Rect2(80 + 11 * i, -32 - 5 * i, 18, 4), GOLD)
+	canvas.draw_set_transform(Vector2.ZERO)
+	if tell and forks:
+		heavy_debris(canvas, feet, lift / 33.0)
+
+
+func _loader_body(canvas: CanvasItem, elite: bool, tint: Color, lift := 0.0) -> void:
+	var base := (Color("903c6b") if elite else Color("a67539")) * tint
+	var plate := (Color("db634f") if elite else Color("e4b94d")) * tint
+	var lit := (Color("ffcb89") if elite else Color("fff0a0")) * tint
+	var steel := Color("6e7893") * tint
+	var hub := Color("26233c") * tint
+	canvas.draw_rect(Rect2(-60, -32, 126, 33), INK * tint)
+	canvas.draw_rect(Rect2(-54, -28, 113, 24), hub)
+	for x in range(-48, 58, 13):
+		canvas.draw_rect(Rect2(x, -23, 8, 12), steel)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(-62, -30), Vector2(-62, -79), Vector2(-46, -94), Vector2(32, -94),
+		Vector2(55, -72), Vector2(55, -26), Vector2(-45, -26),
+	]), INK * tint)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(-55, -35), Vector2(-55, -76), Vector2(-42, -87), Vector2(29, -87),
+		Vector2(48, -68), Vector2(48, -33), Vector2(-41, -33),
+	]), base)
+	canvas.draw_rect(Rect2(-46, -74, 83, 12), plate)
+	canvas.draw_rect(Rect2(-42, -80, 67, 6), lit)
+	canvas.draw_rect(Rect2(-33, -58, 65, 13), hub)
+	for i in range(5):
+		canvas.draw_rect(Rect2(-27 + i * 11, -56, 7, 8), lit if i % 2 == 0 else plate)
+	canvas.draw_rect(Rect2(-12, -126, 52, 50), INK * tint)
+	canvas.draw_rect(Rect2(-5, -120, 36, 33), steel)
+	canvas.draw_rect(Rect2(0, -115, 28, 22), hub)
+	canvas.draw_rect(Rect2(6, -111, 8, 13), lit)
+	canvas.draw_rect(Rect2(20, -111, 8, 13), lit)
+	canvas.draw_rect(Rect2(42, -103, 17, 73), INK * tint)
+	canvas.draw_rect(Rect2(47, -99, 7, 65), steel)
+	for y in [-47.0, -31.0]:
+		canvas.draw_rect(Rect2(50, y - lift, 58, 11), INK * tint)
+		canvas.draw_rect(Rect2(54, y - lift + 2, 53, 4), lit)
+	if elite:
+		canvas.draw_colored_polygon(PackedVector2Array([
+			Vector2(-58, -82), Vector2(-81, -87), Vector2(-73, -52), Vector2(-49, -44),
+		]), INK * tint)
+		canvas.draw_rect(Rect2(-73, -79, 19, 9), plate)
+		canvas.draw_rect(Rect2(-63, -68, 15, 7), lit)
+		canvas.draw_rect(Rect2(-18, -137, 34, 11), INK * tint)
+		canvas.draw_rect(Rect2(-13, -134, 24, 6), lit)
+		canvas.draw_rect(Rect2(18, -137, 17, 10), plate)
+
+
 func _draw_local_texture(canvas: CanvasItem, kind: int, tint: Color) -> void:
+	if kind in [Station.LOADER_KIND, Station.ELITE_KIND]:
+		_loader_body(canvas, kind == Station.ELITE_KIND, tint)
+		return
 	var texture: Texture2D = CART if kind == Station.CART_KIND else (SPEAKER if kind == Station.SPEAKER_KIND else STALL)
 	var width := 159.0 if kind == Station.SPEAKER_KIND else 173.0
 	var height := 157.0 if kind == Station.SPEAKER_KIND else 139.0
