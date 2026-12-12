@@ -2,9 +2,10 @@ extends Node2D
 
 const Combat = preload("res://combat.gd")
 const Sound = preload("res://sound.gd")
+const Station = preload("res://station.gd")
+const StationView = preload("res://station_view.gd")
 const BACKGROUNDS = [
-	preload("res://assets/station.png"), preload("res://assets/plaza.png"),
-	preload("res://assets/river.png"), preload("res://assets/market.png"),
+	preload("res://assets/plaza.png"), preload("res://assets/river.png"), preload("res://assets/market.png"),
 ]
 const DISTRICTS := [
 	preload("res://assets/district0.png"), preload("res://assets/district1.png"),
@@ -34,6 +35,7 @@ var scenery := Node2D.new()
 var chief := Node2D.new()
 var game := Combat.new()
 var sound := Sound.new()
+var station_view := StationView.new()
 var font := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
 var paused := false
 var quiet := false
@@ -80,19 +82,20 @@ func _physics_process(dt: float) -> void:
 	if Input.is_action_just_pressed("mute"):
 		quiet = not quiet
 		sound.set_quiet(quiet)
-	var retry := Input.is_action_just_pressed("checkpoint") and game.state == "lost" and game.checkpoint_stage > 0
+	var retry := Input.is_action_just_pressed("checkpoint") and game.state == "lost" and (game.checkpoint_stage > 0 or game.station != null)
 	if Input.is_action_just_pressed("retry") or retry:
 		if retry:
 			game.retry_checkpoint()
 		else:
 			game.reset()
+		station_view.reset()
 		shopping = false
 		wait_for_release = true
 		for key: String in buffered:
 			buffered[key] = 0.0
 		paused = false
 		sound.set_paused(false)
-		sound.set_scene(Route.STOPS[game.stage].chapter, "rest" if retry else "lost")
+		sound.set_scene(Route.STOPS[game.stage].chapter, Route.STOPS[game.stage].type if retry else "lost")
 		camera_x = 0
 		impact = 0
 		transition = 0
@@ -111,6 +114,7 @@ func _physics_process(dt: float) -> void:
 		_shop_input()
 		return
 	elapsed += dt
+	station_view.tick(dt)
 	if game.started:
 		visit_time += dt
 	transition = maxf(0, transition - dt)
@@ -131,7 +135,10 @@ func _physics_process(dt: float) -> void:
 		buffered[key] = maxf(0, buffered[key] - dt)
 		if Input.is_action_just_pressed(key):
 			buffered[key] = 0.28
-	if impact > 0.115:
+	# Cleared street space remains traversable during the final hit effect.
+	if impact > 0.115 and (game.station == null or game.station.active):
+		if game.station != null:
+			game.station.tick(dt, game.hero.pos.x, game.hero.pos.x)
 		return
 	var first_step := not game.started
 	var previous := game.state
@@ -149,17 +156,37 @@ func _physics_process(dt: float) -> void:
 		kick = false
 	var jump := Input.is_action_pressed("hop") or float(buffered.hop) > 0
 	var attack_count := game.attack_count
-	game.step(dt, move, punch, kick, jump)
+	var station_clears := game.station.cleared if game.station != null else 0
+	var station_poses: Array[String] = []
+	if game.station != null:
+		for enemy: Combat.Fighter in targets:
+			station_poses.append(enemy.pose)
+	game.step(dt, move, punch, kick, jump, camera_x)
+	if game.station != null:
+		for i in station_poses.size():
+			var enemy: Combat.Fighter = targets[i]
+			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge"]:
+				sound.cue("station_whoosh")
+			if station_poses[i] == "charge" and enemy.pose == "idle" and enemy._charge_dodged and not enemy._charge_hit:
+				station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
+				sound.cue("station_dodge")
+		if game.station.cleared > station_clears and game.state != "clear":
+			sound.cue("clear")
 	if game.attack_count != attack_count:
 		buffered.punch = 0.0
 		buffered.kick = 0.0
 	if height == 0 and game.hero.height > 0:
 		buffered.hop = 0.0
 		sound.cue("jump")
+	var hit_shown := false
 	for i in targets.size():
 		if targets[i].hp < health[i]:
-			_hit(targets[i], "hit")
-			break
+			if not hit_shown:
+				_hit(targets[i], "hit")
+				hit_shown = true
+			if stage == 0 and targets[i].hp == 0:
+				station_view.defeat(targets[i].pos, targets[i].kind, game.hero.facing)
+				sound.cue("station_defeat")
 	if game.hero.hp < hp:
 		_hit(game.hero, "hurt")
 	if first_step and game.started or stage != game.stage:
@@ -170,6 +197,7 @@ func _physics_process(dt: float) -> void:
 	if previous != game.state and game.state != "fight":
 		sound.cue(game.state)
 	if stage != game.stage:
+		station_view.reset()
 		for key: String in buffered:
 			buffered[key] = 0.0
 		visit_time = 0
@@ -177,8 +205,7 @@ func _physics_process(dt: float) -> void:
 			sound.cue("boss")
 		transition = 0.34
 		camera_x = 0
-	# Only pan through the background overscan. The hero keeps crossing the screen.
-	var target_x := clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
+	var target_x := Station.camera_target(game.hero.pos.x) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
 	camera_x = lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
 
 func _near_stall() -> bool:
@@ -204,9 +231,18 @@ func _shake() -> float:
 	return roundf(sin(impact * 160) * impact * 25)
 
 func _draw_scenery() -> void:
+	if game.station != null:
+		var left := roundf(camera_x) - _shake()
+		station_view.street(scenery, left, elapsed)
+		if game.station.active:
+			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
+		for enemy: Combat.Fighter in game.enemies:
+			if enemy.pose == "warn":
+				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind == Station.CART_KIND, elapsed)
+		return
 	if game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
-		scenery.draw_texture_rect(BACKGROUNDS[game.stage], rect, false)
+		scenery.draw_texture_rect(BACKGROUNDS[game.stage - 1], rect, false)
 	else:
 		var index := game.stage - 4
 		var sheet: Texture2D = DISTRICTS[index / 4]
@@ -228,11 +264,19 @@ func _draw() -> void:
 		var x := roundf(STALL_X - camera_x)
 		draw_texture_rect(VENDOR, Rect2(x - 116, 327, 232, 232), false)
 		_label("E  買小吃" if _near_stall() else "小吃補給", Vector2(x - 51, 324 + sin(elapsed * 4) * 4), 24, GOLD)
+	if game.station != null:
+		station_view.draw_effects(self, roundf(camera_x) - shake)
 	var actors := game.enemies.duplicate()
 	actors.append(game.hero)
 	actors.sort_custom(func(a: Combat.Fighter, b: Combat.Fighter) -> bool: return a.pos.y < b.pos.y)
 	for fighter: Combat.Fighter in actors:
-		if fighter.kind != 3:
+		if fighter.kind == Station.CART_KIND:
+			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
+			station_view.cart(self, feet, fighter.facing, fighter.pose, elapsed)
+			var bar := feet + Vector2(-39, -159)
+			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
+			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
+		elif fighter.kind != 3:
 			_draw_actor(fighter, Vector2(roundf(camera_x) - shake, 0))
 		elif fighter.pose == "warn":
 			_label("！", fighter.pos + Vector2(-22 - camera_x, -246), 44, GOLD)
@@ -268,6 +312,9 @@ func _draw_actor(f: Combat.Fighter, offset: Vector2) -> void:
 		"punch": col = 2
 		"warn": tilt = -0.16
 		"hurt": tilt = -0.32
+		"knocked_down":
+			tilt = -1.17
+			bob = -35
 	var origin := feet - Vector2(0, f.height + bob)
 	draw_set_transform(feet, 0, Vector2(1, 0.17))
 	draw_circle(Vector2.ZERO, 62 - f.height * 0.24, Color("15112699"))
@@ -371,9 +418,11 @@ func _hud() -> void:
 		_center(stop.boss + ("  •  暴怒" if angry else ""), 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
+	if game.station != null:
+		_draw_station_progress()
 	if not game.started:
 		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍     P  暫停     M  靜音", 696, 22)
-	elif game.state in ["clear", "rest"] and not shopping:
+	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
 		_right("往%s  →" % Route.STOPS[game.stage + 1].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
 		_center("靠近單車按 E 買小吃，或直接往右前進", 694, 22)
@@ -387,6 +436,35 @@ func _hud() -> void:
 		_draw_shop()
 	if paused or game.state in ["lost", "won"]:
 		_overlay(stop)
+
+func _draw_station_progress() -> void:
+	var progress := game.station
+	var current := mini(progress.cleared + 1, Station.WAVES.size())
+	draw_rect(Rect2(442, 19, 396, 74), Color("10152be8"))
+	_center("WAVE %d / %d" % [current, Station.WAVES.size()], 43, 22, GOLD)
+	for i in Station.WAVES.size():
+		var x := 456 + 93 * i
+		var active := progress.active and i == progress.cleared
+		var color := MINT if i < progress.cleared else (GOLD if active else Color("b3bfca"))
+		draw_rect(Rect2(x, 53, 83, 4), color if active or i < progress.cleared else Color("546173"))
+		_label(Station.WAVES[i].landmark, Vector2(x, 80), 16, color)
+	var exit_color := MINT if game.state == "clear" else Color("b3bfca")
+	draw_rect(Rect2(735, 53, 89, 4), exit_color if game.state == "clear" else Color("546173"))
+	_label("出口  →", Vector2(746, 80), 16, exit_color)
+	if progress.flash > 0.0:
+		var alpha := minf(0.8, progress.flash * 2.0)
+		for i in range(9):
+			var x := 448 + i * 47
+			draw_rect(Rect2(x, 96 + int(i % 3) * 3, 10, 3), Color(MINT, alpha))
+	if progress.active and current == 2:
+		_center("暴走行李車", 215, 24, GOLD)
+	if game.state == "clear":
+		var x := 1020.0 + roundf(sin(elapsed * 9.0) * 8)
+		var lit := Color.WHITE if int(elapsed * 6) % 2 == 0 else GOLD
+		draw_rect(Rect2(x - 12, 175, 224, 89), Color("10152be8"))
+		_label("GO  →", Vector2(x + 14, 224), 44, lit)
+		_label(Route.STOPS[game.stage + 1].name, Vector2(x + 17, 251), 20, GOLD)
+
 
 func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) -> void:
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
@@ -418,6 +496,8 @@ func _overlay(stop: Dictionary) -> void:
 	else:
 		_center("再來一場！", 346, 56, GOLD)
 		var hint := "R  從車站開始"
-		if game.checkpoint_stage > 0:
+		if game.station != null:
+			hint = "C  重試本站     " + hint
+		elif game.checkpoint_stage > 0:
 			hint = "C  回%s重新補給     " % Route.STOPS[game.checkpoint_stage].name + hint
 		_center(hint, 408, 26)
