@@ -175,9 +175,7 @@ static func draw_effects(canvas: CanvasItem, battle: MuseumBoss, boss, hero, off
 			for index in 3:
 				_chevron(canvas, marker + arrow_direction * (index * 16 + 5 * progress), arrow_direction,
 					BONE if index == int(battle.time * 11) % 3 else GOLD)
-			if battle.move == "stomp":
-				_fragments(canvas, feet + Vector2(sign_x * 23, -2), battle.time * 0.20, DUST, 10)
-			elif battle.move == "meteors":
+			if battle.move == "meteors":
 				_fragments(canvas, feet - Vector2(0, 156), battle.time, BONE, 20)
 		"active":
 			match battle.move:
