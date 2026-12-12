@@ -3,7 +3,7 @@ extends RefCounted
 const Props = preload("res://boss_props.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const ATLAS = preload("res://assets/chiefs0.png")
-const FIGHTERS = preload("res://assets/fighters.png")
+const HeroView = preload("res://hero_view.gd")
 const INK := Color("1b1728")
 const GOLD := Color("ffc66d")
 const PEARL := Color("fff5d9")
@@ -261,7 +261,7 @@ static func _feedback(canvas: CanvasItem, battle: ExecutiveBoss, hero, offset: V
 		var facing: int = hero.facing
 		var ghost := center - Vector2(facing * 17, hero.height)
 		canvas.draw_set_transform(_pixel(ghost), 0.0, Vector2(facing, 1))
-		canvas.draw_texture_rect_region(FIGHTERS, Rect2(-90, -166, 180, 180), Rect2(362, 0, 362, 362), Color(MINT, power * 0.57))
+		HeroView.draw_afterimage(canvas, Color(MINT, power * 0.57))
 		canvas.draw_set_transform(Vector2.ZERO)
 		for index in 4:
 			var point := ghost + Vector2(-facing * (47 - 19 * power), -35 - index * 17)

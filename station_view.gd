@@ -13,7 +13,7 @@ const CART = preload("res://assets/luggage-cart.png")
 const TRAFFIC = preload("res://assets/station-traffic.png")
 const TAXI_FRAME := Rect2(74, 292, 730, 373)
 const COMMUTER_FRAME := Rect2(1198, 245, 255, 438)
-const FIGHTERS = preload("res://assets/fighters.png")
+const HeroView = preload("res://hero_view.gd")
 const INK := Color("151831")
 const GOLD := Color("ffda52")
 const MINT := Color("68ffe0")
@@ -310,7 +310,7 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 		for i in range(1, 4):
 			var tint := Color(MINT, _evade_time * 0.86 / i)
 			canvas.draw_set_transform(center + Vector2(-i * 23 * _evade_direction, -i * 7), 0, Vector2(_evade_direction, 1))
-			canvas.draw_texture_rect_region(FIGHTERS, Rect2(-90, -166, 180, 180), Rect2(362, 0, 362, 362), tint)
+			HeroView.draw_afterimage(canvas, tint)
 		canvas.draw_set_transform(Vector2.ZERO)
 	for burst: Dictionary in bursts:
 		var age: float = burst.age / BURST_LENGTH

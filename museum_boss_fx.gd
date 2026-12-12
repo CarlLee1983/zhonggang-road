@@ -3,7 +3,7 @@ extends RefCounted
 
 const MuseumBoss = preload("res://museum_boss.gd")
 const ATLAS = preload("res://assets/chiefs0.png")
-const FIGHTERS = preload("res://assets/fighters.png")
+const HeroView = preload("res://hero_view.gd")
 const PIVOTS := [120.0, 120.0, 106.0, 91.0]
 const INK := Color("171625")
 const GOLD := Color("ffc361")
@@ -219,8 +219,7 @@ static func _draw_feedback(canvas: CanvasItem, battle: MuseumBoss, hero, offset:
 	elif battle.result == "dodge":
 		var ghost := _pixel(center - Vector2(hero.facing * 19.0, hero.height))
 		canvas.draw_set_transform(ghost, 0, Vector2(hero.facing, 1))
-		canvas.draw_texture_rect_region(FIGHTERS, Rect2(-90, -166, 180, 180),
-			Rect2(362, 0, 362, 362), Color(MINT, strength * 0.48))
+		HeroView.draw_afterimage(canvas, Color(MINT, strength * 0.48))
 		canvas.draw_set_transform(Vector2.ZERO)
 		for index in 4:
 			var point := ghost + Vector2(-hero.facing * (20 + age * 150 + 10 * index), -35 - 13 * index)

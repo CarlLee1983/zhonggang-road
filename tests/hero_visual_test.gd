@@ -3,9 +3,12 @@ extends SceneTree
 const Combat = preload("res://combat.gd")
 const HeroView = preload("res://hero_view.gd")
 const DT := 1.0 / 60.0
-const ANCHOR := Vector2(84, 166)
-const FEET := Rect2i(12, 144, 144, 28)
-const SHOE_REDS := [Color("d83a42"), Color("b33037")]
+const ANCHOR := Vector2i(172, 274)
+const FRAME := Vector2i(344, 296)
+const GROUND_TOLERANCE := 4
+const STRIDE_FLIGHT := 10
+const SOLE_BAND := 8
+const SOLE_DRIFT := 12
 
 var _viewport := SubViewport.new()
 var _canvas := Node2D.new()
@@ -22,119 +25,256 @@ func _run() -> void:
 		printerr("Hero visual test needs a renderer. Run without --headless.")
 		quit(1)
 		return
-	_viewport.size = Vector2i(240, 180)
+	_viewport.size = FRAME
 	_viewport.transparent_bg = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(_viewport)
 	_viewport.add_child(_canvas)
 	_canvas.draw.connect(_draw_hero)
 
-	var moving := Combat.new()
-	var standing := Combat.new()
-	for frame in 7:
-		moving.step(DT, Vector2.RIGHT, false, false, false, 0.0)
-	standing.step(DT, Vector2.ZERO, true, false, false, 0.0)
-	moving.step(DT, Vector2.RIGHT, true, false, false, 0.0)
-	standing.hero.walk_phase = moving.hero.walk_phase
-	_expect(moving.hero.pose == "punch" and standing.hero.pose == "punch", "both heroes begin the punch")
-	var moving_feet := await _feet(moving.hero)
-	var standing_feet := await _feet(standing.hero)
-	_expect(moving_feet != standing_feet, "a traveling punch uses a different stance from a standing punch")
-	_expect(moving_feet == await _walk_feet(moving.hero), "the walking feet continue through punch contact")
-	standing.hero.walk_phase += PI
-	_expect(standing_feet == await _feet(standing.hero), "a standing punch keeps its feet planted")
-
-	var initial_phase := moving.hero.walk_phase
-	for frame in ceili(Combat.PUNCH_POSE_TIME / DT):
-		if moving.hero._pose_time <= DT:
-			break
-		moving.step(DT, Vector2.RIGHT, false, false, false, 0.0)
-	_expect(moving.hero.pose == "punch" and moving.hero.walk_phase != initial_phase, "the gait advances before recovery ends")
-	var recovery_feet := await _feet(moving.hero)
-	_expect(recovery_feet != moving_feet, "the feet progress to a later stride during the punch")
-	_expect(recovery_feet == await _walk_feet(moving.hero), "recovery already shows the walking stance at the same phase")
-	moving.step(DT, Vector2.RIGHT, false, false, false, 0.0)
-	_expect(moving.hero.pose == "walk", "held movement returns to the walk pose after the punch")
-
-	await _check_release(true)
-	await _check_release(false)
-
-	var moving_kick := Combat.new()
-	var standing_kick := Combat.new()
-	moving_kick.step(DT, Vector2.RIGHT, false, true, false, 0.0)
-	standing_kick.step(DT, Vector2.ZERO, false, true, false, 0.0)
-	_expect((await _image(moving_kick.hero)).get_data() == (await _image(standing_kick.hero)).get_data(),
-			"moving kicks still use the full kick pose")
-	print("Hero visuals: moving punch, planted punch, walk recovery, movement release, kick, %d failures" % _failures)
+	await _check_jump()
+	var right_jab := await _check_facing(Vector2.RIGHT)
+	var left_jab := await _check_facing(Vector2.LEFT)
+	right_jab.flip_x()
+	_expect(_overlap(left_jab, right_jab) > 0.94, "left and right punch silhouettes face opposite directions")
+	print("Hero visuals: connected poses, grounded footwork, strike recovery, movement release, facing and jump, %d failures" % _failures)
 	quit(int(_failures > 0))
 
 
-func _check_release(punch: bool) -> void:
-	var game := Combat.new()
+func _check_facing(direction: Vector2) -> Image:
+	var facing := "right" if direction.x > 0 else "left"
 	var standing := Combat.new()
-	var action := "punch" if punch else "walk"
-	for frame in 20:
-		game.step(DT, Vector2.RIGHT, false, false, false, 0.0)
-	game.step(DT, Vector2.RIGHT, punch, false, false, 0.0)
-	standing.step(DT, Vector2.ZERO, punch, false, false, 0.0)
-	var previous := await _shoe_centers(game.hero)
-	_expect(previous.x >= 0.0 and previous.y >= 0.0, "%s release starts with both shoes visible" % action)
-	var last_seen := Vector2i(-1, -1)
-	var phase := game.hero.walk_phase
-	for frame in 7:
-		game.step(DT, Vector2.ZERO, false, false, false, 0.0)
-		standing.step(DT, Vector2.ZERO, false, false, false, 0.0)
-		var feet := await _shoe_centers(game.hero)
-		for shoe in 2:
-			# The far shoe can disappear behind the near one as they cross.
-			if feet[shoe] < 0.0:
-				continue
-			var tolerance := 15.0 if frame - last_seen[shoe] == 1 else 20.0 * (frame - last_seen[shoe])
-			_expect(absf(feet[shoe] - previous[shoe]) <= tolerance,
-					"%s release tick %d keeps shoe %d near its previous position" % [action, frame, shoe])
-			previous[shoe] = feet[shoe]
-			last_seen[shoe] = frame
-	_expect(game.hero.walk_phase == phase, "%s release stops the gait phase" % action)
-	_expect(await _feet(game.hero) == await _feet(standing.hero), "%s release settles into the planted stance" % action)
+	standing.hero.facing = int(direction.x)
+	var guard := await _silhouette(standing.hero)
+	_connected(guard, facing + " guard")
+	var guard_support := _grounded(guard, facing + " guard")
+	var moving := Combat.new()
+	# The hero normally starts against the left edge of the street.
+	if direction == Vector2.LEFT:
+		moving.hero.pos.x += 380.0
+	var strides: Array[Image] = []
+	var stride_shapes := {}
+	var previous_support := PackedInt32Array()
+	var flight_ticks := 0
+	for tick in 24:
+		moving.step(DT, direction, false, false, false)
+		var stride := await _silhouette(moving.hero)
+		var label := "%s stride %d" % [facing, tick]
+		var support := _grounded(stride, label, roundi(moving.hero.pos.x), true)
+		flight_ticks = flight_ticks + 1 if support.is_empty() else 0
+		_expect(flight_ticks <= 4, label + " lands after a brief running flight")
+		if tick >= 4 and not support.is_empty() and not previous_support.is_empty():
+			var transfer := _support_distance(previous_support, support)
+			_expect(transfer <= 24, "%s keeps the next planted sole near the last contact (%d px)" % [label, transfer])
+			var center_shift := absf(_support_center(previous_support) - _support_center(support))
+			_expect(center_shift <= 30.0, "%s keeps the grounded sole center continuous (%.1f px)" % [label, center_shift])
+		previous_support = support
+		var fingerprint := hash(stride.get_data())
+		if not stride_shapes.has(fingerprint):
+			_connected(stride, label)
+			stride_shapes[fingerprint] = true
+			strides.append(stride)
+	_expect(strides.size() >= 4, facing + " movement develops a visible stride cycle")
+
+	var strikes: Array[Image] = []
+	# The view accepts the displayed attack variant directly. Combo input tests cover how it is earned.
+	for step in 3:
+		var game := Combat.new()
+		game.hero.facing = int(direction.x)
+		game.step(DT, Vector2.ZERO, true, false, false)
+		game.hero.punch_step = step
+		var label := "%s punch %d" % [facing, step + 1]
+		var contact := await _silhouette(game.hero)
+		_connected(contact, label)
+		_expect(_support_distance(_grounded(contact, label), guard_support) <= SOLE_DRIFT,
+			label + " keeps its grounded support near guard")
+		_expect(_overlap(contact, guard) < 0.96, label + " visibly extends from guard")
+		for other in strikes:
+			_expect(_overlap(contact, other) < 0.96, label + " has its own strike silhouette")
+		strikes.append(contact)
+		for tick in 10:
+			game.step(DT, Vector2.ZERO, false, false, false)
+			var recovery := await _silhouette(game.hero)
+			var recovery_label := "%s recovery tick %d" % [label, tick]
+			_expect(_support_distance(_grounded(recovery, recovery_label), guard_support) <= SOLE_DRIFT,
+				recovery_label + " stays planted")
+		_expect(_overlap(await _silhouette(game.hero), guard) > 0.94, label + " retracts to guard")
+
+	var kicking := Combat.new()
+	kicking.hero.facing = int(direction.x)
+	kicking.step(DT, Vector2.ZERO, false, true, false)
+	var kick := await _silhouette(kicking.hero)
+	_connected(kick, facing + " kick")
+	_grounded(kick, facing + " kick")
+	for punch in strikes:
+		_expect(_overlap(kick, punch) < 0.96, facing + " kick reads differently from each punch")
+
+	moving.step(DT, direction, true, false, false)
+	var traveling_punch := await _silhouette(moving.hero)
+	_connected(traveling_punch, facing + " traveling punch")
+	_grounded(traveling_punch, facing + " traveling punch")
+	_expect(_overlap(traveling_punch, strikes[0]) > 0.65, facing + " traveling punch still shows the strike")
+	for tick in 9:
+		moving.step(DT, direction, false, false, false)
+	var traveling_recovery := await _silhouette(moving.hero)
+	_grounded(traveling_recovery, facing + " traveling recovery", 0, true)
+	var stride_match := 0.0
+	for stride in strides:
+		stride_match = maxf(stride_match, _overlap(traveling_recovery, stride))
+	_expect(stride_match > 0.87 and _overlap(traveling_recovery, guard) < 0.93,
+		facing + " held movement resumes a stride during punch recovery")
+
+	await _check_release(moving, guard, facing + " punch")
+	for tick in 16:
+		moving.step(DT, direction, false, false, false)
+	await _check_release(moving, guard, facing + " run")
+
+	for tick in 10:
+		moving.step(DT, direction, false, false, false)
+	moving.step(DT, direction, false, true, false)
+	var traveling_kick := await _silhouette(moving.hero)
+	_connected(traveling_kick, facing + " traveling kick")
+	_grounded(traveling_kick, facing + " traveling kick")
+	_expect(_overlap(traveling_kick, kick) > 0.65, facing + " moving kick still shows the full kick")
+	return strikes[0]
 
 
-func _shoe_centers(fighter: Combat.Fighter) -> Vector2:
-	var frame := await _image(fighter)
-	# The two shoes use separate reds even when they cross over each other.
-	var sums := Vector2.ZERO
-	var counts := Vector2.ZERO
-	for y in range(122, FEET.end.y):
-		for x in range(FEET.position.x, FEET.end.x):
-			var pixel := frame.get_pixel(x, y)
-			for shoe in SHOE_REDS.size():
-				if pixel.is_equal_approx(SHOE_REDS[shoe]):
-					sums[shoe] += x
-					counts[shoe] += 1
-	return Vector2(sums.x / counts.x if counts.x > 0 else -1.0,
-			sums.y / counts.y if counts.y > 0 else -1.0)
+func _check_jump() -> void:
+	var game := Combat.new()
+	var guard := await _silhouette(game.hero)
+	var guard_top := _top(guard)
+
+	game.step(DT, Vector2.ZERO, false, false, true)
+	var takeoff := await _silhouette(game.hero)
+	_expect(_top(takeoff) <= guard_top - 4, "the hero rises as soon as he leaves the ground")
+	for tick in 18:
+		game.step(DT, Vector2.ZERO, false, false, false)
+	var airborne := await _silhouette(game.hero)
+	_connected(airborne, "airborne hero")
+	var apex_top := _top(airborne)
+	_expect(apex_top > 0, "the jumping hero fits inside the rendered frame")
+	_expect(apex_top <= _top(takeoff) - 30, "the hero continues rising toward the apex")
+	for tick in 15:
+		game.step(DT, Vector2.ZERO, false, false, false)
+	var descending_top := _top(await _silhouette(game.hero))
+	_expect(descending_top >= apex_top + 15 and descending_top < guard_top,
+		"the hero descends toward the grounded head height")
+	for tick in 12:
+		game.step(DT, Vector2.ZERO, false, false, false)
+	var landing := await _silhouette(game.hero)
+	_grounded(landing, "jump landing")
+	_expect(_overlap(landing, guard) > 0.94, "landing returns the hero to guard")
+
+
+func _top(mask: Image) -> int:
+	return floori(mask.get_data().find(255) / float(FRAME.x))
+
+
+func _check_release(game: Combat, guard: Image, label: String) -> void:
+	var previous := _grounded(await _silhouette(game.hero), label + " before release", 0, true)
+	var frame: Image
+	for tick in 8:
+		game.step(DT, Vector2.ZERO, false, false, false)
+		frame = await _silhouette(game.hero)
+		var support := _grounded(frame, "%s release tick %d" % [label, tick], 0, true)
+		if not support.is_empty() and not previous.is_empty():
+			var distance := _support_distance(support, previous)
+			_expect(distance <= SOLE_DRIFT, "%s release leaves a sole near the last step (%d px)" % [label, distance])
+		previous = support
+	_grounded(frame, label + " settled guard")
+	_expect(_overlap(frame, guard) > 0.94, label + " settles into the same guard after release")
 
 
 func _draw_hero() -> void:
-	HeroView.draw_hero(_canvas, ANCHOR, _fighter, 0.0)
+	HeroView.draw_hero(_canvas, Vector2(ANCHOR), _fighter, 0.0)
 
 
-func _image(fighter: Combat.Fighter) -> Image:
+func _silhouette(fighter: Combat.Fighter) -> Image:
 	_fighter = fighter
 	_canvas.queue_redraw()
 	await RenderingServer.frame_post_draw
-	return _viewport.get_texture().get_image()
+	var rendered := _viewport.get_texture().get_image()
+	rendered.convert(Image.FORMAT_RGBA8)
+	var pixels := rendered.get_data()
+	var mask := PackedByteArray()
+	mask.resize(FRAME.x * FRAME.y)
+	# Keep the body and exclude the translucent ground shadow and impact trails.
+	for pixel in mask.size():
+		if pixels[pixel * 4 + 3] >= 180:
+			mask[pixel] = 255
+	return Image.create_from_data(FRAME.x, FRAME.y, false, Image.FORMAT_L8, mask)
 
 
-func _feet(fighter: Combat.Fighter) -> PackedByteArray:
-	return (await _image(fighter)).get_region(FEET).get_data()
+func _grounded(mask: Image, label: String, world_x := 0, allow_flight := false) -> PackedInt32Array:
+	var pixels := mask.get_data()
+	var top := floori(pixels.find(255) / float(FRAME.x))
+	var bottom := floori(pixels.rfind(255) / float(FRAME.x))
+	var lift := ANCHOR.y - bottom
+	if allow_flight and bottom - top >= 70 and lift > GROUND_TOLERANCE and lift <= STRIDE_FLIGHT:
+		return PackedInt32Array()
+	_expect(bottom - top >= 70 and absi(lift) <= GROUND_TOLERANCE,
+		"%s reaches the ground at the draw anchor (bottom %d)" % [label, bottom])
+	var columns := PackedByteArray()
+	columns.resize(FRAME.x)
+	for pixel in range(maxi(0, bottom - SOLE_BAND + 1) * FRAME.x, (bottom + 1) * FRAME.x):
+		if pixels[pixel] != 0:
+			columns[pixel % FRAME.x] = 1
+	var support := PackedInt32Array()
+	for x in columns.size():
+		if columns[x] != 0:
+			support.append(x + world_x)
+	return support
 
 
-func _walk_feet(fighter: Combat.Fighter) -> PackedByteArray:
-	var pose := fighter.pose
-	fighter.pose = "walk"
-	var feet := await _feet(fighter)
-	fighter.pose = pose
-	return feet
+func _support_center(support: PackedInt32Array) -> float:
+	return (support[0] + support[-1]) * 0.5
+
+
+func _support_distance(first: PackedInt32Array, second: PackedInt32Array) -> int:
+	# A step can change which shoe supports the body or bring both to the ground.
+	var nearest := FRAME.x
+	for a in first:
+		for b in second:
+			nearest = mini(nearest, absi(a - b))
+	return nearest
+
+
+func _connected(mask: Image, label: String) -> void:
+	var pixels := mask.get_data()
+	var islands := 0
+	for start in pixels.size():
+		if pixels[start] == 0:
+			continue
+		var pending: Array[int] = [start]
+		pixels[start] = 0
+		var area := 0
+		while not pending.is_empty():
+			var pixel: int = pending.pop_back()
+			area += 1
+			for offset in [-FRAME.x - 1, -FRAME.x, -FRAME.x + 1, -1, 1, FRAME.x - 1, FRAME.x, FRAME.x + 1]:
+				var neighbor: int = pixel + offset
+				if neighbor >= 0 and neighbor < pixels.size() and pixels[neighbor] != 0:
+					pending.append(neighbor)
+					pixels[neighbor] = 0
+		# Tiny disconnected raster flecks do not read as detached anatomy.
+		if area >= 12:
+			islands += 1
+	_expect(islands == 1, "%s draws one connected body (%d visible pieces)" % [label, islands])
+
+
+func _overlap(first: Image, second: Image) -> float:
+	var first_pixels := first.get_data()
+	var second_pixels := second.get_data()
+	var shared := 0
+	var either := 0
+	for pixel in first_pixels.size():
+		var first_ink := first_pixels[pixel] != 0
+		var second_ink := second_pixels[pixel] != 0
+		if first_ink or second_ink:
+			either += 1
+			if first_ink and second_ink:
+				shared += 1
+	return float(shared) / maxi(either, 1)
 
 
 func _expect(result: bool, description: String) -> void:

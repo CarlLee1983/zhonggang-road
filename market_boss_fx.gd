@@ -2,7 +2,7 @@ extends RefCounted
 
 const MarketBoss = preload("res://market_boss.gd")
 const BOSS = preload("res://assets/boss.png")
-const FIGHTERS = preload("res://assets/fighters.png")
+const HeroView = preload("res://hero_view.gd")
 const FRAMES := [
 	Rect2(70, 98, 430, 518), Rect2(560, 98, 445, 518),
 	Rect2(1048, 98, 565, 518), Rect2(1640, 98, 532, 518),
@@ -167,8 +167,7 @@ static func draw_effects(canvas: CanvasItem, battle: MarketBoss, boss, hero, off
 	elif battle.result == "dodge":
 		var ghost := center - Vector2(sign_x * (13.0 + age * 105.0), 0.0)
 		canvas.draw_set_transform(_snap(ghost), 0.0, Vector2(hero.facing, 1))
-		canvas.draw_texture_rect_region(FIGHTERS, Rect2(-90, -166, 180, 180),
-			Rect2(362, 0, 362, 362), Color(MINT, battle.result_time * 1.9))
+		HeroView.draw_afterimage(canvas, Color(MINT, battle.result_time * 1.9))
 		canvas.draw_set_transform(Vector2.ZERO)
 		for index in 4:
 			var p := center - Vector2(sign_x * (20.0 + age * 160.0 + index * 12.0), 28.0 + index * 11.0)
