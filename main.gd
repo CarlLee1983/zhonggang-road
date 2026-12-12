@@ -290,7 +290,7 @@ func _physics_process(dt: float) -> void:
 	if previous != game.state and game.state != "fight":
 		if game.station != null and game.state == "clear":
 			sound.cue("station_won")
-		elif game.state != "clear" or (game.market == null and game.museum == null and game.executive == null):
+		elif game.state != "clear" or Route.STOPS[stage].type != "boss":
 			sound.cue(game.state)
 	if game.station != null and game.started and game.state in ["fight", "clear"]:
 		var elite_active := false
@@ -298,7 +298,8 @@ func _physics_process(dt: float) -> void:
 			if foe.kind == Station.ELITE_KIND and foe.hp > 0:
 				elite_active = true
 				break
-		sound.set_street_mix(game.station.active, game.station.cleared, float(game.hero.hp) / game.hero.max_hp, dt, elite_active)
+		sound.set_street_mix(game.station.active, game.station.cleared,
+			float(game.hero.hp) / game.hero.max_hp, dt, elite_active, game.station.waves.size())
 	if game.market != null and game.state == "fight":
 		_update_market_sound(market_phase, market_dodge, dt)
 	if game.museum != null and game.state == "fight":
@@ -310,8 +311,6 @@ func _physics_process(dt: float) -> void:
 		for key: String in buffered:
 			buffered[key] = 0.0
 		visit_time = 0
-		if Route.STOPS[game.stage].type == "boss" and Route.STOPS[game.stage].chapter > 2:
-			sound.cue("boss")
 		transition = 0.34
 		camera_x = 0
 	var target_x := Station.camera_target(game.hero.pos.x) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
