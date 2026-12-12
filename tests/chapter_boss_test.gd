@@ -26,7 +26,9 @@ func _initialize() -> void:
 		_five_challenges(stage)
 	_phase_lock()
 	_counter_guard()
+	_hurt_protection()
 	_pressure()
+	_anchor_return()
 	_timing_and_clearance()
 	_retry()
 	print("Chapter bosses: %d passed, %d failed" % [passes, failures])
@@ -138,6 +140,16 @@ func _counter_guard() -> void:
 	expect(boss.hp == health - 24, "the exposed boxer takes full damage after retaliation")
 
 
+func _hurt_protection() -> void:
+	var game := _start_move(12, "skate_kick")
+	for frame in 180:
+		tick(game)
+		if game.hero.hp < 100:
+			break
+	expect(game.hero.hp < 100 and is_equal_approx(game.hero.invuln, 0.75),
+		"a normal hit from a later boss grants 0.75 seconds of protection")
+
+
 func _pressure() -> void:
 	var game := _start_move(21, "tornado")
 	game.hero.pos.x += 73
@@ -148,6 +160,26 @@ func _pressure() -> void:
 	var before := game.hero.pos.x
 	await_phase(game, "recover")
 	expect(game.hero.pos.x > before and game.hero.hp < 100, "the anchor can catch and drag the player toward the captain")
+
+
+func _anchor_return() -> void:
+	var game := _start_move(24, "anchor", 195.0)
+	var captain := game.enemies[0]
+	# Stay out of the outbound throw, then step into the return near the captain.
+	game.hero.pos = Vector2(520, 660)
+	game.hero.hp = 100
+	await_phase(game, "active")
+	for frame in 47:
+		tick(game)
+	game.hero.pos = captain.pos + Vector2(-51, 5)
+	var before := game.hero.pos.distance_to(captain.pos)
+	for frame in 36:
+		tick(game)
+		if game.hero.hp < 100:
+			break
+	expect(game.hero.hp == 89 and game.hero.pos.distance_to(captain.pos) < before
+		and game.hero.pos.is_equal_approx(captain.pos),
+		"the anchor return pulls toward the captain without passing through him")
 
 
 func _timing_and_clearance() -> void:

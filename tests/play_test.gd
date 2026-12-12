@@ -114,8 +114,10 @@ func _play(main: Node) -> bool:
 	await _tap(KEY_P)
 	_expect(main.shopping and not main.paused, "P resumes shopping")
 	var river_pos: Vector2 = game.hero.pos
+	var shopping_time: float = main.run_time
 	await _tap(KEY_D)
 	_expect(game.hero.pos == river_pos, "shop blocks movement")
+	_expect(main.run_time > shopping_time, "shopping counts toward the clear clock")
 	await _tap(KEY_2)
 	await _tap(KEY_3)
 	_expect(game.cash == 40 and game.attack_bonus == 3 and game.hero.max_hp == 115, "buy two upgrades")
@@ -124,12 +126,14 @@ func _play(main: Node) -> bool:
 	await _tap(KEY_ESCAPE)
 	_expect(not main.shopping and not main.paused, "escape closes shop")
 	await _right_until(game, 3)
+	var market_entry_time: float = main.run_time
 	for i in 1800:
 		await physics_frame
 		if game.state == "lost":
 			break
 	_expect(game.state == "lost", "boss punishes idle hero")
 	await _tap(KEY_C)
+	_expect(absf(main.run_time - market_entry_time) < 0.1, "C preserves the time through market entry")
 	if not _expect(game.state == "fight" and game.stage == 3 and game.cash == 40
 			and game.attack_bonus == 3 and game.hero.hp == 115 and game.enemies[0].hp == 300,
 			"C immediately restarts the market with purchases intact"):
@@ -139,6 +143,7 @@ func _play(main: Node) -> bool:
 		if game.state == "lost":
 			break
 	await _tap(KEY_B)
+	_expect(absf(main.run_time - market_entry_time) < 0.1, "B discards only the boss attempt and retains previous shopping")
 	_expect(game.state == "rest" and game.cash == 600 and game.attack_bonus == 0, "B returns to the river and restores the pre-purchase wallet")
 	await _walk_to_stall(game)
 	await _tap(KEY_E)
@@ -146,6 +151,8 @@ func _play(main: Node) -> bool:
 	await _tap(KEY_3)
 	await _tap(KEY_E)
 	await _right_until(game, 3)
+	var second_market_entry_time: float = main.run_time
+	_expect(second_market_entry_time > market_entry_time + 2.0, "returning to the stall and shopping again count")
 	for i in 1800:
 		await physics_frame
 		if game.state == "lost":
@@ -153,6 +160,7 @@ func _play(main: Node) -> bool:
 	if not _expect(game.state == "lost", "third idle attempt loses at the market"):
 		return false
 	await _tap(KEY_E)
+	_expect(absf(main.run_time - second_market_entry_time) < 0.1, "E excludes the failed boss attempt from the clear clock")
 	if not _expect(game.state == "fight" and game.boss_assisted and game.hero.hp == 115,
 			"E accepts the boss aid offer and retries immediately"):
 		return false
@@ -394,8 +402,8 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 			if track is AudioStreamSynchronized:
 				track = track.get_sync_stream(0)
 			var expected_path := "res://assets/audio/%s_" % SCORE_PREFIXES[stage - 7]
-			if not _expect(track != null and track.resource_path.begins_with(expected_path),
-					"%s starts its own score" % label):
+			if not _expect(music.playing and track != null and track.resource_path.begins_with(expected_path),
+					"%s plays its own score" % label):
 				return false
 		if stop.type == "rest":
 			if not _expect(game.state == "rest", "%s is a rest stop" % label):
@@ -509,9 +517,25 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 	var expected_attack: int = [0, 12, 24][["skill", "general", "growth"].find(strategy)]
 	_expect(game.hero.max_hp == expected_hp and game.attack_bonus == expected_attack,
 		"%s route reached the ending with its expected growth" % strategy)
-	# Give the ending its full opening, then make sure the displayed results have stopped counting.
-	for frame in 240:
+	var ending_music := main.sound.get_node("Music") as AudioStreamPlayer
+	if not _expect(ending_music.playing and ending_music.stream != null
+			and ending_music.stream.resource_path.ends_with("/crane_victory.ogg"),
+			"the final clear plays the crane's victory phrase"):
+		return false
+	# The headless mixer needs real time while fixed-FPS simulation advances ahead of it.
+	var wait_for_mixer := DisplayServer.get_name() == "headless" and not OS.has_feature("movie")
+	for frame in 1200:
+		if (ending_music.playing and ending_music.stream != null
+				and ending_music.stream.resource_path.ends_with("/ending_score.ogg")
+				and ending_music.get_playback_position() > 0.0 and main.ending_time >= 3.0):
+			break
+		if wait_for_mixer:
+			OS.delay_msec(8)
 		await physics_frame
+	if not _expect(ending_music.playing and ending_music.stream != null
+			and ending_music.stream.resource_path.ends_with("/ending_score.ogg")
+			and ending_music.get_playback_position() > 0.0, "the ending theme plays after the crane's victory"):
+		return false
 	if not _expect(main.ending_time >= 3.0 and main.run_time > 0.0
 			and game.deaths == expected_deaths and game.enemies_defeated >= 19,
 			"credits show a completed run with its expected deaths and enemy count"):

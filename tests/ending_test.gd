@@ -57,11 +57,15 @@ func _run() -> void:
 	for frame in 20:
 		await physics_frame
 	_expect(main.run_time == lost_time and game.deaths == 1, "waiting on the loss screen freezes statistics")
+	_expect(main.failed_attempt_time > 0.0 and main.run_time == 0.0,
+		"the first failed attempt is timed separately from the clear clock")
 	await _tap(KEY_C)
 	_expect(game.cash == 0 and game.station.cleared == 0, "street retry rolls back the wave reward")
 	_expect(game.enemies_defeated == 2 and game.deaths == 1, "retry keeps the actual play history")
+	_expect(main.run_time < 0.1, "C restarts the clear clock at the street entrance")
 	await _tap(KEY_R)
-	_expect(game.enemies_defeated == 0 and game.deaths == 0 and main.run_time == 0.0,
+	_expect(game.enemies_defeated == 0 and game.deaths == 0 and main.run_time == 0.0
+		and main.failed_attempt_time == 0.0,
 		"the replay key clears all completion statistics")
 	_expect(game.stage == 0 and game.cash == 0 and game.hero.max_hp == 100 and not game.started,
 		"the replay key starts a fresh campaign")

@@ -3,6 +3,8 @@ extends SceneTree
 const DistrictView = preload("res://district_view.gd")
 const StationView = preload("res://station_view.gd")
 const Route = preload("res://route.gd")
+const Combat = preload("res://combat.gd")
+const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const VIEW := Vector2i(1280, 720)
 const CAMERA_END := 2180
 
@@ -13,6 +15,7 @@ var _stage := 10
 var _left := 0
 var _elapsed := 0.0
 var _failures := 0
+var _elite: Combat.Fighter
 
 
 func _initialize() -> void:
@@ -64,11 +67,28 @@ func _run() -> void:
 		else:
 			_left = 76
 			_expect(_covered(await _image()), "%s covers the fixed arena with hit shake" % stop_name)
-	print("Scenery: 18 stops, 6 continuous streets with backtracking, %d failures" % _failures)
+	await _check_elite_entry()
+	print("Scenery: 18 stops, 6 continuous streets with backtracking and elite entry, %d failures" % _failures)
 	quit(int(_failures > 0))
 
 
+func _check_elite_entry() -> void:
+	_elite = Combat.Fighter.new(Vector2(640, 600), 120, Combat.Station.PATROL_KIND, -1, "patrol")
+	_elite.elite = true
+	var idle := hash((await _image()).get_data())
+	_elite.pose = "entry"
+	_elite._pose_time = 0.55
+	var early := hash((await _image()).get_data())
+	_elite._pose_time = 0.15
+	var late := hash((await _image()).get_data())
+	_expect(early != idle and late != idle and early != late, "elite entry animates visibly beyond the idle tint")
+
+
 func _draw_scenery() -> void:
+	if _elite != null:
+		StreetEnemiesView.draw_floor(_canvas, _elite, 0.0, null, 0.0)
+		StreetEnemiesView.draw_enemy(_canvas, _elite.pos, _elite, 0.0)
+		return
 	if Route.STOPS[_stage].type == "fight":
 		_street.street(_canvas, _left, _elapsed, _stage)
 	else:

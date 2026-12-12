@@ -940,13 +940,23 @@ func _test_later_upgrades_and_fight_retry() -> bool:
 func _test_late_local_enemies() -> bool:
 	var patrol := _late_street(10)
 	var shield := patrol.enemies[0]
+	var slots := patrol.station.attack_limit
+	patrol.station.attack_limit = 0
 	for frame in range(140):
 		patrol.step(FRAME, Vector2.RIGHT, true, true, false)
 		if shield.block_time > 0.0:
 			break
 	_expect(shield.block_time > 0.0 and shield.hp == shield.max_hp, "the patrol shield stops a frontal strike")
-	for frame in 180:
-		patrol.step(FRAME, Vector2.RIGHT, false, false, false)
+	_expect(shield.pose != "warn" and patrol.hero.hp == 100, "the riposte waits when there is no attack slot")
+	patrol.station.attack_limit = slots
+	for frame in 10:
+		if shield.pose == "warn":
+			break
+		patrol.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(shield.pose == "warn" and shield.street_move == "riposte" and patrol.hero.hp == 100,
+		"the blocked strike triggers a distinct counter tell at kick range")
+	for frame in 60:
+		patrol.step(FRAME, Vector2.ZERO, false, false, false)
 		if patrol.hero.hp < 100:
 			break
 	_expect(patrol.hero.hp == 87, "waiting in front of the shield exposes the player to its counter")
@@ -956,12 +966,19 @@ func _test_late_local_enemies() -> bool:
 	var outbound := 0
 	for frame in 270:
 		towing.step(FRAME, Vector2.RIGHT, false, false, false)
+		if tow.pose == "warn" and not tow.rush_return:
+			towing.hero.pos.y = 651.0
 		if tow.pose == "charge" and not tow.rush_return:
 			outbound = tow.facing
 		if tow.pose == "warn" and tow.rush_return:
 			break
 	_expect(outbound != 0 and tow.rush_return and tow.facing == -outbound and tow._pose_time >= 0.59,
 		"the tow truck brakes, signals the reversal, and locks the returning direction")
+	_expect(towing.hero.pos.is_equal_approx(Vector2(792, 651)) and towing.hero.hp == 100,
+		"the hero reaches the safe edge outside the return warning")
+	for frame in 70:
+		towing.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(towing.hero.hp == 100, "the tow truck return misses the hero just outside the warning")
 
 	var hospital := _late_street(16)
 	var bed := hospital.enemies[0]
