@@ -16,6 +16,7 @@ const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
 const MarketFx = preload("res://market_boss_fx.gd")
 const MuseumFx = preload("res://museum_boss_fx.gd")
+const ExecutiveFx = preload("res://executive_boss_fx.gd")
 const STALL_X := 930.0
 const SHEET = preload("res://assets/fighters.png")
 const VOLUME_LABELS := ["主音量", "背景音樂", "戰鬥音效", "環境音效"]
@@ -396,6 +397,8 @@ func _draw_scenery() -> void:
 			MarketFx.draw_floor(scenery, game.market, Vector2(roundf(camera_x) - _shake(), 0))
 		elif game.museum != null:
 			MuseumFx.draw_floor(scenery, game.museum, Vector2(roundf(camera_x) - _shake(), 0))
+		elif game.executive != null:
+			ExecutiveFx.draw_floor(scenery, game.executive, Vector2(roundf(camera_x) - _shake(), 0))
 		elif foe.pose == "warn":
 			_draw_warning(foe)
 		scenery.draw_set_transform(foe.pos - Vector2(camera_x - _shake(), 0), 0, Vector2(1, 0.17))
@@ -434,6 +437,8 @@ func _draw() -> void:
 			MarketFx.draw_effects(self, game.market, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0), elapsed)
 		elif game.museum != null:
 			MuseumFx.draw_effects(self, game.museum, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
+		elif game.executive != null:
+			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
 		elif fighter.pose == "warn":
 			_label("！", fighter.pos + Vector2(-22 - camera_x, -246), 44, GOLD)
 	if impact > 0:
@@ -507,6 +512,9 @@ func _draw_chief() -> void:
 	if game.museum != null:
 		MuseumFx.draw_chief(chief, game.museum, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
 		return
+	if game.executive != null:
+		ExecutiveFx.draw_chief(chief, game.executive, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
+		return
 	# The remaining chapter bosses use the four-pose sheet layout.
 	var row: int = Route.STOPS[game.stage].chapter - 1
 	var sheet: Texture2D = CHIEFS[row / 4]
@@ -579,6 +587,8 @@ func _hud() -> void:
 		var angry := game.market.enraged if game.market != null else boss.hp * 2 < boss.max_hp
 		if game.museum != null:
 			angry = game.museum.enraged
+		if game.executive != null:
+			angry = game.executive.enraged
 		_center(stop.boss + ("  •  暴怒" if angry else ""), 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)

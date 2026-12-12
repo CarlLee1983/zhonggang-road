@@ -4,6 +4,8 @@ const Combat = preload("res://combat.gd")
 const MarketCases = preload("res://tests/market_boss_cases.gd")
 const MuseumCases = preload("res://tests/museum_boss_cases.gd")
 const MuseumTactics = preload("res://tests/museum_tactics.gd")
+const ExecutiveCases = preload("res://tests/executive_boss_cases.gd")
+const ExecutiveTactics = preload("res://tests/executive_tactics.gd")
 const FRAME := 1.0 / 60.0
 
 var passed: int = 0
@@ -17,7 +19,7 @@ func _initialize() -> void:
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
 		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
-		_test_boss_rewards, _test_museum_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
+		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
 	]
 	for test: Callable in tests:
 		if test.call() != true:
@@ -686,6 +688,35 @@ func _test_museum_boss() -> bool:
 	return true
 
 
+func _enter_executive() -> Combat:
+	var game := _enter_museum()
+	for stage in [6, 7]:
+		if game.stage != stage:
+			break
+		_fight_encounter(game, false, true)
+		_walk_to_exit(game)
+	_walk_to_exit(game)
+	return game
+
+
+func _test_executive_boss() -> bool:
+	var game := _enter_executive()
+	if game.stage != 9 or game.enemies.is_empty():
+		return false
+	game.hero.pos = game.enemies[0].pos - Vector2(70.0, 0.0)
+	var health := game.hero.hp
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.enemies[0].pose == "warn", "close approach announces the executive's dress shoe")
+	for frame in 26:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.hero.hp == health, "the 0.45-second dress-shoe tell is safe")
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.hero.hp == health - 13 and game.enemies[0].pose == "kick",
+		"the dress shoe connects only as the announced kick starts")
+	ExecutiveCases.new().run(_enter_executive, _expect)
+	return true
+
+
 func _test_checkpoint_retry() -> bool:
 	var game := Combat.new()
 	_reach_river(game)
@@ -966,7 +997,7 @@ func _walk_to_exit(game: Combat) -> void:
 
 
 func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false, clear_limit: int = 3) -> void:
-	for frame in range(6000 if game.museum != null else (3600 if game.station != null else 1200)):
+	for frame in range(6000 if game.museum != null or game.executive != null else (3600 if game.station != null else 1200)):
 		if game.state != "fight" or (game.station != null and game.station.cleared == clear_limit):
 			return
 		if game.enemies.is_empty():
@@ -976,6 +1007,10 @@ func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false
 			return
 		if game.museum != null:
 			var inputs := MuseumTactics.inputs(game)
+			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
+			continue
+		if game.executive != null:
+			var inputs := ExecutiveTactics.inputs(game)
 			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
 			continue
 		var nearest: Combat.Fighter = game.enemies[0]
