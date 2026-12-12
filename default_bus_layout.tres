@@ -1,0 +1,11 @@
+[gd_resource type="AudioBusLayout" format=3]
+
+[resource]
+bus/1/name = &"Game"
+bus/1/send = &"Master"
+bus/2/name = &"Music"
+bus/2/send = &"Game"
+bus/3/name = &"Combat"
+bus/3/send = &"Game"
+bus/4/name = &"Ambience"
+bus/4/send = &"Game"
