@@ -18,6 +18,7 @@ const VENDOR = preload("res://assets/vendor.png")
 const MarketFx = preload("res://market_boss_fx.gd")
 const STALL_X := 930.0
 const SHEET = preload("res://assets/fighters.png")
+const VOLUME_LABELS := ["主音量", "背景音樂", "戰鬥音效", "環境音效"]
 const INK = Color("151831")
 const GOLD = Color("ffda52")
 const MINT = Color("68ffe0")
@@ -39,6 +40,8 @@ var station_view := StationView.new()
 var font := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
 var paused := false
 var quiet := false
+var volume_channel := 0
+var _visibility_callback: JavaScriptObject
 var visit_time := 0.0
 var shopping := false
 var receipt := ""
@@ -69,11 +72,36 @@ func _ready() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = code
 			InputMap.action_add_event(action, event)
+	if OS.has_feature("web"):
+		_visibility_callback = JavaScriptBridge.create_callback(_on_visibility_changed)
+		JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", _visibility_callback)
+
+
+func _exit_tree() -> void:
+	if _visibility_callback != null:
+		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange", _visibility_callback)
+
+
+func _on_visibility_changed(_args: Array) -> void:
+	if JavaScriptBridge.get_interface("document").hidden:
+		_pause_on_focus_loss()
+
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and game.started and game.state in ["fight", "clear", "rest"]:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_pause_on_focus_loss()
+
+
+func _pause_on_focus_loss() -> void:
+	if game.started and is_instance_valid(sound) and sound.is_node_ready():
 		paused = true
 		sound.set_paused(true)
+
+
+func _set_scene_music(retry: bool = false) -> void:
+	var stop: Dictionary = Route.STOPS[game.stage]
+	sound.set_scene(stop.chapter, "station" if game.stage == 0 else stop.type, retry)
+
 
 func _physics_process(dt: float) -> void:
 	queue_redraw()
@@ -95,7 +123,10 @@ func _physics_process(dt: float) -> void:
 			buffered[key] = 0.0
 		paused = false
 		sound.set_paused(false)
-		sound.set_scene(Route.STOPS[game.stage].chapter, Route.STOPS[game.stage].type if retry else "lost")
+		if retry:
+			_set_scene_music(true)
+		else:
+			sound.set_scene(1, "title")
 		camera_x = 0
 		impact = 0
 		transition = 0
@@ -104,11 +135,12 @@ func _physics_process(dt: float) -> void:
 	var pause_requested := Input.is_action_just_pressed("pause_game")
 	if not shopping or paused:
 		pause_requested = pause_requested or Input.is_action_just_pressed("back")
-	if pause_requested and game.state in ["fight", "clear", "rest"]:
+	if pause_requested and (paused or game.state in ["fight", "clear", "rest"]):
 		paused = not paused
 		sound.set_paused(paused)
 		return
 	if paused:
+		_adjust_volume()
 		return
 	if shopping:
 		_shop_input()
@@ -128,6 +160,7 @@ func _physics_process(dt: float) -> void:
 	if _near_stall() and Input.is_action_just_pressed("interact"):
 		shopping = true
 		receipt = Route.STOPS[game.stage].line
+		sound.set_shop_open(true)
 		sound.cue("rest")
 		return
 	# Retain a short tap through impact freeze and the current action's recovery.
@@ -167,6 +200,8 @@ func _physics_process(dt: float) -> void:
 	if game.station != null:
 		for i in station_poses.size():
 			var enemy: Combat.Fighter = targets[i]
+			if stage == 0 and enemy.kind == Station.CART_KIND and station_poses[i] != "warn" and enemy.pose == "warn":
+				sound.cue("station_warn")
 			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge"]:
 				sound.cue("station_whoosh")
 			if station_poses[i] == "charge" and enemy.pose == "idle" and enemy._charge_dodged and not enemy._charge_hit:
@@ -184,7 +219,7 @@ func _physics_process(dt: float) -> void:
 	for i in targets.size():
 		if targets[i].hp < health[i]:
 			if not hit_shown:
-				_hit(targets[i], "hit")
+				_hit(targets[i], "kick" if game.hero.pose == "kick" else "punch")
 				hit_shown = true
 			if stage == 0 and targets[i].hp == 0:
 				station_view.defeat(targets[i].pos, targets[i].kind, game.hero.facing)
@@ -192,12 +227,13 @@ func _physics_process(dt: float) -> void:
 	if game.hero.hp < hp:
 		_hit(game.hero, "hurt")
 	if first_step and game.started or stage != game.stage:
-		var destination: Dictionary = Route.STOPS[game.stage]
-		sound.set_scene(destination.chapter, destination.type)
+		_set_scene_music()
 	if previous != game.state and game.state in ["lost", "won"]:
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	if previous != game.state and game.state != "fight":
-		sound.cue(game.state)
+		sound.cue("station_won" if stage == 0 and game.state == "clear" else game.state)
+	if game.station != null and game.started and game.state in ["fight", "clear"]:
+		sound.set_station_mix(game.station.active, game.station.cleared, float(game.hero.hp) / game.hero.max_hp, dt)
 	if game.market != null and game.state in ["fight", "clear"]:
 		_update_market_sound(market_phase, market_dodge, dt)
 	if stage != game.stage:
@@ -231,6 +267,7 @@ func _near_stall() -> bool:
 func _shop_input() -> void:
 	if Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("back"):
 		shopping = false
+		sound.set_shop_open(false)
 		return
 	for i in Combat.MENU.size():
 		if Input.is_action_just_pressed("item%d" % (i + 1)):
@@ -238,6 +275,14 @@ func _shop_input() -> void:
 			receipt = game.buy(i)
 			sound.cue("paid" if game.cash < old_cash else "declined")
 			return
+
+func _adjust_volume() -> void:
+	var channel_change := int(Input.is_action_just_pressed("south")) - int(Input.is_action_just_pressed("north"))
+	volume_channel = posmod(volume_channel + channel_change, VOLUME_LABELS.size())
+	var volume_change := int(Input.is_action_just_pressed("east")) - int(Input.is_action_just_pressed("west"))
+	if volume_change != 0:
+		sound.set_volume(volume_channel, sound.get_volume(volume_channel) + volume_change * 10)
+
 
 func _hit(target: Combat.Fighter, cue: String) -> void:
 	spark = target.pos + Vector2(target.facing * 38, -92)
@@ -498,8 +543,8 @@ func _overlay(stop: Dictionary) -> void:
 			var name: String = Route.TITLES[i]
 			var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
 			_label(name, Vector2(x - w / 2, 383), 19, color)
-		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍", 470, 21)
-		_center("P  繼續      M  切換音效      R  從車站重玩", 528, 24, MINT)
+		_draw_volume_menu()
+		_center("P  繼續      M  %s      R  從車站重玩" % ("解除靜音" if quiet else "靜音"), 635, 22, MINT)
 	elif game.state == "won":
 		_center("八章完結   /   台中港", 236, 27, MINT)
 		_center("中港路，全線突破！", 329, 54, GOLD)
@@ -514,3 +559,19 @@ func _overlay(stop: Dictionary) -> void:
 		elif game.checkpoint_stage > 0:
 			hint = "C  回%s重新補給     " % Route.STOPS[game.checkpoint_stage].name + hint
 		_center(hint, 408, 26)
+
+
+func _draw_volume_menu() -> void:
+	draw_rect(Rect2(382, 413, 516, 178), Color("10152bea"))
+	_label("↑ ↓ 選擇     ← → 調整", Vector2(409, 444), 19, MINT)
+	for i in VOLUME_LABELS.size():
+		var y := 476 + i * 31
+		var value: int = sound.get_volume(i)
+		var selected := i == volume_channel
+		var color := GOLD if selected else Color.WHITE
+		if selected:
+			_label("→", Vector2(409, y), 18, color)
+		_label(VOLUME_LABELS[i], Vector2(443, y), 19, color)
+		draw_rect(Rect2(565, y - 14, 232, 8), Color("546173"))
+		draw_rect(Rect2(565, y - 14, value * 2.32, 8), color)
+		_right("%d%%" % value, 872, y, 19, color)

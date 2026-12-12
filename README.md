@@ -14,7 +14,7 @@
 | 快拳、重踢 | J、K，可長按 |
 | 跳躍 | 空白鍵。對手出現驚嘆號時可以跳起閃避 |
 | 逛攤位 | 靠近單車按 E，按 1、2、3 選購。E 或 Esc 離開 |
-| 查看路線、暫停或繼續 | P 或 Esc |
+| 查看路線、暫停或繼續 | P 或 Esc。暫停時用 ↑、↓ 選音量，←、→ 調整 |
 | 靜音或恢復聲音 | M |
 | 戰敗後重試 | C，在台中車站重試本站，其後回最近的補給點 |
 | 從車站重新開始 | R，清除本輪進度 |
@@ -59,7 +59,7 @@ godot --path .
 
 開發版在終端機以 `[station]` 記錄車站開場、遭遇、清場、出口及戰敗。有效時間包含戰鬥與前進至新路段的時間，停留、折返及重試各自記錄。
 
-route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 合成音樂和音效。美術素材與生成提示詞位於 assets。
+route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 播放車站原創分軌配樂、依戰況混音並合成音效。車站音軌可用 Python 3 與 FFmpeg 執行 `python3 assets/audio/render_station.py` 重建。美術素材與生成提示詞位於 assets。
 
 ## GitHub Pages
 
@@ -75,4 +75,4 @@ touch build/web/.nojekyll
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
 ```
 
-在瀏覽器開啟 http://127.0.0.1:8080/，確認繁中、鍵盤和轉場。發布時以測過的 build/web 內容更新 gh-pages，保留對應引擎版本的 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 main 的來源 SHA。推送 main 不會自行更新網站。
+在瀏覽器開啟 http://127.0.0.1:8080/，確認繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。發布時以測過的 build/web 內容更新 gh-pages，保留對應引擎版本的 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 main 的來源 SHA。推送 main 不會自行更新網站。

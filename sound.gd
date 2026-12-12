@@ -4,6 +4,18 @@ const SAMPLE_RATE: int = 22050
 const MUSIC_RATE: int = 12000
 const EFFECT_VOLUME_DB: float = -22.0
 const MUSIC_VOLUME_DB: float = -24.0
+const MIX_BUSES := [&"Game", &"Music", &"Combat", &"Ambience"]
+const STATION_STEMS := [
+	preload("res://assets/audio/station_lead.ogg"),
+	preload("res://assets/audio/station_bass.ogg"),
+	preload("res://assets/audio/station_drums.ogg"),
+	preload("res://assets/audio/station_guitar.ogg"),
+	preload("res://assets/audio/station_reinforcement.ogg"),
+	preload("res://assets/audio/station_pulse.ogg"),
+]
+const STATION_AMBIENCE := preload("res://assets/audio/station_ambience.ogg")
+const STATION_ENTRY_MIX := [0.0, -80.0, -17.0, -80.0, -80.0, -80.0]
+const STATION_RETRY_POSITION := 8.0 * 60.0 / 116.0
 
 # Each phrase has four bars of eighth notes. Pitches are semitones above the
 # tonic and -1 leaves a rest. Bass entries set the root of each bar.
@@ -40,6 +52,15 @@ const BOSS_LEAD: Array[int] = [
 const FINALE_LEAD: Array[int] = [0, 2, 4, 7, 12, -1, 9, 7, 9, 12, 16, 12, 12, -1, -1, -1]
 
 @onready var _music := AudioStreamPlayer.new()
+@onready var _ambience := AudioStreamPlayer.new()
+
+var _station := AudioStreamSynchronized.new()
+var _low_health := false
+var _cue_time := 0.0
+var _cue_duck_db := 0.0
+var _shop_open := false
+var _loss_fade := 0.0
+var _volumes := [100, 100, 100, 100]
 
 var _players: Dictionary[String, AudioStreamPlayer] = {}
 var _tracks: Dictionary[String, AudioStreamWAV] = {}
@@ -52,19 +73,39 @@ var _market_duck_db := 0.0
 
 func _ready() -> void:
 	_music.name = "Music"
-	_music.bus = &"Master"
+	_music.bus = &"Music"
+	_music.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(_music)
+	_ambience.bus = &"Ambience"
+	_ambience.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+	_ambience.stream = STATION_AMBIENCE
+	add_child(_ambience)
+	_station.stream_count = STATION_STEMS.size()
+	for i in _station.stream_count:
+		_station.set_sync_stream(i, STATION_STEMS[i])
+	for i in MIX_BUSES.size():
+		set_volume(i, _volumes[i])
 	_apply_music_volume()
 
 	# Each note specifies the starting pitch, ending pitch, and duration in seconds.
-	_register("hit", [Vector3(310, 115, 0.085)])
+	_register_impact("punch", [
+		Vector3(240, 108, 0.11), Vector3(281, 120, 0.105), Vector3(214, 95, 0.12),
+	])
+	_register_impact("kick", [
+		Vector3(158, 59, 0.17), Vector3(180, 65, 0.158), Vector3(143, 51, 0.19),
+	])
 	_register("hurt", [Vector3(185, 65, 0.21)])
+	_register("station_warn", [Vector3(659, 620, 0.12), Vector3(880, 790, 0.15)])
 	_register("station_whoosh", [Vector3(135, 405, 0.13)])
 	_register("station_dodge", [Vector3(697, 982, 0.10)])
 	_register("station_defeat", [Vector3(440, 104, 0.10), Vector3(200, 78, 0.15)])
 	_register("jump", [Vector3(260, 680, 0.13)])
 	_register("clear", [Vector3(523, 523, 0.09), Vector3(784, 784, 0.18)])
-	_register("lost", [Vector3(330, 330, 0.12), Vector3(262, 262, 0.12), Vector3(165, 145, 0.26)])
+	_register("station_won", [Vector3(587, 587, 0.11), Vector3(740, 740, 0.11), Vector3(784, 784, 0.26)])
+	_register("lost", [
+		Vector3(330, 330, 0.28), Vector3(294, 294, 0.28),
+		Vector3(247, 247, 0.38), Vector3(196, 196, 1.02),
+	], &"Music")
 	_register("rest", [Vector3(587, 587, 0.1), Vector3(880, 880, 0.24)])
 	_register("paid", [Vector3(880, 880, 0.08), Vector3(1319, 1319, 0.17)])
 	_register("declined", [Vector3(196, 135, 0.13)])
@@ -76,31 +117,92 @@ func _ready() -> void:
 	_register("won", [Vector3(523, 523, 0.10), Vector3(659, 659, 0.10), Vector3(784, 784, 0.10), Vector3(1047, 1047, 0.24)])
 
 
+func _process(dt: float) -> void:
+	if _paused or (_cue_duck_db == 0.0 and _loss_fade == 0.0):
+		return
+	_cue_time = maxf(0.0, _cue_time - dt)
+	if _cue_time == 0.0 and _cue_duck_db < 0.0:
+		_cue_duck_db = move_toward(_cue_duck_db, 0.0, dt * 7.5)
+	if _loss_fade > 0.0:
+		_loss_fade = maxf(0.0, _loss_fade - dt)
+		if _loss_fade == 0.0:
+			_music.stop()
+			_music.stream = null
+	_apply_music_volume()
+
+
 func cue(id: String) -> void:
 	var player: AudioStreamPlayer = _players.get(id)
-	if player != null and not _quiet:
-		player.play()
+	if player == null or _quiet:
+		return
+	if id in ["clear", "station_won", "station_warn", "boss", "rest"]:
+		_cue_time = player.stream.get_length()
+		_cue_duck_db = -3.0
+		_apply_music_volume()
+	player.play()
+	player.stream_paused = _paused
 
 
-func set_scene(chapter: int, mode: String) -> void:
-	if chapter < 1 or chapter > CHAPTERS.size() or mode not in ["fight", "rest", "boss", "won", "lost"]:
+func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
+	if chapter < 1 or chapter > CHAPTERS.size() or mode not in ["title", "station", "fight", "rest", "boss", "won", "lost"]:
 		return
 	var key: String = "%d/%s" % [chapter, mode] if mode in ["fight", "rest", "boss"] else mode
-	if key == _scene_key:
+	if key == _scene_key and not retry:
 		return
 	_scene_key = key
 	_market_enraged = false
 	_market_duck_db = 0.0
+	_cue_time = 0.0
+	_cue_duck_db = 0.0
+	_shop_open = false
+	_loss_fade = 0.16 if mode == "lost" and _music.stream == _station else 0.0
+	_ambience.stop()
+	_players["lost"].stop()
 	_apply_music_volume()
+	if _loss_fade > 0.0:
+		return
 	_music.stop()
-	if mode == "lost":
+	if mode in ["title", "lost"]:
 		_music.stream = null
 		return
-	if not _tracks.has(key):
-		_tracks[key] = _make_track(chapter, mode)
-	_music.stream = _tracks[key]
-	_music.play()
+	if mode == "station":
+		_low_health = false
+		for i in _station.stream_count:
+			_station.set_sync_stream_volume(i, STATION_ENTRY_MIX[i])
+		_music.stream = _station
+		_music.play(STATION_RETRY_POSITION if retry else 0.0)
+		_ambience.play()
+		_ambience.stream_paused = _paused
+	else:
+		if not _tracks.has(key):
+			_tracks[key] = _make_track(chapter, mode)
+		_music.stream = _tracks[key]
+		_music.play()
 	_music.stream_paused = _paused
+
+
+func set_station_mix(active: bool, cleared: int, health_ratio: float, dt: float) -> void:
+	if _scene_key != "station":
+		return
+	if health_ratio < 0.25:
+		_low_health = true
+	elif health_ratio > 0.35:
+		_low_health = false
+	var target := STATION_ENTRY_MIX.duplicate()
+	if active:
+		target[1] = 0.0
+		target[2] = 0.0
+		if cleared >= 1:
+			target[3] = 0.0
+			target[4] = -12.0 if cleared == 1 else 0.0
+	elif cleared > 0:
+		target[1] = -17.0
+		target[2] = -24.0
+	target[5] = 0.0 if _low_health else -80.0
+	for i in _station.stream_count:
+		var before := _station.get_sync_stream_volume(i)
+		if before != target[i]:
+			_station.set_sync_stream_volume(i, move_toward(before, target[i], dt * 210.0))
 
 
 # The alternate arrangement uses the same tempo and loop length, preserving the phrase during the switch.
@@ -121,7 +223,7 @@ func set_market_mix(enraged: bool, ultimate_warning: bool, dt: float) -> void:
 
 func set_quiet(quiet: bool) -> void:
 	_quiet = quiet
-	_apply_music_volume()
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Game"), _quiet or _volumes[0] == 0)
 	if _quiet:
 		for player: AudioStreamPlayer in _players.values():
 			player.stop()
@@ -130,10 +232,36 @@ func set_quiet(quiet: bool) -> void:
 func set_paused(paused: bool) -> void:
 	_paused = paused
 	_music.stream_paused = paused
+	_ambience.stream_paused = paused
+	for player: AudioStreamPlayer in _players.values():
+		player.stream_paused = paused
+
+
+func set_volume(channel: int, percent: int) -> void:
+	var value := clampi(percent, 0, 100)
+	_volumes[channel] = value
+	var bus := AudioServer.get_bus_index(MIX_BUSES[channel])
+	AudioServer.set_bus_mute(bus, value == 0 or (channel == 0 and _quiet))
+	AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(0.0001, pow(value / 100.0, 2.0))))
+
+
+func get_volume(channel: int) -> int:
+	return _volumes[channel]
+
+
+func set_shop_open(open: bool) -> void:
+	_shop_open = open
+	_apply_music_volume()
 
 
 func _apply_music_volume() -> void:
-	_music.volume_linear = 0.0 if _quiet else db_to_linear(MUSIC_VOLUME_DB + _market_duck_db)
+	var duck := minf(_market_duck_db, _cue_duck_db)
+	if _shop_open:
+		duck = minf(duck, -3.0)
+	var base := -4.0 if _scene_key == "station" or _loss_fade > 0.0 else MUSIC_VOLUME_DB
+	if _loss_fade > 0.0:
+		base += linear_to_db(_loss_fade / 0.16)
+	_music.volume_db = base + duck
 
 
 func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
@@ -225,7 +353,19 @@ func _pitch(note: int) -> float:
 	return 440.0 * pow(2.0, (note - 69) / 12.0)
 
 
-func _register(id: String, notes: Array[Vector3]) -> void:
+func _register(id: String, notes: Array[Vector3], bus: StringName = &"Combat") -> void:
+	_register_player(id, _effect(notes), bus)
+
+
+func _register_impact(id: String, notes: Array[Vector3]) -> void:
+	var takes := AudioStreamRandomizer.new()
+	takes.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	for note in notes:
+		takes.add_stream(-1, _effect([note], true))
+	_register_player(id, takes, &"Combat")
+
+
+func _effect(notes: Array[Vector3], impact: bool = false) -> AudioStreamWAV:
 	var samples := PackedByteArray()
 	for note in notes:
 		var frame_count: int = roundi(note.z * SAMPLE_RATE)
@@ -239,11 +379,19 @@ func _register(id: String, notes: Array[Vector3]) -> void:
 			var fade: float = 1.0 - progress
 			var sine: float = sin(phase)
 			var pulse: float = 0.62 * signf(sine) + 0.38 * sine
+			if impact:
+				pulse = 0.74 * sine + 0.26 * sin(frame * frame * 0.31) * exp(-progress * 12.0)
 			samples.encode_s16(offset + frame * 2, roundi(32767.0 * pulse * attack * fade * fade))
 
+	return _wave(samples, SAMPLE_RATE, false)
+
+
+func _register_player(id: String, stream: AudioStream, bus: StringName) -> void:
 	var player := AudioStreamPlayer.new()
-	player.bus = &"Master"
-	player.stream = _wave(samples, SAMPLE_RATE, false)
+	player.name = id
+	player.bus = bus
+	player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+	player.stream = stream
 	player.volume_db = EFFECT_VOLUME_DB
 	player.max_polyphony = 2
 	add_child(player)
