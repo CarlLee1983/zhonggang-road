@@ -68,8 +68,8 @@ const NIGHT_WAVES := [
 	{"at": 2070.0, "gate": 2160.0, "landmark": "市場尾", "foes": [
 		[Vector2(2380, 595), 108, STALL_KIND, "stall"],
 		[Vector2(2330, 641), 86, 1, "dash"],
-	], "rear": [
-		[Vector2(0, 661), 103, 2, "heavy"], [Vector2(0, 549), 87, 1, "dash"],
+	], "alternates": [
+		[Vector2(2400, 660), 103, 2, "heavy"], [Vector2(2400, 549), 87, 1, "dash"],
 	]},
 ]
 
