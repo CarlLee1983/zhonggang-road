@@ -1,218 +1,210 @@
-<!DOCTYPE html>
-<html lang="en">
-	<head>
-		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<title>中港路</title>
-		<style>
-html, body, #canvas {
-	margin: 0;
-	padding: 0;
-	border: 0;
-}
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1025">
+  <title>中港直直挵</title>
+  <meta name="description" content="中港直直挵｜從台中車站一路打到台中港。使用鍵盤暢玩八章像素動作遊戲。">
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #0c1025;
+      --amber: #68ffe0;
+      font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+    body { margin: 0; background: var(--background); color: #fff3cf; }
+    #canvas { position: fixed; inset: 0; display: block; touch-action: none; outline: none; }
+    #loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      overflow: auto;
+      background: radial-gradient(ellipse at center, #212849, var(--background) 65%);
+    }
+    .splash { margin: auto; width: min(88vw, 102vh, 680px); text-align: center; }
+    h1 { margin: 0; }
+    svg { display: block; width: 100%; }
+    #boot { width: 50%; min-width: min(210px, 100%); margin: clamp(24px, 6vh, 56px) auto 0; }
+    .readout {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #c5cce6;
+      font-size: .8rem;
+      letter-spacing: .1em;
+      margin-top: 11px;
+    }
+    #percentage { color: var(--amber); font: bold 14px monospace; }
+    .track { position: relative; overflow: hidden; background: #323857; }
+    progress { display: block; width: 100%; height: 8px; border: 0; appearance: none; background: transparent; }
+    progress::-webkit-progress-bar { background: transparent; }
+    progress::-webkit-progress-value { background: var(--amber); }
+    progress::-moz-progress-bar { background: var(--amber); }
+    .track::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 3.4%, #0c1025 3.4% 4%); }
+    progress:indeterminate { opacity: 0; }
+    .track:has(progress:indeterminate)::before {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 25%;
+      background: var(--amber);
+      content: "";
+      animation: searching 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes searching { to { left: 75%; } }
+    .error { margin-top: 32px; }
+    .error p { margin: 0 0 8px; line-height: 1.55; }
 
-body {
-	color: white;
-	background-color: black;
-	overflow: hidden;
-	touch-action: none;
-}
+    .retry {
+      display: inline-block;
+      padding: 6px 10px;
+      border: 1px solid var(--amber);
+      color: var(--amber);
+      font-size: .9rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
 
-#canvas {
-	display: block;
-}
+    .retry:hover, .retry:focus-visible { background: var(--amber); color: var(--background); }
 
-#canvas:focus {
-	outline: none;
-}
+    @media (prefers-reduced-motion: reduce) {
+      .track:has(progress:indeterminate)::before { animation: none; }
+    }
+  </style>
+  <noscript><style>#boot { display: none; }</style></noscript>
+</head>
+<body>
+  <canvas id="canvas" aria-label="中港直直挵遊戲畫面">瀏覽器不支援遊戲畫面。</canvas>
 
-#status, #status-splash, #status-progress {
-	position: absolute;
-	left: 0;
-	right: 0;
-}
+  <main id="loader" aria-labelledby="game-title">
+    <div class="splash">
+      <h1 id="game-title" aria-label="中港直直挵">
+        <svg viewBox="0 0 156 63" shape-rendering="crispEdges" aria-hidden="true">
+          <defs>
+            <linearGradient id="gold" x2="0" y2="1">
+              <stop stop-color="#fff7bc"/>
+              <stop offset=".29" stop-color="#fff7bc"/><stop offset=".29" stop-color="#ffe778"/>
+              <stop offset=".57" stop-color="#ffe778"/><stop offset=".57" stop-color="#ffda52"/>
+              <stop offset=".81" stop-color="#ffda52"/><stop offset=".81" stop-color="#ffae36"/>
+            </linearGradient>
+            <!-- Five hand-lettered glyphs on a pixel grid. -->
+            <g id="type" fill-rule="evenodd">
+              <path d="M1 4H9V0H14V4H22V18H14V23H9V18H1ZM5 8V14H9V8ZM14 8V14H18V8Z"/>
+              <g transform="translate(25)">
+                <path d="M0 1H3V2H5V6H2V5H0ZM0 8H3V9H5V13H2V12H0ZM0 19H1V17H2V15H5V19H4V21H3V23H0Z"/>
+                <path d="M6 2H9V0H13V2H17V0H21V2H23V5H21V7H24V10H20V11H22V12H24V16H21V15H20V18H12V20H21V19H24V22H23V23H9V22H8V15H16V14H9V15H8V16H6V12H8V11H10V10H6V7H9V5H6ZM13 5V7H17V5ZM13 10V11H12V12H18V11H17V10Z"/>
+              </g>
+              <path id="straight" transform="translate(52)" d="M0 2H9V0H14V2H23V5H14V6H21V20H23V23H0V20H2V6H9V5H0ZM6 9V11H17V9ZM6 13V15H17V13ZM6 17V20H17V17Z"/>
+              <use href="#straight" x="26"/>
+              <g transform="translate(104)">
+                <path d="M0 4H3V0H7V4H9V7H7V10H9V14H7V22H6V23H0V20H3V16H0V12H2V11H3V7H0Z"/>
+                <path d="M10 1H24V4H19V6H23V9H19V11H24V14H10V11H15V9H11V6H15V4H10ZM11 15H15V16H19V15H23V16H25V19H23V23H19V19H15V21H14V23H9V21H10V20H11V19H9V16H11Z"/>
+              </g>
+            </g>
+            <path id="star" d="M0 -3H1V-1H2V0H4V1H2V2H1V4H0V2H-1V1H-3V0H-1V-1H0Z"/>
+            <pattern id="windows" width="4" height="4" patternUnits="userSpaceOnUse">
+              <path fill="#61bfb8" d="M0 0H2V1H0Z"/>
+            </pattern>
+          </defs>
+          <!-- Station clock, tiled roof and the city beyond. -->
+          <g fill="#354774">
+            <path d="M19 28V21H25V16H31V19H35V11H37V8H38V11H42V21H46V14H53V22H99V16H106V9H108V7H112V9H114V20H117V13H123V19H130V23H136V28Z"/>
+            <path fill="url(#windows)" d="M26 18H30V26H26ZM36 13H41V26H36ZM47 16H52V26H47ZM107 11H113V26H107ZM118 15H122V26H118Z"/>
+            <path fill="#ff9360" d="M37 7H38V8H37ZM109 5H111V6H109ZM36 16H38V17H36ZM108 12H110V13H108ZM120 16H122V17H120Z"/>
+          </g>
+          <path fill="#151831" stroke="#151831" stroke-width="2" d="M43 25V21H47V19H51V17H66V15H69V13H72V10H75V7H77V3H79V7H81V10H84V13H87V15H90V17H105V19H109V21H113V25Z"/>
+          <path fill="#58c4be" d="M44 22H47V20H51V18H67V22H89V18H105V20H109V22H112V24H44Z"/>
+          <path fill="#68ffe0" d="M48 20H51V18H68V19H52V21H48ZM88 18H105V20H108V21H104V19H88Z"/>
+          <path fill="#ff8960" d="M65 25V18H68V16H71V14H74V12H82V14H85V16H88V18H91V25Z"/>
+          <path fill="#ffda52" d="M77 4H79V8H81V10H83V12H73V10H75V8H77Z"/>
+          <path fill="#ffedb3" d="M63 19H66V17H69V15H72V13H75V11H81V13H84V15H87V17H90V19H93V21H89V19H86V17H83V15H73V17H70V19H67V21H63Z"/>
+          <path fill="#151831" d="M73 17H75V15H81V17H83V23H73Z"/>
+          <path fill="#fff3c4" d="M75 18H76V17H80V18H81V22H80V23H76V22H75Z"/>
+          <path fill="#151831" d="M77 18H78V20H80V21H77Z"/>
+          <g transform="translate(13 25)">
+            <use href="#type" x="1" y="2" fill="#b64a32" stroke="#151831" stroke-width="5"/>
+            <use href="#type" stroke="#151831" stroke-width="4"/>
+            <use href="#type" x="1" y="2" fill="#ab3f31"/>
+            <use href="#type" y="1" fill="#f47e30"/>
+            <use href="#type" fill="url(#gold)"/>
+          </g>
+          <path fill="#227c88" d="M13 54H137V58H13Z"/>
+          <path fill="#68ffe0" d="M13 53H137V54H13ZM13 57H137V58H13ZM136 50H141V52H144V54H147V57H144V59H141V61H136V59H139V57H142V54H139V52H136Z"/>
+          <path stroke="#fff4b3" stroke-dasharray="5 4" d="M16 55.5H136"/>
+          <g fill="#68ffe0"><use href="#star" x="12" y="19"/><use href="#star" x="144" y="16"/></g>
+          <g fill="#ffda52"><use href="#star" x="56" y="9"/><use href="#star" x="150" y="42"/></g>
+        </svg>
+      </h1>
+      <div id="boot">
+        <div class="track"><progress id="progress" aria-label="下載進度" max="100"></progress></div>
+        <div class="readout">
+          <span id="status" role="status">正在載入遊戲</span>
+          <span id="percentage" aria-hidden="true">—</span>
+        </div>
+      </div>
+        <div class="error" id="error" hidden>
+          <p id="error-message" role="alert"></p>
+          <a class="retry" href="">重新載入</a>
+        </div>
+        <noscript>
+          <div class="error">
+            <p>遊戲需要 JavaScript。請在瀏覽器設定中啟用後重新載入。</p>
+            <a class="retry" href="">重新載入</a>
+          </div>
+        </noscript>
+    </div>
+  </main>
 
-#status, #status-splash {
-	top: 0;
-	bottom: 0;
-}
+  <script defer src="index.js"></script>
+  <script>
+    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":48287588,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const GODOT_THREADS_ENABLED = false;
 
-#status {
-	background-color: #242424;
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	align-items: center;
-	visibility: hidden;
-}
+    document.addEventListener('DOMContentLoaded', async () => {
+      const loader = document.getElementById('loader');
+      const progress = document.getElementById('progress');
+      const percentage = document.getElementById('percentage');
+      const status = document.getElementById('status');
 
-#status-splash {
-	max-height: 100%;
-	max-width: 100%;
-	margin: auto;
-}
+      function showError(message) {
+        document.getElementById('boot').hidden = true;
+        document.getElementById('error').hidden = false;
+        document.getElementById('error-message').textContent = message;
+        document.querySelector('#error .retry').focus();
+      }
 
-#status-splash.show-image--false {
-	display: none;
-}
+      function showProgress(current, total) {
+        if (total <= 0) {
+          progress.removeAttribute('value');
+          percentage.textContent = '—';
+          return;
+        }
 
-#status-splash.fullsize--true {
-	height: 100%;
-	width: 100%;
-	object-fit: contain;
-}
+        const value = Math.max(0, Math.min(100, Math.floor(100 * current / total)));
+        progress.value = value;
+        percentage.textContent = `${value}%`;
+        if (value === 100 && status.textContent !== '正在啟動遊戲') {
+          status.textContent = '正在啟動遊戲';
+        }
+      }
 
-#status-splash.use-filter--false {
-	image-rendering: pixelated;
-}
+      try {
+        const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+        if (missing.length > 0) {
+          console.error('Missing browser features:', missing);
+          showError('這個瀏覽器無法啟動遊戲。請使用支援 WebGL 2 的新版瀏覽器。');
+          return;
+        }
 
-#status-progress, #status-notice {
-	display: none;
-}
-
-#status-progress {
-	bottom: 10%;
-	width: 50%;
-	margin: 0 auto;
-}
-
-#status-notice {
-	background-color: #5b3943;
-	border-radius: 0.5rem;
-	border: 1px solid #9b3943;
-	color: #e0e0e0;
-	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
-	line-height: 1.3;
-	margin: 0 2rem;
-	overflow: hidden;
-	padding: 1rem;
-	text-align: center;
-	z-index: 1;
-}
-		</style>
-		<meta name="description" content="中港路｜從台中車站一路打到台中港。使用鍵盤暢玩八章像素動作遊戲。">
-	</head>
-	<body>
-		<canvas id="canvas">
-			Your browser does not support the canvas tag.
-		</canvas>
-
-		<noscript>
-			Your browser does not support JavaScript.
-		</noscript>
-
-		<div id="status">
-			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
-			<progress id="status-progress"></progress>
-			<div id="status-notice"></div>
-		</div>
-
-		<script src="index.js"></script>
-		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":32691280,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
-const GODOT_THREADS_ENABLED = false;
-const engine = new Engine(GODOT_CONFIG);
-
-(function () {
-	const statusOverlay = document.getElementById('status');
-	const statusProgress = document.getElementById('status-progress');
-	const statusNotice = document.getElementById('status-notice');
-
-	let initializing = true;
-	let statusMode = '';
-
-	function setStatusMode(mode) {
-		if (statusMode === mode || !initializing) {
-			return;
-		}
-		if (mode === 'hidden') {
-			statusOverlay.remove();
-			initializing = false;
-			return;
-		}
-		statusOverlay.style.visibility = 'visible';
-		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
-		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
-		statusMode = mode;
-	}
-
-	function setStatusNotice(text) {
-		while (statusNotice.lastChild) {
-			statusNotice.removeChild(statusNotice.lastChild);
-		}
-		const lines = text.split('\n');
-		lines.forEach((line) => {
-			statusNotice.appendChild(document.createTextNode(line));
-			statusNotice.appendChild(document.createElement('br'));
-		});
-	}
-
-	function displayFailureNotice(err) {
-		console.error(err);
-		if (err instanceof Error) {
-			setStatusNotice(err.message);
-		} else if (typeof err === 'string') {
-			setStatusNotice(err);
-		} else {
-			setStatusNotice('An unknown error occurred.');
-		}
-		setStatusMode('notice');
-		initializing = false;
-	}
-
-	const missing = Engine.getMissingFeatures({
-		threads: GODOT_THREADS_ENABLED,
-	});
-
-	if (missing.length !== 0) {
-		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
-			let serviceWorkerRegistrationPromise;
-			try {
-				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
-			} catch (err) {
-				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
-			}
-			// There's a chance that installing the service worker would fix the issue
-			Promise.race([
-				serviceWorkerRegistrationPromise.then((registration) => {
-					if (registration != null) {
-						return Promise.reject(new Error('Service worker already exists.'));
-					}
-					return registration;
-				}).then(() => engine.installServiceWorker()),
-				// For some reason, `getRegistration()` can stall
-				new Promise((resolve) => {
-					setTimeout(() => resolve(), 2000);
-				}),
-			]).then(() => {
-				// Reload if there was no error.
-				window.location.reload();
-			}).catch((err) => {
-				console.error('Error while registering service worker:', err);
-			});
-		} else {
-			// Display the message as usual
-			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
-			displayFailureNotice(missingMsg + missing.join('\n'));
-		}
-	} else {
-		setStatusMode('progress');
-		engine.startGame({
-			'onProgress': function (current, total) {
-				if (current > 0 && total > 0) {
-					statusProgress.value = current;
-					statusProgress.max = total;
-				} else {
-					statusProgress.removeAttribute('value');
-					statusProgress.removeAttribute('max');
-				}
-			},
-		}).then(() => {
-			setStatusMode('hidden');
-		}, displayFailureNotice);
-	}
-}());
-		</script>
-	</body>
+        const engine = new Engine(GODOT_CONFIG);
+        await engine.startGame({ canvas: document.getElementById('canvas'), onProgress: showProgress });
+        loader.remove();
+      } catch (error) {
+        console.error(error);
+        showError('載入失敗。請檢查網路連線後重新載入。');
+      }
+    }, { once: true });
+  </script>
+</body>
 </html>
 
