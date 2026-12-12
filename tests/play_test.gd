@@ -1,5 +1,7 @@
 extends SceneTree
 
+const MuseumTactics = preload("res://tests/museum_tactics.gd")
+
 const Route = preload("res://route.gd")
 const FIGHT_KEYS := [KEY_A, KEY_D, KEY_W, KEY_S, KEY_K, KEY_SPACE]
 
@@ -105,9 +107,9 @@ func _play(main: Node) -> bool:
 	_expect(game.hero.pos == river_pos, "shop blocks movement")
 	await _tap(KEY_2)
 	await _tap(KEY_3)
-	_expect(game.cash == 90 and game.attack_bonus == 10 and game.hero.max_hp == 125, "buy two upgrades")
+	_expect(game.cash == 140 and game.attack_bonus == 10 and game.hero.max_hp == 125, "buy two upgrades")
 	await _tap(KEY_3)
-	_expect(game.cash == 90 and game.attack_bonus == 10, "repeat purchase rejected")
+	_expect(game.cash == 140 and game.attack_bonus == 10, "repeat purchase rejected")
 	await _tap(KEY_ESCAPE)
 	_expect(not main.shopping and not main.paused, "escape closes shop")
 	await _right_until(game, 3)
@@ -117,7 +119,7 @@ func _play(main: Node) -> bool:
 			break
 	_expect(game.state == "lost", "boss punishes idle hero")
 	await _tap(KEY_C)
-	_expect(game.state == "rest" and game.cash == 650 and game.attack_bonus == 0, "river retry")
+	_expect(game.state == "rest" and game.cash == 700 and game.attack_bonus == 0, "river retry")
 	await _walk_to_stall(game)
 	await _tap(KEY_E)
 	await _tap(KEY_2)
@@ -169,9 +171,58 @@ func _play(main: Node) -> bool:
 	_expect(punched, "fresh punch overrides held kick")
 	return true
 
+func _first_street_hit(game: RefCounted) -> int:
+	_key(KEY_D, true)
+	for frame in 160:
+		await physics_frame
+		if not game.enemies.is_empty():
+			break
+	_key(KEY_D, false)
+	var hp: int = game.hero.hp
+	for frame in 240:
+		await physics_frame
+		if game.hero.hp < hp:
+			return hp - game.hero.hp
+	return 0
+
+
+func _street_assistance(main: Node) -> void:
+	var game = main.game
+	await _tap(KEY_R)
+	var ordinary_hit := 0
+	# Try the help key before it is available and choose ordinary retry even after the offer.
+	for attempt in range(1, 5):
+		var hit := await _first_street_hit(game)
+		if attempt == 1:
+			ordinary_hit = hit
+		_expect(hit > 0 and hit == ordinary_hit, "ordinary attempts preserve the same damage")
+		for frame in 1600:
+			await physics_frame
+			if game.state == "lost":
+				break
+		if not _expect(game.state == "lost", "waiting loses attempt %d at the station" % attempt):
+			return
+		if attempt < 3:
+			await _tap(KEY_E)
+			_expect(game.state == "lost", "E cannot enable help before three defeats")
+		if attempt < 4:
+			await _tap(KEY_C)
+			_expect(game.state == "fight" and game.cash == 0, "C retries without assistance")
+	await _tap(KEY_E)
+	if not _expect(game.state == "fight" and game.hero.hp == game.hero.max_hp,
+			"E accepts assistance and restarts at full health"):
+		return
+	var assisted_hit := await _first_street_hit(game)
+	_expect(assisted_hit > 0 and assisted_hit == roundi(ordinary_hit * 0.85),
+		"assistance reduces incoming damage by 15% with integer rounding")
+	await _fight(game, false)
+	_expect(game.state == "clear" and game.cash == 300, "assistance preserves all street rewards")
+	_expect(not game.station.assisted, "street assistance ends when the last wave is defeated")
+
+
 func _fight(game: RefCounted, boss: bool) -> void:
 	var held: Array[Key] = []
-	for i in 1800:
+	for i in (6000 if game.museum != null else 1800):
 		if game.state != "fight":
 			break
 		if game.enemies.is_empty():
@@ -198,7 +249,11 @@ func _fight(game: RefCounted, boss: bool) -> void:
 			offset.y < -30, offset.y > 30,
 			not dodge and not approach and absf(offset.y) < 48, dodge,
 		]
-		if game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
+		if game.museum != null:
+			var inputs := MuseumTactics.inputs(game)
+			var movement: Vector2 = inputs[0]
+			buttons = [movement.x < 0, movement.x > 0, movement.y < 0, movement.y > 0, inputs[1], inputs[2]]
+		elif game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
 			buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
 		for index in FIGHT_KEYS.size():
 			var key: Key = FIGHT_KEYS[index]
@@ -278,6 +333,7 @@ func _run() -> void:
 		var before_campaign := failures
 		if not await _campaign(main) and failures == before_campaign:
 			_expect(false, "campaign test stopped unexpectedly")
+	await _street_assistance(main)
 	# Fixed FPS advances simulation faster than the audio mixer. Drain queued voices.
 	main.queue_free()
 	await process_frame

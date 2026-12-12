@@ -17,15 +17,15 @@ const MELEE_REACH := 108.0
 const MELEE_LANE := 33.0
 const MELEE_WARN := 0.4
 
-# A wave owns one landmark, its forward boundary, its front arrivals and its payout.
+# A wave owns one landmark, its forward boundary, and its front arrivals.
 const WAVES := [
-	{"at": 760.0, "gate": 850.0, "landmark": "舊站", "reward": 50, "foes": [
+	{"at": 760.0, "gate": 850.0, "landmark": "舊站", "foes": [
 		[Vector2(1080, 580), 58, 1], [Vector2(1170, 640), 68, 2],
 	]},
-	{"at": 1400.0, "gate": 1490.0, "landmark": "站前廣場", "reward": 80, "foes": [
+	{"at": 1400.0, "gate": 1490.0, "landmark": "站前廣場", "foes": [
 		[Vector2(1760, 600), 114, CART_KIND],
 	]},
-	{"at": 2040.0, "gate": 2130.0, "landmark": "候車亭", "reward": 120, "foes": [
+	{"at": 2040.0, "gate": 2130.0, "landmark": "候車亭", "foes": [
 		[Vector2(2390, 570), 96, CART_KIND], [Vector2(2320, 650), 74, 1],
 	]},
 ]
@@ -34,6 +34,7 @@ var cleared := 0
 var active := false
 var flash := 0.0
 var attempt := 1
+var assisted := false
 var elapsed := 0.0
 var effective := 0.0
 var idle := 0.0
@@ -89,6 +90,20 @@ func clear_wave() -> void:
 	cleared += 1
 	flash = 0.42
 	_record("clear")
+
+
+func restart() -> void:
+	_record("retry")
+	cleared = 0
+	active = false
+	flash = 0.0
+	attempt += 1
+	elapsed = 0.0
+	effective = 0.0
+	idle = 0.0
+	backtrack = 0.0
+	_frontier = START_X
+	_opened = false
 
 
 func finish(event: String) -> void:

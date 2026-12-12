@@ -49,6 +49,10 @@ const BOSS_LEAD: Array[int] = [
 	0, 0, -1, 3, 0, -1, 6, 5, 0, 0, 7, -1, 10, 7, 6, -1,
 	3, 3, -1, 5, 3, -1, 8, 5, 7, -1, 10, 7, 6, 3, 1, -1,
 ]
+const MUSEUM_LEAD: Array[int] = [
+	0, -1, 0, 1, 7, -1, 5, 1, 0, -1, 12, 10, 7, 5, 1, -1,
+	0, 0, -1, 3, 6, 5, 3, -1, 1, -1, 7, 6, 3, 1, 0, -1,
+]
 const FINALE_LEAD: Array[int] = [0, 2, 4, 7, 12, -1, 9, 7, 9, 12, 16, 12, 12, -1, -1, -1]
 
 @onready var _music := AudioStreamPlayer.new()
@@ -67,8 +71,8 @@ var _tracks: Dictionary[String, AudioStreamWAV] = {}
 var _scene_key: String = ""
 var _quiet: bool = false
 var _paused: bool = false
-var _market_enraged := false
-var _market_duck_db := 0.0
+var _boss_enraged := false
+var _boss_duck_db := 0.0
 
 
 func _ready() -> void:
@@ -113,6 +117,10 @@ func _ready() -> void:
 	_register("market_tornado", [Vector3(123, 180, 0.26), Vector3(210, 311, 0.22), Vector3(262, 524, 0.43)])
 	_register("market_enrage", [Vector3(101, 68, 0.19), Vector3(131, 392, 0.35)])
 	_register("market_dodge", [Vector3(490, 850, 0.08)])
+	_register("museum_enrage", [Vector3(72, 52, 0.22), Vector3(97, 220, 0.38)])
+	_register("museum_stomp", [Vector3(86, 42, 0.18), Vector3(131, 52, 0.12)])
+	_register("museum_impact", [Vector3(197, 61, 0.12), Vector3(125, 46, 0.18)])
+	_register("museum_meteors", [Vector3(198, 306, 0.19), Vector3(245, 510, 0.24), Vector3(430, 540, 0.26)])
 	_register("boss", [Vector3(147, 147, 0.18), Vector3(110, 73, 0.4)])
 	_register("won", [Vector3(523, 523, 0.10), Vector3(659, 659, 0.10), Vector3(784, 784, 0.10), Vector3(1047, 1047, 0.24)])
 
@@ -144,14 +152,14 @@ func cue(id: String) -> void:
 
 
 func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
-	if chapter < 1 or chapter > CHAPTERS.size() or mode not in ["title", "station", "fight", "rest", "boss", "won", "lost"]:
+	if chapter < 1 or chapter > CHAPTERS.size() or mode not in ["title", "station", "fight", "rest", "boss", "museum", "won", "lost"]:
 		return
-	var key: String = "%d/%s" % [chapter, mode] if mode in ["fight", "rest", "boss"] else mode
+	var key: String = "%d/%s" % [chapter, mode] if mode in ["fight", "rest", "boss", "museum"] else mode
 	if key == _scene_key and not retry:
 		return
 	_scene_key = key
-	_market_enraged = false
-	_market_duck_db = 0.0
+	_boss_enraged = false
+	_boss_duck_db = 0.0
 	_cue_time = 0.0
 	_cue_duck_db = 0.0
 	_shop_open = false
@@ -207,17 +215,25 @@ func set_station_mix(active: bool, cleared: int, health_ratio: float, dt: float)
 
 # The alternate arrangement uses the same tempo and loop length, preserving the phrase during the switch.
 func set_market_mix(enraged: bool, ultimate_warning: bool, dt: float) -> void:
-	if _scene_key != "1/boss":
+	_set_boss_mix("1/boss", "market_enraged", enraged, ultimate_warning, dt)
+
+
+func set_museum_mix(enraged: bool, ultimate_warning: bool, dt: float) -> void:
+	_set_boss_mix("1/museum", "museum_enraged", enraged, ultimate_warning, dt)
+
+
+func _set_boss_mix(scene: String, rage_track: String, enraged: bool, ultimate_warning: bool, dt: float) -> void:
+	if _scene_key != scene:
 		return
-	if enraged != _market_enraged:
-		_market_enraged = enraged
+	if enraged != _boss_enraged:
+		_boss_enraged = enraged
 		var position := _music.get_playback_position()
-		if not _tracks.has("market_enraged"):
-			_tracks["market_enraged"] = _make_track(1, "market_enraged")
-		_music.stream = _tracks["market_enraged" if enraged else _scene_key]
+		if not _tracks.has(rage_track):
+			_tracks[rage_track] = _make_track(1, rage_track)
+		_music.stream = _tracks[rage_track if enraged else _scene_key]
 		_music.play(position)
 		_music.stream_paused = _paused
-	_market_duck_db = -5.0 if ultimate_warning else move_toward(_market_duck_db, 0.0, dt * 12.5)
+	_boss_duck_db = -5.0 if ultimate_warning else move_toward(_boss_duck_db, 0.0, dt * 12.5)
 	_apply_music_volume()
 
 
@@ -255,7 +271,7 @@ func set_shop_open(open: bool) -> void:
 
 
 func _apply_music_volume() -> void:
-	var duck := minf(_market_duck_db, _cue_duck_db)
+	var duck := minf(_boss_duck_db, _cue_duck_db)
 	if _shop_open:
 		duck = minf(duck, -3.0)
 	var base := -4.0 if _scene_key == "station" or _loss_fade > 0.0 else MUSIC_VOLUME_DB
@@ -278,6 +294,11 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 			bass = [0, 0, 3, 7]
 			tonic -= 12
 			bpm += 20
+		"museum", "museum_enraged":
+			lead = MUSEUM_LEAD
+			bass = [0, 1, 3, 1]
+			tonic -= 18
+			bpm = 132
 		"won":
 			lead = FINALE_LEAD
 			bass = [0, 0]
@@ -305,6 +326,12 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 			drum = 2 if step % 4 == 2 else 1 if step % 4 == 0 else 3
 			if melody >= 0 and step % 4 == 3:
 				melody += 12
+		if mode in ["museum", "museum_enraged"]:
+			drum = 1 if step % 4 == 0 else 0
+			if mode == "museum_enraged":
+				drum = 2 if step % 4 == 2 else 1 if step % 4 == 0 else 3
+				if melody >= 0 and step % 4 == 3:
+					melody += 12
 		var beat := Vector3i(melody, low, drum)
 		if not beat_samples.has(beat):
 			beat_samples[beat] = _render_beat(beat, frames, mode)
@@ -328,7 +355,7 @@ func _render_beat(notes: Vector3i, frames: int, mode: String) -> PackedByteArray
 		lead_gain = 0.30
 		bass_gain = 0.36
 		pulse_mix = 0.58
-	elif mode == "market_enraged":
+	elif mode in ["market_enraged", "museum_enraged"]:
 		lead_gain = 0.29
 		bass_gain = 0.40
 		pulse_mix = 0.74
