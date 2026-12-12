@@ -4,6 +4,7 @@ const Combat = preload("res://combat.gd")
 const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
+const BossFinish = preload("res://boss_finish.gd")
 const EndingView = preload("res://ending_view.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StationView = preload("res://station_view.gd")
@@ -51,6 +52,7 @@ var run_time := 0.0
 var failed_attempt_time := 0.0
 var _attempt_started_at := 0.0
 var ending_time := 0.0
+var finish: BossFinish
 var shopping := false
 var receipt := ""
 var elapsed := 0.0
@@ -152,6 +154,7 @@ func _physics_process(dt: float) -> void:
 			failed_attempt_time = 0.0
 			_attempt_started_at = 0.0
 			ending_time = 0.0
+		finish = null
 		station_view.reset()
 		street_reward_time = 0.0
 		shopping = false
@@ -172,12 +175,24 @@ func _physics_process(dt: float) -> void:
 	var pause_requested := Input.is_action_just_pressed("pause_game")
 	if not shopping or paused:
 		pause_requested = pause_requested or Input.is_action_just_pressed("back")
-	if pause_requested and (paused or game.state in ["fight", "clear", "rest"]):
+	if pause_requested and (paused or finish != null or game.state in ["fight", "clear", "rest"]):
 		paused = not paused
 		sound.set_paused(paused)
 		return
 	if paused:
 		_adjust_volume()
+		return
+	if finish != null:
+		# Let the last strike recover, without spending run time or crossing the exit.
+		var before := finish.time
+		finish.time += dt
+		impact = maxf(0, impact - dt)
+		if finish.time > BossFinish.HOLD:
+			game._step_hero(dt, Vector2.ZERO, false, false, false)
+		if before < BossFinish.LAND and finish.time >= BossFinish.LAND:
+			sound.cue("boss_land")
+		if finish.time >= BossFinish.DURATION:
+			finish = null
 		return
 	if wait_for_release:
 		for action in ["west", "east", "north", "south", "punch", "kick", "hop"]:
@@ -292,18 +307,21 @@ func _physics_process(dt: float) -> void:
 		elif elite_defeated:
 			street_reward = "ELITE  +$%d" % Combat.ELITE_CASH
 			street_reward_time = 2.0
-	if previous == "fight" and game.state == "clear" and Route.STOPS[stage].type == "boss":
-		street_reward = "頭目擊敗  +$%d" % (game.cash - cash)
-		if game.hero.hp > hp:
-			street_reward += "  +%d HP" % (game.hero.hp - hp)
-		street_reward_time = 2.0
-		sound.boss_victory()
+	if previous == "fight" and game.state in ["clear", "won"] and Route.STOPS[stage].type == "boss":
+		finish = BossFinish.new(stage, targets[0], game.hero.facing, game.cash - cash, game.hero.hp - hp)
+		for key: String in buffered:
+			buffered[key] = 0.0
+		if game.state == "clear":
+			sound.boss_victory()
 	if game.attack_count != attack_count:
 		buffered.punch = 0.0
 		buffered.kick = 0.0
 	if height == 0 and game.hero.height > 0:
 		buffered.hop = 0.0
 		sound.cue("jump")
+	# Changing to the ending score stops existing cues. Start the final hit afterwards.
+	if previous != game.state and game.state == "won":
+		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	var hit_shown := false
 	for i in targets.size():
 		if targets[i].hp < health[i]:
@@ -317,7 +335,7 @@ func _physics_process(dt: float) -> void:
 		_hit(game.hero, "hurt")
 	if first_step and game.started or stage != game.stage:
 		_set_scene_music()
-	if previous != game.state and game.state in ["lost", "won"]:
+	if previous != game.state and game.state == "lost":
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	if previous != game.state and game.state != "fight":
 		if game.station != null and game.state == "clear":
@@ -453,6 +471,8 @@ func _hit(target: Combat.Fighter, cue: String) -> void:
 	sound.cue(cue)
 
 func _shake() -> float:
+	if finish != null:
+		return finish.shake()
 	return roundf(sin(impact * 160) * impact * 25)
 
 func _draw_scenery() -> void:
@@ -487,6 +507,9 @@ func _draw_scenery() -> void:
 		var quadrant := OLD_CITY_DISTRICTS.get_size() / 2
 		var source := Rect2(Vector2(index % 2, (index % 4) / 2) * quadrant, quadrant).grow(-3)
 		scenery.draw_texture_rect_region(OLD_CITY_DISTRICTS, Rect2(-6 - camera_x + _shake(), -32, 1364, 768), source)
+	if finish != null:
+		finish.draw_backdrop(scenery)
+		return
 	for foe: Combat.Fighter in game.enemies:
 		if foe.kind != 3:
 			continue
@@ -571,6 +594,11 @@ func _draw() -> void:
 			var ray := Vector2.RIGHT.rotated(i * TAU / 9.0)
 			var color := Color(GOLD if i % 2 else Color.WHITE, sqrt(strength))
 			draw_line(center + ray * inner_radius, center + ray * outer_radius, color, width, true)
+	if finish != null:
+		finish.draw(self, font, spark - Vector2(roundf(camera_x) - shake, 0))
+		if paused:
+			_overlay(Route.STOPS[game.stage])
+		return
 	_hud()
 	if transition > 0:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
@@ -580,6 +608,10 @@ func _draw_hero(f: Combat.Fighter, offset: Vector2) -> void:
 
 
 func _draw_chief() -> void:
+	chief.material.set_shader_parameter("dissolve", BossFinish.Fall.fade(finish.time) if finish != null else 0.0)
+	if finish != null:
+		finish.draw_body(chief, roundf(camera_x) - _shake())
+		return
 	if game.enemies.is_empty() or game.enemies[0].kind != 3:
 		return
 	var f: Combat.Fighter = game.enemies[0]

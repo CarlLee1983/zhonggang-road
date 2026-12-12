@@ -2,7 +2,6 @@ extends RefCounted
 
 const SOGO := preload("res://assets/sogo-night.png")
 const REST := preload("res://assets/dinghecuo-night.png")
-const CITY_HALL := preload("res://assets/city-hall-night.png")
 const LANDMARKS := [
 	preload("res://assets/district1.png"), preload("res://assets/district2.png"),
 	preload("res://assets/district3.png"), preload("res://assets/district4.png"),
@@ -29,8 +28,6 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float) -> voi
 			backdrop = SOGO
 		8:
 			backdrop = REST
-		9:
-			backdrop = CITY_HALL
 		_:
 			_draw_landmark(canvas, stage, left, elapsed)
 			return
@@ -41,8 +38,6 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float) -> voi
 			_sogo_activity(canvas, offset, elapsed)
 		8:
 			_rest_activity(canvas, offset, elapsed)
-		9:
-			_hall_activity(canvas, offset, elapsed)
 
 
 static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: float) -> void:
@@ -96,7 +91,9 @@ static func _draw_landmark(canvas: Node2D, stage: int, left: float, elapsed: flo
 	var atlas: Texture2D = LANDMARKS[stage / 4 - 2]
 	var tile := atlas.get_size() / 2
 	var source := Rect2(Vector2(stage % 2, (stage % 4) / 2) * tile, tile).grow(-3)
-	canvas.draw_texture_rect_region(atlas, Rect2(-8 - offset, -12, 1376, 748), source)
+	# Keep the original City Hall framing with the restored atlas tile.
+	var frame := Rect2(-6 - offset, -32, 1364, 768) if stage == 9 else Rect2(-8 - offset, -12, 1376, 748)
+	canvas.draw_texture_rect_region(atlas, frame, source)
 	canvas.draw_set_transform(Vector2(-offset, 0))
 	match stage:
 		11: # Top City entrance arch
@@ -197,20 +194,6 @@ static func _rest_activity(canvas: Node2D, offset: float, elapsed: float) -> voi
 		)
 		var glow := 0.26 + 0.37 * (1.0 + sin(elapsed * 2.7 + i)) * 0.5
 		canvas.draw_rect(Rect2(place, Vector2(3, 2)), Color("eedba3", glow))
-
-
-static func _hall_activity(canvas: Node2D, offset: float, elapsed: float) -> void:
-	for i in range(3):
-		var x: float = [390, 654, 902][i] - offset
-		var y: float = 100 if i == 1 else 228
-		var shift := roundf(sin(elapsed * 5.2 + i * 0.7) * 2.0)
-		canvas.draw_colored_polygon(PackedVector2Array([
-			Vector2(x + 6, y + 10), Vector2(x + 26, y + 7), Vector2(x + 52 + shift, y + 5 + shift),
-			Vector2(x + 54 + shift, y + 26 + shift), Vector2(x + 27, y + 31), Vector2(x + 6, y + 33)
-		]), Color("965e7c"))
-		canvas.draw_rect(Rect2(x + 6, y + 11, 18, 12), Color("5c5a83"))
-		canvas.draw_rect(Rect2(x + 12, y + 15, 4, 4), Color("cbc0ce"))
-	_chase(canvas, Vector2(429 - offset, 392), 14, 34, Color("ffe1b9"), elapsed * 0.35)
 
 
 static func _chase(canvas: Node2D, at: Vector2, count: int, spacing: int, light: Color, elapsed: float) -> void:

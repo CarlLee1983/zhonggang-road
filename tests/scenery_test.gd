@@ -5,6 +5,7 @@ const StationView = preload("res://station_view.gd")
 const Route = preload("res://route.gd")
 const Combat = preload("res://combat.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
+const ORIGINAL_HALL_ATLAS := preload("res://assets/district1.png")
 const VIEW := Vector2i(1280, 720)
 const CAMERA_END := 2180
 
@@ -33,6 +34,7 @@ func _run() -> void:
 	root.add_child(_viewport)
 	_viewport.add_child(_canvas)
 	_canvas.draw.connect(_draw_scenery)
+	await _check_city_hall()
 	var fingerprints := {}
 	for stage in range(10, 28):
 		_stage = stage
@@ -80,8 +82,29 @@ func _run() -> void:
 				if opacity < 0.2 or opacity > 0.6:
 					quiet = false
 		_expect(quiet, "warning lane at %d has a clear interior without arrows" % y)
-	print("Scenery: 18 stops, 6 continuous streets with backtracking and elite entry, %d failures" % _failures)
+	print("Scenery: original city hall, 18 other stops, 6 continuous streets with backtracking and elite entry, %d failures" % _failures)
 	quit(int(_failures > 0))
+
+
+func _check_city_hall() -> void:
+	_stage = 9
+	_elapsed = 1.17
+	for camera in [-4, 0, 76]:
+		_left = camera
+		var hall := await _image()
+		_canvas.draw.disconnect(_draw_scenery)
+		_canvas.draw.connect(_draw_original_hall)
+		var original := await _image()
+		_canvas.draw.disconnect(_draw_original_hall)
+		_canvas.draw.connect(_draw_scenery)
+		_expect(_covered(hall), "city hall fills the arena at camera x=%d" % camera)
+		_expect(hall.get_data() == original.get_data(), "city hall matches its original framing at camera x=%d" % camera)
+
+
+func _draw_original_hall() -> void:
+	var quadrant := ORIGINAL_HALL_ATLAS.get_size() / 2
+	var source := Rect2(Vector2(quadrant.x, 0), quadrant).grow(-3)
+	_canvas.draw_texture_rect_region(ORIGINAL_HALL_ATLAS, Rect2(-6 - _left, -32, 1364, 768), source)
 
 
 func _draw_warnings() -> void:

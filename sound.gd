@@ -124,6 +124,8 @@ func _ready() -> void:
 	_register_impact("kick", [
 		Vector3(158, 59, 0.17), Vector3(180, 65, 0.158), Vector3(143, 51, 0.19),
 	])
+	_register_player("boss_land", _effect([Vector3(155, 44, 0.31)], true), &"Combat")
+	_players["boss_land"].volume_db = -13.0
 	_register("hurt", [Vector3(185, 65, 0.21)])
 	_register("station_warn", [Vector3(659, 620, 0.12), Vector3(880, 790, 0.15)])
 	_register("station_whoosh", [Vector3(135, 405, 0.13)])
