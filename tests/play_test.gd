@@ -1,5 +1,7 @@
 extends SceneTree
 
+const MuseumTactics = preload("res://tests/museum_tactics.gd")
+
 const Route = preload("res://route.gd")
 const FIGHT_KEYS := [KEY_A, KEY_D, KEY_W, KEY_S, KEY_K, KEY_SPACE]
 
@@ -215,7 +217,7 @@ func _street_assistance(main: Node) -> void:
 
 func _fight(game: RefCounted, boss: bool) -> void:
 	var held: Array[Key] = []
-	for i in 3600:
+	for i in (6000 if game.museum != null else (3600 if game.station != null else 1800)):
 		if game.state != "fight":
 			break
 		if game.enemies.is_empty():
@@ -242,7 +244,11 @@ func _fight(game: RefCounted, boss: bool) -> void:
 			offset.y < -30, offset.y > 30,
 			not dodge and not approach and absf(offset.y) < 48, dodge,
 		]
-		if game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
+		if game.museum != null:
+			var inputs := MuseumTactics.inputs(game)
+			var movement: Vector2 = inputs[0]
+			buttons = [movement.x < 0, movement.x > 0, movement.y < 0, movement.y > 0, inputs[1], inputs[2]]
+		elif game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
 			buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
 		for index in FIGHT_KEYS.size():
 			var key: Key = FIGHT_KEYS[index]

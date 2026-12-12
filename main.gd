@@ -15,6 +15,7 @@ const CHIEFS := [preload("res://assets/chiefs0.png"), preload("res://assets/chie
 const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
 const MarketFx = preload("res://market_boss_fx.gd")
+const MuseumFx = preload("res://museum_boss_fx.gd")
 const STALL_X := 930.0
 const SHEET = preload("res://assets/fighters.png")
 const INK = Color("151831")
@@ -164,6 +165,9 @@ func _physics_process(dt: float) -> void:
 	var attack_count := game.attack_count
 	var market_phase := game.market.phase if game.market != null else ""
 	var market_dodge := game.market.result_time if game.market != null else 0.0
+	var museum_phase := game.museum.phase if game.museum != null else ""
+	var museum_time := game.museum.time if game.museum != null else 0.0
+	var museum_dodge := game.museum.result_time if game.museum != null else 0.0
 	var station_clears := game.station.cleared if game.station != null else 0
 	var rear_notice := game.station.rear_notice if game.station != null else 0.0
 	var station_poses: Array[String] = []
@@ -211,13 +215,15 @@ func _physics_process(dt: float) -> void:
 		_hit(game.hero, "hurt")
 	if first_step and game.started or stage != game.stage:
 		var destination: Dictionary = Route.STOPS[game.stage]
-		sound.set_scene(destination.chapter, destination.type)
+		sound.set_scene(destination.chapter, "museum" if game.museum != null else destination.type)
 	if previous != game.state and game.state in ["lost", "won"]:
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	if previous != game.state and game.state != "fight":
 		sound.cue(game.state)
 	if game.market != null and game.state in ["fight", "clear"]:
 		_update_market_sound(market_phase, market_dodge, dt)
+	if game.museum != null and game.state in ["fight", "clear"]:
+		_update_museum_sound(museum_phase, museum_time, museum_dodge, dt)
 	if stage != game.stage:
 		station_view.reset()
 		for key: String in buffered:
@@ -241,6 +247,27 @@ func _update_market_sound(previous_phase: String, previous_feedback: float, dt: 
 	if game.state == "fight" and battle.result == "dodge" and battle.result_time > previous_feedback:
 		sound.cue("market_dodge")
 	sound.set_market_mix(battle.enraged, warning and battle.move == "tornado", dt)
+
+
+func _update_museum_sound(previous_phase: String, previous_time: float, previous_feedback: float, dt: float) -> void:
+	var battle := game.museum
+	var warning := game.state == "fight" and battle.phase == "warn" and battle.move == "meteors"
+	if previous_phase != battle.phase:
+		if battle.phase == "enrage":
+			sound.cue("museum_enrage")
+		elif warning:
+			sound.cue("museum_meteors")
+		elif battle.phase == "active":
+			if battle.move == "stomp":
+				sound.cue("museum_stomp")
+			elif battle.move == "meteors":
+				sound.cue("museum_impact")
+	elif battle.phase == "active" and battle.move == "meteors" and previous_time + battle.EPSILON < battle.IMPACTS[1] \
+			and battle.time + battle.EPSILON >= battle.IMPACTS[1]:
+		sound.cue("museum_impact")
+	if game.state == "fight" and battle.result == "dodge" and battle.result_time > previous_feedback:
+		sound.cue("market_dodge")
+	sound.set_museum_mix(battle.enraged, warning, dt)
 
 
 func _near_stall() -> bool:
@@ -290,6 +317,8 @@ func _draw_scenery() -> void:
 			continue
 		if game.market != null:
 			MarketFx.draw_floor(scenery, game.market, Vector2(roundf(camera_x) - _shake(), 0))
+		elif game.museum != null:
+			MuseumFx.draw_floor(scenery, game.museum, Vector2(roundf(camera_x) - _shake(), 0))
 		elif foe.pose == "warn":
 			_draw_warning(foe)
 		scenery.draw_set_transform(foe.pos - Vector2(camera_x - _shake(), 0), 0, Vector2(1, 0.17))
@@ -318,6 +347,8 @@ func _draw() -> void:
 			_draw_actor(fighter, Vector2(roundf(camera_x) - shake, 0))
 		elif game.market != null:
 			MarketFx.draw_effects(self, game.market, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0), elapsed)
+		elif game.museum != null:
+			MuseumFx.draw_effects(self, game.museum, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
 		elif fighter.pose == "warn":
 			_label("！", fighter.pos + Vector2(-22 - camera_x, -246), 44, GOLD)
 	if impact > 0:
@@ -388,7 +419,10 @@ func _draw_chief() -> void:
 	if game.market != null:
 		MarketFx.draw_chief(chief, game.market, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
 		return
-	# The eight chapter bosses follow the four-pose sheet layout.
+	if game.museum != null:
+		MuseumFx.draw_chief(chief, game.museum, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
+		return
+	# The remaining chapter bosses use the four-pose sheet layout.
 	var row: int = Route.STOPS[game.stage].chapter - 1
 	var sheet: Texture2D = CHIEFS[row / 4]
 	var size := sheet.get_size() / 4
@@ -447,6 +481,8 @@ func _hud() -> void:
 	if stop.type == "boss" and not game.enemies.is_empty():
 		var boss: Combat.Fighter = game.enemies[0]
 		var angry := game.market.enraged if game.market != null else boss.hp * 2 < boss.max_hp
+		if game.museum != null:
+			angry = game.museum.enraged
 		_center(stop.boss + ("  •  暴怒" if angry else ""), 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
