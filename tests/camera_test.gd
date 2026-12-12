@@ -64,6 +64,7 @@ func _run() -> void:
 		failures += 1
 
 	failures += int(not _sogo_camera(main))
+	failures += int(not _long_street_camera(main))
 
 	main.queue_free()
 	await process_frame
@@ -120,6 +121,55 @@ func _sogo_camera(main: Node) -> bool:
 		" min screen speed=", min_speed, " clear to exit=", (exit_frames + 1) * FRAME)
 	return ran_back and pan_before_backtrack > 500.0 and game.stage == 8 and camera_travel >= 24.0 \
 		and min_speed >= 65.0 and (exit_frames + 1) * FRAME <= 2.0
+
+
+func _long_street_camera(main: Node) -> bool:
+	var game = main.game
+	var advanced := 0
+	for hz in [30, 60, 144]:
+		game.reset()
+		game.stage = 25
+		game.station = Station.new(game.stage, 0)
+		for wave in game.station.waves.size():
+			game.station.clear_wave()
+		game.state = "clear"
+		game.hero.pos.x = 2630.0
+		main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
+		var start_pan: float = main.camera_x
+		var previous: float = game.hero.pos.x - main.camera_x
+		var min_speed := 345.0
+		var furthest := 0.0
+		var frames := 0
+		Input.action_press("east")
+		for tick in range(2 * hz):
+			main._physics_process(1.0 / hz)
+			frames += 1
+			if game.stage == 26:
+				break
+			var screen: float = game.hero.pos.x - main.camera_x
+			min_speed = minf(min_speed, (screen - previous) * hz)
+			previous = screen
+			furthest = maxf(furthest, main.camera_x)
+		Input.action_release("east")
+		print("Port %d Hz: camera %0.0f -> %0.0f, min speed %0.2f px/s, exit %.3fs" % [
+			hz, start_pan, furthest, min_speed, float(frames) / hz,
+		])
+		if game.stage == 26 and furthest >= 2100.0 and min_speed >= 65.0:
+			advanced += 1
+
+	game.reset()
+	game.stage = 25
+	game.station = Station.new(game.stage, 0)
+	game.station.clear_wave()
+	game.hero.pos.x = 1280.0
+	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
+	Input.action_press("west")
+	for tick in 240:
+		main._physics_process(FRAME)
+	Input.action_release("west")
+	print("Port backtrack: camera %.2f, x %.0f, cleared %d" % [main.camera_x, game.hero.pos.x, game.station.cleared])
+	return advanced == 3 and main.camera_x < 1.0 and game.hero.pos.x == 300.0 \
+		and game.station.cleared == 1 and game.enemies.is_empty()
 
 
 func _step_inputs(main: Node, move: Vector2, kick: bool) -> void:

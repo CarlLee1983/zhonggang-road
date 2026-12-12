@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Station = preload("res://station.gd")
 const Combat = preload("res://combat.gd")
 const MarketCases = preload("res://tests/market_boss_cases.gd")
 const MuseumCases = preload("res://tests/museum_boss_cases.gd")
@@ -19,7 +20,7 @@ func _initialize() -> void:
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
 		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
-		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
+		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_late_local_enemies, _test_full_campaign,
 	]
 	for test: Callable in tests:
 		if test.call() != true:
@@ -900,29 +901,125 @@ func _test_later_upgrades_and_fight_retry() -> bool:
 		_walk_to_exit(game)
 		if game.stage == current_stage:
 			return false
-	var entry_cash: int = game.cash
-	for attempt in range(2):
-		game.buy(1)
-		game.buy(2)
-		_expect(game.cash == entry_cash - 560 and game.hero.hp == 130 and game.hero.max_hp == 130 and game.attack_bonus == 6,
-			"a new chapter allows both upgrades again")
-		game.buy(1)
-		game.buy(2)
-		_expect(game.cash == entry_cash - 560 and game.hero.max_hp == 130 and game.attack_bonus == 6,
-			"chapter two rejects repeat upgrades")
-		_walk_to_exit(game)
-		_fight_encounter(game, false, true)
-		_expect(game.stage == 9 and game.state == "clear" and game.cash > entry_cash - 560,
-			"the boss pays its reward on defeat")
-		_walk_to_exit(game)
-		_wait_for_loss(game)
-		_expect(game.stage == 10 and game.state == "lost", "a standard fight after the checkpoint can end the run")
-		game.retry_checkpoint()
-		_expect(game.state == "rest" and game.stage == 8 and game.cash == entry_cash,
-			"standard fight retry undoes spending and rewards since the last rest")
-		_expect(game.hero.hp == 115 and game.hero.max_hp == 115 and game.attack_bonus == 3,
-			"standard fight retry retains upgrades from earlier chapters")
+	var entry_cash := game.cash
+	game.buy(1)
+	game.buy(2)
+	_expect(game.cash == entry_cash - 560 and game.hero.hp == 130 and game.hero.max_hp == 130 and game.attack_bonus == 6,
+		"a new chapter allows both upgrades again")
+	game.buy(1)
+	game.buy(2)
+	_expect(game.cash == entry_cash - 560 and game.hero.max_hp == 130 and game.attack_bonus == 6,
+		"chapter two rejects repeat upgrades")
+	_walk_to_exit(game)
+	_fight_encounter(game, false, true)
+	_expect(game.stage == 9 and game.state == "clear" and game.cash > entry_cash - 560,
+		"the boss pays its reward on defeat")
+	game.hero.hp = 42
+	_walk_to_exit(game)
+	_expect(game.stage == 10 and game.station != null, "the third chapter opens the mall street")
+	if game.station == null:
+		return false
+	var wallet := game.cash
+	var layout := game.station.waves.duplicate(true)
+	_fight_encounter(game, false, false, 1)
+	_expect(game.station.cleared == 1 and game.cash == wallet + 60, "a later street pays the first wave immediately")
+	_enter_station_wave(game)
+	_wait_for_loss(game)
+	_expect(game.stage == 10 and game.state == "lost", "a later street attempt can fail after earning a wave reward")
+	game.retry_checkpoint()
+	_expect(game.state == "fight" and game.stage == 10 and game.cash == wallet,
+		"late street retry stays at the same stop and rolls back the failed attempt reward")
+	_expect(game.hero.hp == 91 and game.hero.max_hp == 130 and game.attack_bonus == 6,
+		"late street retry keeps upgrades and restores the seven-tenths health floor")
+	_expect(game.station.cleared == 0 and game.enemies.is_empty() and game.station.waves == layout,
+		"retry starts from the entrance with the same wave layout")
 	return true
+
+
+func _test_late_local_enemies() -> bool:
+	var patrol := _late_street(10)
+	var shield := patrol.enemies[0]
+	for frame in range(140):
+		patrol.step(FRAME, Vector2.RIGHT, true, true, false)
+		if shield.block_time > 0.0:
+			break
+	_expect(shield.block_time > 0.0 and shield.hp == shield.max_hp, "the patrol shield stops a frontal strike")
+	for frame in 180:
+		patrol.step(FRAME, Vector2.RIGHT, false, false, false)
+		if patrol.hero.hp < 100:
+			break
+	_expect(patrol.hero.hp == 87, "waiting in front of the shield exposes the player to its counter")
+
+	var towing := _late_street(13)
+	var tow := towing.enemies[0]
+	var outbound := 0
+	for frame in 270:
+		towing.step(FRAME, Vector2.RIGHT, false, false, false)
+		if tow.pose == "charge" and not tow.rush_return:
+			outbound = tow.facing
+		if tow.pose == "warn" and tow.rush_return:
+			break
+	_expect(outbound != 0 and tow.rush_return and tow.facing == -outbound and tow._pose_time >= 0.59,
+		"the tow truck brakes, signals the reversal, and locks the returning direction")
+
+	var hospital := _late_street(16)
+	var bed := hospital.enemies[0]
+	var before := Vector2.ZERO
+	for frame in 270:
+		hospital.step(FRAME, Vector2.RIGHT, false, false, false)
+		if bed.pose == "charge" and before == Vector2.ZERO:
+			before = bed.pos
+		if before != Vector2.ZERO and bed.pose != "charge":
+			break
+	_expect(before.distance_to(bed.pos) >= 330.0 and bed._recovery >= 1.5, "the gurney shoots across the lane before its recovery")
+
+	var shopping := _late_street(19)
+	var courier := shopping.enemies[0]
+	for frame in 270:
+		shopping.step(FRAME, Vector2.RIGHT, false, false, false)
+		if courier.pose == "retreat":
+			break
+	var brake := courier.pos.x
+	for frame in 12:
+		shopping.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(courier.pose == "retreat" and absf(courier.pos.x - brake) >= 65.0,
+		"the courier pulls away immediately after the lunge")
+
+	var university := _late_street(22)
+	_fight_encounter(university, false, false, 1)
+	_enter_station_wave(university)
+	var supported := false
+	for frame in 280:
+		university.step(FRAME, Vector2.RIGHT, false, false, false)
+		for enemy: Combat.Fighter in university.enemies:
+			supported = supported or (enemy.kind != Station.BROADCAST_KIND and enemy.boost_time > 0.0)
+		if supported:
+			break
+	_expect(supported, "the campus loudspeaker boosts nearby enemies when it broadcasts")
+
+	for jump in [false, true]:
+		var port := _late_street(25)
+		var container := port.enemies[0]
+		for frame in 220:
+			port.step(FRAME, Vector2.RIGHT, false, false, false)
+			if container.pose == "warn" and container._pose_time < 0.16:
+				break
+		var spawned := false
+		for frame in 34:
+			port.step(FRAME, Vector2.ZERO, false, false, jump and frame == 0)
+			for projectile: Dictionary in port.station.projectiles:
+				spawned = spawned or projectile.get("quake", false)
+		_expect(spawned and port.hero.hp == (100 if jump else 84), "the moving container quake %s" %
+			("passes under a timed jump" if jump else "hits a grounded player in its lane"))
+	return true
+
+
+func _late_street(stop: int) -> Combat:
+	var game := Combat.new()
+	game.stage = stop
+	game.station = Station.new(stop, 0)
+	_enter_station_wave(game)
+	return game
 
 
 func _test_full_campaign() -> bool:
@@ -996,9 +1093,9 @@ func _walk_to_exit(game: Combat) -> void:
 			return
 
 
-func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false, clear_limit: int = 3) -> void:
-	for frame in range(6000 if game.museum != null or game.executive != null else (3600 if game.station != null else 1200)):
-		if game.state != "fight" or (game.station != null and game.station.cleared == clear_limit):
+func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false, clear_limit: int = -1) -> void:
+	for frame in range(6000 if game.museum != null or game.executive != null else (6000 if game.station != null else 1200)):
+		if game.state != "fight" or (game.station != null and clear_limit >= 0 and game.station.cleared == clear_limit):
 			return
 		if game.enemies.is_empty():
 			if game.station != null:
