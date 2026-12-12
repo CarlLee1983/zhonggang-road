@@ -5,6 +5,7 @@ const Station = preload("res://station.gd")
 const MarketBoss = preload("res://market_boss.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
+const ChapterBoss = preload("res://chapter_boss.gd")
 
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
@@ -37,21 +38,6 @@ const LOCAL_ROLES := {
 	"courier": {"speed": 250.0, "trigger": 122.0, "lane": 25.0, "warn": 0.6, "rest": 1.35, "damage": 11, "rush": 595.0, "duration": 0.18},
 	"broadcast": {"speed": 155.0, "trigger": 155.0, "lane": 65.0, "warn": 1.0, "rest": 1.25, "damage": 10},
 	"container": {"speed": 138.0, "trigger": 168.0, "lane": 42.0, "reach": 258.0, "warn": 0.9, "rest": 1.9, "damage": 16},
-}
-const BOSSES := {
-	12: {"hp": 276, "opening": "charge", "enraged": "jab"},
-	15: {"hp": 294, "opening": "sweep", "enraged": "slam"},
-	18: {"hp": 312, "opening": "jab", "enraged": "charge"},
-	21: {"hp": 332, "opening": "rush", "enraged": "sweep"},
-	24: {"hp": 350, "opening": "sweep", "enraged": "rush"},
-	27: {"hp": 384, "opening": "slam", "enraged": "rush"},
-}
-const BOSS_ATTACKS := {
-	"slam":       {"pose": "punch", "speed": 142.0, "trigger": 128.0, "lane": 54.0, "reach": 164.0, "warn": 0.57, "rest": 1.66, "damage": 21, "dash": 0.0},
-	"jab":        {"pose": "punch", "speed": 188.0, "trigger": 111.0, "lane": 25.0, "reach": 138.0, "warn": 0.38, "rest": 1.21, "damage": 15, "dash": 0.0},
-	"sweep":      {"pose": "kick",  "speed": 158.0, "trigger": 144.0, "lane": 56.0, "reach": 190.0, "warn": 0.52, "rest": 1.55, "damage": 18, "dash": 0.0},
-	"charge":     {"pose": "kick",  "speed": 205.0, "trigger": 170.0, "lane": 23.0, "reach": 128.0, "warn": 0.50, "rest": 1.66, "damage": 19, "dash": 74.0},
-	"rush":       {"pose": "punch", "speed": 212.0, "trigger": 150.0, "lane": 38.0, "reach": 136.0, "warn": 0.44, "rest": 1.47, "damage": 17, "dash": 47.0},
 }
 
 class Fighter extends RefCounted:
@@ -94,6 +80,7 @@ class Fighter extends RefCounted:
 var market: MarketBoss
 var museum: MuseumBoss
 var executive: ExecutiveBoss
+var chapter_boss: ChapterBoss
 var hero: Fighter
 var enemies: Array[Fighter] = []
 var stage: int
@@ -152,6 +139,7 @@ func _load_encounter(street_retry := false) -> void:
 	market = null
 	museum = null
 	executive = null
+	chapter_boss = null
 	hero.pos = Vector2(300.0, 600.0)
 	hero.facing = 1
 	hero.pose = "idle"
@@ -178,7 +166,8 @@ func _load_encounter(street_retry := false) -> void:
 		executive = ExecutiveBoss.new()
 		enemies.append(Fighter.new(Vector2(1035, 600), 624, 3, -1))
 	elif stop.type == "boss":
-		enemies.append(Fighter.new(Vector2(1035, 600), BOSSES[stage].hp, 3, -1))
+		chapter_boss = ChapterBoss.new(stage)
+		enemies.append(Fighter.new(Vector2(1035, 600), chapter_boss.health(), 3, -1))
 
 
 func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible_left: float = -1.0) -> void:
@@ -411,6 +400,8 @@ func _hero_attack(kick: bool) -> void:
 				dealt = museum.damage_taken(damage)
 			if executive != null:
 				dealt = executive.damage_taken(damage)
+			if chapter_boss != null:
+				dealt = chapter_boss.damage_taken(damage)
 			enemy.hp = maxi(0, enemy.hp - dealt)
 		else:
 			if enemy.kind == Station.STALL_KIND and enemy.pose in ["warn", "canopy"] \
@@ -750,46 +741,12 @@ func _step_enemy(enemy: Fighter, dt: float) -> void:
 			if damage > 0:
 				_receive_hit(hero, damage, 24.0, executive.direction, 0.75)
 			return
-		_step_boss(enemy, dt)
+		if chapter_boss != null:
+			var damage := chapter_boss.step(enemy, hero, dt)
+			if damage > 0:
+				var push := 66.0 if chapter_boss.move in ["anchor", "gust", "hook"] else 24.0
+				_receive_hit(hero, damage, push, chapter_boss.impact_direction, 0.65)
 		return
-
-
-func _step_boss(boss: Fighter, dt: float) -> void:
-	var enraged: bool = boss.hp * 2 < boss.max_hp
-	var encounter: Dictionary = BOSSES[stage]
-	var pattern: String = encounter.enraged if enraged else encounter.opening
-	if boss.pose == "warn":
-		# Resolve the move that was announced even when a hit changes phase mid-windup.
-		var strike: Dictionary = BOSS_ATTACKS[boss._style]
-		boss.pose = strike.pose
-		boss._pose_time = 0.33
-		boss._recovery = strike.rest - (0.36 if enraged else 0.0)
-		var forward := (hero.pos.x - boss.pos.x) * boss.facing
-		if strike.dash > 0.0 and absf(hero.pos.y - boss.pos.y) <= strike.lane + 14.0:
-			var dash := clampf(forward - 68.0, 0.0, strike.dash)
-			boss.pos = _bounds(boss.pos + Vector2(boss.facing * dash, 0.0))
-		if hero.invuln == 0.0 and hero.height < 28.0 and _in_reach(boss, hero, strike.reach, strike.lane + 14.0):
-			var damage: int = strike.damage + (5 if enraged else 0)
-			_receive_hit(hero, damage, 24.0, boss.facing, 0.83)
-		return
-
-	var attack: Dictionary = BOSS_ATTACKS[pattern]
-	var offset: Vector2 = hero.pos - boss.pos
-	if absf(offset.x) > 4.0:
-		boss.facing = 1 if offset.x > 0.0 else -1
-	if absf(offset.x) <= attack.trigger and absf(offset.y) <= attack.lane:
-		boss.pose = "idle"
-		if boss._recovery == 0.0:
-			boss.pose = "warn"
-			boss._style = pattern
-			boss._pose_time = attack.warn - (0.09 if enraged else 0.0)
-		return
-
-	var gap := minf(112.0, attack.trigger - 18.0)
-	var target := Vector2(hero.pos.x - boss.facing * gap, hero.pos.y)
-	var speed: float = attack.speed + (45.0 if enraged else 0.0)
-	boss.pos = _bounds(boss.pos.move_toward(target, speed * dt))
-	boss.pose = "walk"
 
 
 func _tick_fighter(fighter: Fighter, dt: float) -> void:

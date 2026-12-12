@@ -10,12 +10,12 @@ const StationView = preload("res://station_view.gd")
 const RIVER = preload("res://assets/river.png")
 const MARKET = preload("res://assets/market.png")
 const OLD_CITY_DISTRICTS := preload("res://assets/district0.png")
-const CHIEFS := [preload("res://assets/chiefs0.png"), preload("res://assets/chiefs1.png")]
 const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
 const MarketFx = preload("res://market_boss_fx.gd")
 const MuseumFx = preload("res://museum_boss_fx.gd")
 const ExecutiveFx = preload("res://executive_boss_fx.gd")
+const ChapterBossFx = preload("res://chapter_boss_fx.gd")
 const STALL_X := 930.0
 const SHEET = preload("res://assets/fighters.png")
 const VOLUME_LABELS := ["主音量", "背景音樂", "戰鬥音效", "環境音效"]
@@ -224,6 +224,8 @@ func _physics_process(dt: float) -> void:
 	var museum_dodge := game.museum.result_time if game.museum != null else 0.0
 	var executive_phase := game.executive.phase if game.executive != null else ""
 	var executive_dodge := game.executive.result_time if game.executive != null else 0.0
+	var chapter_boss_phase := game.chapter_boss.phase if game.chapter_boss != null else ""
+	var chapter_boss_feedback := game.chapter_boss.result_count if game.chapter_boss != null else 0
 	var station_clears := game.station.cleared if game.station != null else 0
 	var rear_notice := game.station.rear_notice if game.station != null else 0.0
 	var station_poses: Array[String] = []
@@ -307,6 +309,8 @@ func _physics_process(dt: float) -> void:
 		_update_museum_sound(museum_phase, museum_time, museum_dodge, dt)
 	if game.executive != null and game.state == "fight":
 		_update_executive_sound(executive_phase, executive_dodge, dt)
+	if game.chapter_boss != null and game.state == "fight":
+		_update_chapter_boss_sound(chapter_boss_phase, chapter_boss_feedback, dt)
 	if stage != game.stage:
 		station_view.reset()
 		for key: String in buffered:
@@ -368,6 +372,21 @@ func _update_executive_sound(previous_phase: String, previous_feedback: float, d
 	if battle.result == "dodge" and battle.result_time > previous_feedback:
 		sound.cue("market_dodge")
 	sound.set_boss_mix(battle.enraged, warning and battle.move == "banknotes", float(game.hero.hp) / game.hero.max_hp, dt)
+
+
+func _update_chapter_boss_sound(previous_phase: String, previous_feedback: int, dt: float) -> void:
+	var battle := game.chapter_boss
+	var warning := battle.phase == "warn"
+	if previous_phase != battle.phase:
+		if battle.phase == "enrage":
+			sound.cue("chapter_boss_phase_%d_%d" % [battle.chapter, battle.tier])
+		elif warning:
+			sound.cue("chapter_boss_" + battle.move)
+	if battle.result == "dodge" and battle.result_count != previous_feedback:
+		sound.cue("market_dodge")
+	var health := float(game.hero.hp) / game.hero.max_hp
+	var ultimate_warning := warning and battle.is_ultimate()
+	sound.set_chapter_boss_mix(battle.tier, ultimate_warning, health, dt)
 
 
 func _near_stall() -> bool:
@@ -442,8 +461,8 @@ func _draw_scenery() -> void:
 			MuseumFx.draw_floor(scenery, game.museum, Vector2(roundf(camera_x) - _shake(), 0))
 		elif game.executive != null:
 			ExecutiveFx.draw_floor(scenery, game.executive, Vector2(roundf(camera_x) - _shake(), 0))
-		elif foe.pose == "warn":
-			_draw_warning(foe)
+		elif game.chapter_boss != null:
+			ChapterBossFx.draw_floor(scenery, game.chapter_boss, Vector2(roundf(camera_x) - _shake(), 0))
 		scenery.draw_set_transform(foe.pos - Vector2(camera_x - _shake(), 0), 0, Vector2(1, 0.17))
 		scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
 		scenery.draw_set_transform(Vector2.ZERO)
@@ -498,8 +517,8 @@ func _draw() -> void:
 			MuseumFx.draw_effects(self, game.museum, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
 		elif game.executive != null:
 			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
-		elif fighter.pose == "warn":
-			_label("！", fighter.pos + Vector2(-22 - camera_x, -246), 44, GOLD)
+		elif game.chapter_boss != null:
+			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
 	if impact > 0:
 		var center := spark - Vector2(camera_x, 0)
 		for i in 9:
@@ -508,15 +527,6 @@ func _draw() -> void:
 	_hud()
 	if transition > 0:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
-
-func _draw_warning(boss: Combat.Fighter) -> void:
-	var attack: Dictionary = Combat.BOSS_ATTACKS[boss._style]
-	var depth: float = attack.lane + 14
-	var reach: float = attack.reach + attack.dash
-	var x := boss.pos.x - camera_x
-	var zone := Rect2(x if boss.facing > 0 else x - reach, boss.pos.y - depth, reach, 2 * depth)
-	scenery.draw_rect(zone, Color(1, 0.15, 0.04, 0.24 + 0.1 * sin(elapsed * 29)))
-	scenery.draw_rect(zone, Color("ffcb58"), false, 3)
 
 func _draw_actor(f: Combat.Fighter, offset: Vector2) -> void:
 	var feet := f.pos.round() - offset
@@ -557,32 +567,19 @@ func _draw_chief() -> void:
 	if game.enemies.is_empty() or game.enemies[0].kind != 3:
 		return
 	var f: Combat.Fighter = game.enemies[0]
-	var col := 0
-	match f.pose:
-		"walk": col = 1 if sin(elapsed * 16) > -0.4 else 0
-		"punch": col = 2
-		"kick": col = 3
-	var origin := f.pos - Vector2(roundf(camera_x) - _shake(), roundf(2 * sin(elapsed * 6)))
-	var tilt := -0.14 * f.facing if f.pose == "warn" else 0.0
-	var tint := Color(1.4, 0.65, 0.52) if impact > 0.08 and f.pos.distance_to(spark + Vector2(0, 92)) < 65 else Color.WHITE
+	var tint := impact > 0.08 and f.pos.distance_to(spark + Vector2(0, 92)) < 65
 	if game.market != null:
-		MarketFx.draw_chief(chief, game.market, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
+		MarketFx.draw_chief(chief, game.market, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint)
 		return
 	if game.museum != null:
-		MuseumFx.draw_chief(chief, game.museum, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
+		MuseumFx.draw_chief(chief, game.museum, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint)
 		return
 	if game.executive != null:
-		ExecutiveFx.draw_chief(chief, game.executive, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
+		ExecutiveFx.draw_chief(chief, game.executive, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint)
 		return
-	# The remaining chapter bosses use the four-pose sheet layout.
-	var row: int = Route.STOPS[game.stage].chapter - 1
-	var sheet: Texture2D = CHIEFS[row / 4]
-	var size := sheet.get_size() / 4
-	var crop := Rect2(Vector2(col, row % 4) * size, size)
-	var pivot: float = [120, 120, 106, 91][col]
-	var scale_factor := 1.1 if row in [0, 7] else 0.95
-	chief.draw_set_transform(origin, tilt, Vector2(f.facing, 1) * scale_factor)
-	chief.draw_texture_rect_region(sheet, Rect2(-pivot, -228, 240, 240), crop, tint)
+	if game.chapter_boss != null:
+		ChapterBossFx.draw_chief(chief, game.chapter_boss, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint)
+
 
 func _draw_shop() -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color("0c1237a8"))
@@ -648,7 +645,12 @@ func _hud() -> void:
 			angry = game.museum.enraged
 		if game.executive != null:
 			angry = game.executive.enraged
-		_center(stop.boss + ("  •  暴怒" if angry else ""), 46, 26, GOLD if angry else Color.WHITE)
+		if game.chapter_boss != null:
+			angry = game.chapter_boss.tier > 1
+		var phase_label := "  •  暴怒" if angry else ""
+		if game.chapter_boss != null and game.chapter_boss.chapter == 8:
+			phase_label = ["", "  •  強化", "  •  暴走"][game.chapter_boss.tier - 1]
+		_center(stop.boss + phase_label, 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
 	if game.station != null:
