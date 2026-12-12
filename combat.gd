@@ -4,6 +4,7 @@ const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
 const MarketBoss = preload("res://market_boss.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
+const ExecutiveBoss = preload("res://executive_boss.gd")
 
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
@@ -64,7 +65,6 @@ const STATION_ROLES := {
 	"stall": {"speed": 142.0, "trigger": 103.0, "lane": 28.0, "reach": Station.STALL_REACH, "warn": 0.9, "rest": 1.10, "damage": 15},
 }
 const BOSSES := {
-	9:  {"hp": 256, "opening": "jab", "enraged": "sweep"},
 	12: {"hp": 276, "opening": "charge", "enraged": "jab"},
 	15: {"hp": 294, "opening": "sweep", "enraged": "slam"},
 	18: {"hp": 312, "opening": "jab", "enraged": "charge"},
@@ -111,6 +111,7 @@ class Fighter extends RefCounted:
 
 var market: MarketBoss
 var museum: MuseumBoss
+var executive: ExecutiveBoss
 var hero: Fighter
 var enemies: Array[Fighter] = []
 var stage: int
@@ -164,6 +165,7 @@ func _load_encounter(street_retry := false) -> void:
 	enemies.clear()
 	market = null
 	museum = null
+	executive = null
 	hero.pos = Vector2(300.0, 600.0)
 	hero.facing = 1
 	hero.pose = "idle"
@@ -190,6 +192,9 @@ func _load_encounter(street_retry := false) -> void:
 	elif stop.type == "boss" and stage == 6:
 		museum = MuseumBoss.new()
 		enemies.append(Fighter.new(Vector2(1035, 600), 570, 3, -1))
+	elif stop.type == "boss" and stage == 9:
+		executive = ExecutiveBoss.new()
+		enemies.append(Fighter.new(Vector2(1035, 600), 624, 3, -1))
 	elif stop.type == "boss":
 		enemies.append(Fighter.new(Vector2(1035, 600), BOSSES[stage].hp, 3, -1))
 
@@ -429,6 +434,8 @@ func _hero_attack(kick: bool) -> void:
 			var dealt := market.damage_taken(damage) if market != null else damage
 			if museum != null:
 				dealt = museum.damage_taken(damage)
+			if executive != null:
+				dealt = executive.damage_taken(damage)
 			enemy.hp = maxi(0, enemy.hp - dealt)
 		else:
 			if enemy.kind == Station.STALL_KIND and enemy.pose in ["warn", "canopy"] \
@@ -622,6 +629,11 @@ func _step_enemy(enemy: Fighter, dt: float) -> void:
 			var damage := museum.step(enemy, hero, dt)
 			if damage > 0:
 				_receive_hit(hero, damage, 24.0, museum.direction, 0.75)
+			return
+		if executive != null:
+			var damage := executive.step(enemy, hero, dt)
+			if damage > 0:
+				_receive_hit(hero, damage, 24.0, executive.direction, 0.75)
 			return
 		_step_boss(enemy, dt)
 		return
