@@ -9,6 +9,7 @@ const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
 const HERO_BASE_HP: int = 100
 const WAVE_CASH := 60
+const ELITE_CASH := 50
 const WAVE_HEAL := 5
 const STREET_CLEAR_CASH := 120
 const STREET_CLEAR_HEAL := 10
@@ -22,10 +23,6 @@ const MENU := [
 
 # Each wave lists starting feet, HP, sprite kind, and attack style.
 const WAVES := {
-	7: [
-		[Vector2(680, 660), 73, 2, "guard"], [Vector2(815, 550), 65, 1, "dart"],
-		[Vector2(1080, 600), 80, 2, "sweep"],
-	],
 	10: [
 		[Vector2(745, 600), 76, 1, "box"], [Vector2(856, 660), 82, 2, "guard"],
 		[Vector2(1085, 546), 78, 2, "sweep"],
@@ -62,6 +59,8 @@ const STATION_ROLES := {
 	"heavy": {"speed": 112.0, "trigger": 89.0, "lane": 39.0, "reach": 129.0, "warn": 0.9, "rest": 1.45, "damage": 14},
 	"pulse": {"speed": 160.0, "trigger": 156.0, "lane": 39.0, "reach": 0.0, "warn": 1.0, "rest": 1.45, "damage": 13},
 	"stall": {"speed": 142.0, "trigger": 103.0, "lane": 28.0, "reach": Station.STALL_REACH, "warn": 0.9, "rest": 1.10, "damage": 15},
+	"loader": {"speed": 155.0, "trigger": 280.0, "lane": Station.BOX_LANE, "reach": Station.BOX_RANGE + Station.BOX_OFFSET, "warn": Station.BOX_WARN},
+	"forks": {"trigger": 112.0, "lane": 48.0, "reach": 147.0, "warn": 0.9, "rest": 1.15, "damage": 17},
 }
 const BOSSES := {
 	9:  {"hp": 256, "opening": "jab", "enraged": "sweep"},
@@ -96,6 +95,9 @@ class Fighter extends RefCounted:
 	var _offscreen_time := 0.0
 	var _charge_hit := false
 	var _charge_dodged := false
+	var street_move := ""
+	var _last_street_move := ""
+	var _boxes_left := 0
 
 	func _init(feet: Vector2, health: int, fighter_kind: int, direction: int, style: String = "") -> void:
 		pos = feet
@@ -441,6 +443,8 @@ func _hero_attack(kick: bool) -> void:
 				_receive_hit(enemy, damage, knockback, hero.facing, 0.0)
 		if enemy.hp == 0:
 			if station != null:
+				if enemy.kind == Station.ELITE_KIND:
+					cash += ELITE_CASH
 				enemy.pose = "defeated"
 			elif enemy.kind != 3:
 				cash += 100 if enemy.kind == 1 else 150
@@ -451,7 +455,11 @@ func _step_station(dt: float, visible_left: float) -> void:
 	if station.arrive(hero.pos.x):
 		for spawn: Array in station.waves[station.cleared].foes:
 			var style: String = spawn[3] if spawn.size() > 3 else ""
-			enemies.append(Fighter.new(spawn[0], spawn[1], spawn[2], -1, style))
+			var enemy := Fighter.new(spawn[0], spawn[1], spawn[2], -1, style)
+			if enemy.kind == Station.ELITE_KIND:
+				enemy.pose = "entry"
+				enemy._pose_time = Station.ELITE_ENTRY
+			enemies.append(enemy)
 		return
 	if not station.active:
 		return
@@ -477,9 +485,14 @@ func _step_station(dt: float, visible_left: float) -> void:
 			state = "clear"
 		return
 
+	_step_station_projectiles(dt)
+	if hero.hp == 0:
+		state = "lost"
+		station.finish("failed")
+		return
 	var attack_slots := Station.ATTACK_LIMIT
 	for enemy: Fighter in enemies:
-		if enemy.pose in ["warn", "punch", "charge", "pulse", "canopy"]:
+		if enemy.pose in ["warn", "punch", "charge", "pulse", "canopy", "throw"]:
 			attack_slots -= 1
 	for enemy: Fighter in enemies:
 		if _step_station_enemy(enemy, dt, visible_left, attack_slots > 0):
@@ -497,12 +510,20 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	enemy._visible_time = enemy._visible_time + dt if in_view else 0.0
 	enemy._offscreen_time = 0.0 if in_view else enemy._offscreen_time + dt
 	var cart := enemy.kind == Station.CART_KIND
+	var loader := enemy._style == "loader"
 	var strike: Dictionary = STATION_ROLES.get(enemy._style, {})
 	var dash := enemy._style == "dash"
 	if enemy.pose == "charge":
 		_step_station_charge(enemy, minf(dt, pose_remaining))
 		return false
 	if enemy._pose_time > 0.0:
+		return false
+	if enemy.pose == "throw":
+		if enemy._boxes_left > 0 and in_view:
+			_launch_station_box(enemy)
+		else:
+			enemy.pose = "idle"
+			enemy._recovery = 0.85
 		return false
 	if enemy.pose == "warn":
 		# Losing the screen during a tell cancels the strike and restarts entry protection.
@@ -514,8 +535,11 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy._pose_time = Station.CART_CHARGE_TIME if cart else Station.DASH_TIME
 			enemy._charge_hit = false
 			enemy._charge_dodged = false
+		elif enemy.street_move == "loader":
+			enemy._boxes_left = 3
+			_launch_station_box(enemy)
 		else:
-			_station_strike(enemy, strike)
+			_station_strike(enemy, STATION_ROLES.forks if enemy.street_move == "forks" else strike)
 		return false
 	if enemy.pose in ["pulse", "canopy"]:
 		enemy.pose = "idle"
@@ -538,14 +562,24 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	var offset := hero.pos - enemy.pos
 	if absf(offset.x) > 4.0:
 		enemy.facing = 1 if offset.x > 0.0 else -1
+	var move := enemy._style
+	if enemy.kind == Station.ELITE_KIND and enemy._last_street_move != "forks" \
+			and absf(offset.x) <= STATION_ROLES.forks.trigger and absf(offset.y) <= STATION_ROLES.forks.lane:
+		move = "forks"
+		strike = STATION_ROLES.forks
 	var trigger_x := 195.0 if cart else float(strike.get("trigger", 80.0))
 	var vendor := enemy.kind == Station.STALL_KIND
 	var trigger_y := Station.CART_LANE if cart else (28.0 if vendor else float(strike.get("lane", 29.0)))
 	var canopy_margin := station.forward_limit() - 62.0
 	var can_deploy := not vendor or enemy.pos.x <= canopy_margin
+	if loader:
+		# The gate must always leave room to close in and interrupt a throw.
+		can_deploy = enemy.pos.x <= station.forward_limit() + (98.0 if enemy.kind == Station.ELITE_KIND else 135.0)
 	if can_deploy and absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
 		enemy.pose = "idle"
 		if may_attack and enemy._visible_time >= Station.ENTRY_PROTECTION and enemy._recovery == 0.0:
+			enemy.street_move = move
+			enemy._last_street_move = move
 			enemy.pose = "warn"
 			enemy._pose_time = Station.CART_WARN if cart else float(strike.get("warn", Station.MELEE_WARN))
 			return true
@@ -555,6 +589,8 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	var target := Vector2(hero.pos.x - enemy.facing * distance, hero.pos.y)
 	if vendor:
 		target.x = minf(target.x, canopy_margin)
+	if loader:
+		target.x = minf(target.x, station.forward_limit() + (84.0 if enemy.kind == Station.ELITE_KIND else 126.0))
 	var speed := 206.0 if cart else float(strike.get("speed", 154.0 if enemy.kind == 1 else 169.0))
 	if enemy._offscreen_time >= 3.0:
 		# The street has no navigation obstacles. Drop lane positioning and take
@@ -581,6 +617,33 @@ func _station_strike(enemy: Fighter, strike: Dictionary) -> void:
 		enemy._charge_dodged = false
 	else:
 		enemy._charge_dodged = not within
+
+
+func _launch_station_box(enemy: Fighter) -> void:
+	enemy.pose = "throw"
+	enemy._boxes_left -= 1
+	enemy._pose_time = Station.BOX_INTERVAL
+	station.projectiles.append({
+		"pos": enemy.pos + Vector2(enemy.facing * Station.BOX_OFFSET, 0.0),
+		"direction": enemy.facing, "remaining": Station.BOX_RANGE,
+	})
+
+
+func _step_station_projectiles(dt: float) -> void:
+	for i in range(station.projectiles.size() - 1, -1, -1):
+		var box: Dictionary = station.projectiles[i]
+		var before: Vector2 = box.pos
+		var distance := minf(box.remaining, Station.BOX_SPEED * dt)
+		box.pos.x += box.direction * distance
+		box.remaining -= distance
+		var min_x := minf(before.x, box.pos.x) - Station.BOX_HALF_WIDTH
+		var max_x := maxf(before.x, box.pos.x) + Station.BOX_HALF_WIDTH
+		if hero.pos.x >= min_x and hero.pos.x <= max_x and absf(hero.pos.y - before.y) <= Station.BOX_LANE and hero.height < 40.0:
+			if hero.invuln == 0.0:
+				_station_hit(10, box.direction, false)
+			station.projectiles.remove_at(i)
+		elif box.remaining <= 0.0 or box.pos.x < Station.START_X - 25.0 or box.pos.x > Station.ENEMY_RIGHT + 25.0:
+			station.projectiles.remove_at(i)
 
 
 func _step_station_charge(enemy: Fighter, dt: float) -> void:
@@ -715,7 +778,7 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 	target.hp = maxi(0, target.hp - damage)
 	target.pos = _bounds(target.pos + Vector2(direction * knockback, 0.0))
 	target.pose = "hurt"
-	target._pose_time = 0.21
+	target._pose_time = 0.13 if target.kind == Station.ELITE_KIND else 0.21
 	target.invuln = immunity
 
 

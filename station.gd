@@ -10,6 +10,17 @@ const ENTRY_PROTECTION := 0.5
 const CART_KIND := 4
 const SPEAKER_KIND := 5
 const STALL_KIND := 6
+const LOADER_KIND := 7
+const ELITE_KIND := 8
+const SOGO_STOP := 7
+const BOX_SPEED := 455.0
+const BOX_RANGE := 342.0
+const BOX_LANE := 22.0
+const BOX_HALF_WIDTH := 19.0
+const BOX_WARN := 0.7
+const BOX_OFFSET := 48.0
+const BOX_INTERVAL := 0.23
+const ELITE_ENTRY := 0.7
 const ENEMY_LIMIT := 4
 const REAR_NOTICE := 1.0
 const PULSE_RADII := Vector2(188.0, 90.0)
@@ -73,6 +84,23 @@ const NIGHT_WAVES := [
 	]},
 ]
 
+const SOGO_WAVES := [
+	{"at": 760.0, "gate": 860.0, "landmark": "入口廣場", "intro": "百貨搬運機", "foes": [
+		[Vector2(1100, 600), 119, LOADER_KIND, "loader"],
+	]},
+	{"at": 1410.0, "gate": 1510.0, "landmark": "百貨騎樓", "foes": [
+		[Vector2(1770, 605), 139, ELITE_KIND, "loader"],
+	], "alternates": [
+		[Vector2(1680, 560), 78, 1, "dash"], [Vector2(1680, 645), 81, 2, "heavy"],
+	]},
+	{"at": 2070.0, "gate": 2160.0, "landmark": "卸貨區", "foes": [
+		[Vector2(2340, 600), 105, LOADER_KIND, "loader"], [Vector2(2410, 643), 76, 2, "melee"],
+	], "rear": [
+		[Vector2(0, 562), 74, 1, "dash"], [Vector2(0, 642), 77, 2, "melee"],
+	]},
+]
+
+var projectiles: Array[Dictionary] = []
 var waves: Array
 var stage: int
 var rear_notice := 0.0
@@ -93,10 +121,10 @@ var _opened := false
 func _init(stop: int = 0, roll: int = 0) -> void:
 	stage = stop
 	var layout := WAVES
-	if stop == 1:
-		layout = PLAZA_WAVES
-	elif stop == 4:
-		layout = NIGHT_WAVES
+	match stop:
+		1: layout = PLAZA_WAVES
+		4: layout = NIGHT_WAVES
+		SOGO_STOP: layout = SOGO_WAVES
 	waves = layout.duplicate(true)
 	for i in waves.size():
 		var wave: Dictionary = waves[i]
@@ -108,7 +136,7 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 
 
 static func is_street(stop: int) -> bool:
-	return stop in [0, 1, 4]
+	return stop in [0, 1, 4, SOGO_STOP]
 
 
 static func camera_target(hero_x: float) -> float:
@@ -157,6 +185,7 @@ func arrive(hero_x: float) -> bool:
 
 
 func clear_wave() -> void:
+	projectiles.clear()
 	active = false
 	cleared += 1
 	flash = 0.42
@@ -165,6 +194,7 @@ func clear_wave() -> void:
 
 func restart() -> void:
 	_record("retry")
+	projectiles.clear()
 	cleared = 0
 	active = false
 	rear_notice = 0.0

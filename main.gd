@@ -222,11 +222,15 @@ func _physics_process(dt: float) -> void:
 	if game.station != null:
 		if rear_notice == 0.0 and game.station.rear_notice > 0.0:
 			sound.cue("street_rear")
+		var elite_defeated := false
 		for i in station_poses.size():
 			var enemy: Combat.Fighter = targets[i]
-			if stage == 0 and enemy.kind == Station.CART_KIND and station_poses[i] != "warn" and enemy.pose == "warn":
+			if enemy.kind == Station.ELITE_KIND and enemy.pose == "defeated":
+				elite_defeated = true
+			if station_poses[i] != "warn" and enemy.pose == "warn" and (
+					(stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind in [Station.LOADER_KIND, Station.ELITE_KIND]):
 				sound.cue("station_warn")
-			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy"]:
+			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw"]:
 				sound.cue("street_pulse" if enemy.pose == "pulse" else "station_whoosh")
 				if enemy.pose in ["pulse", "canopy"] and enemy._charge_dodged:
 					station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
@@ -242,6 +246,9 @@ func _physics_process(dt: float) -> void:
 			street_reward_time = 2.0
 			if game.state != "clear":
 				sound.cue("clear")
+		elif elite_defeated:
+			street_reward = "ELITE  +$%d" % Combat.ELITE_CASH
+			street_reward_time = 2.0
 	if previous == "fight" and game.state == "clear" and Route.STOPS[stage].type == "boss":
 		street_reward = "頭目擊敗  +$%d" % (game.cash - cash)
 		if game.hero.hp > hp:
@@ -367,8 +374,8 @@ func _draw_scenery() -> void:
 			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
 		for enemy: Combat.Fighter in game.enemies:
 			if enemy.pose == "warn":
-				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy._style,
-					Combat.STATION_ROLES.get(enemy._style, {}), elapsed)
+				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy.street_move,
+					Combat.STATION_ROLES.get(enemy.street_move, {}), elapsed)
 				if enemy._style == "heavy":
 					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
 					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
@@ -402,17 +409,22 @@ func _draw() -> void:
 		draw_texture_rect(VENDOR, Rect2(x - 116, 327, 232, 232), false)
 		_label("E  買小吃" if _near_stall() else "小吃補給", Vector2(x - 51, 324 + sin(elapsed * 4) * 4), 24, GOLD)
 	if game.station != null:
-		station_view.draw_effects(self, roundf(camera_x) - shake)
+		var left := roundf(camera_x) - shake
+		station_view.draw_effects(self, left)
+		for box: Dictionary in game.station.projectiles:
+			station_view.cargo(self, box.pos - Vector2(left, 0), box.direction, elapsed)
 	var actors := game.enemies.duplicate()
 	actors.append(game.hero)
 	actors.sort_custom(func(a: Combat.Fighter, b: Combat.Fighter) -> bool: return a.pos.y < b.pos.y)
 	for fighter: Combat.Fighter in actors:
 		if fighter.kind >= Station.CART_KIND:
 			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
-			station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed)
+			station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move)
 			var bar := feet + Vector2(-39, -159)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
+			if fighter.pose == "entry":
+				_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
 		elif fighter.kind != 3:
 			var offset := Vector2(roundf(camera_x) - shake, 0)
 			_draw_actor(fighter, offset)
