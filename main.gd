@@ -1,0 +1,423 @@
+extends Node2D
+
+const Combat = preload("res://combat.gd")
+const Sound = preload("res://sound.gd")
+const BACKGROUNDS = [
+	preload("res://assets/station.png"), preload("res://assets/plaza.png"),
+	preload("res://assets/river.png"), preload("res://assets/market.png"),
+]
+const DISTRICTS := [
+	preload("res://assets/district0.png"), preload("res://assets/district1.png"),
+	preload("res://assets/district2.png"), preload("res://assets/district3.png"),
+	preload("res://assets/district4.png"), preload("res://assets/district5.png"),
+]
+const CHIEFS := [preload("res://assets/chiefs0.png"), preload("res://assets/chiefs1.png")]
+const Route = preload("res://route.gd")
+const VENDOR = preload("res://assets/vendor.png")
+const BOSS = preload("res://assets/boss.png")
+const STALL_X := 930.0
+const SHEET = preload("res://assets/fighters.png")
+const INK = Color("151831")
+const GOLD = Color("ffda52")
+const MINT = Color("68ffe0")
+const KEYS = {
+	"west": [KEY_A, KEY_LEFT], "east": [KEY_D, KEY_RIGHT],
+	"north": [KEY_W, KEY_UP], "south": [KEY_S, KEY_DOWN],
+	"punch": [KEY_J], "kick": [KEY_K], "hop": [KEY_SPACE],
+	"interact": [KEY_E], "checkpoint": [KEY_C],
+	"item1": [KEY_1], "item2": [KEY_2], "item3": [KEY_3],
+	"mute": [KEY_M],
+	"retry": [KEY_R], "pause_game": [KEY_P], "back": [KEY_ESCAPE],
+}
+
+var scenery := Node2D.new()
+var chief := Node2D.new()
+var game := Combat.new()
+var sound := Sound.new()
+var font := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
+var paused := false
+var quiet := false
+var visit_time := 0.0
+var shopping := false
+var receipt := ""
+var elapsed := 0.0
+var camera_x := 0.0
+var impact := 0.0
+var spark := Vector2.ZERO
+var transition := 0.0
+var wait_for_release := false
+var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
+
+func _ready() -> void:
+	add_child(sound)
+	add_child(scenery)
+	scenery.z_index = -2
+	scenery.draw.connect(_draw_scenery)
+	add_child(chief)
+	chief.z_index = -1
+	var ink := ShaderMaterial.new()
+	ink.shader = preload("res://assets/ink.gdshader")
+	chief.material = ink
+	chief.draw.connect(_draw_chief)
+	for action: String in KEYS:
+		if InputMap.has_action(action):
+			continue
+		InputMap.add_action(action)
+		for code: int in KEYS[action]:
+			var event := InputEventKey.new()
+			event.physical_keycode = code
+			InputMap.action_add_event(action, event)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and game.started and game.state in ["fight", "clear", "rest"]:
+		paused = true
+		sound.set_paused(true)
+
+func _physics_process(dt: float) -> void:
+	queue_redraw()
+	scenery.queue_redraw()
+	chief.queue_redraw()
+	if Input.is_action_just_pressed("mute"):
+		quiet = not quiet
+		sound.set_quiet(quiet)
+	var retry := Input.is_action_just_pressed("checkpoint") and game.state == "lost" and game.checkpoint_stage > 0
+	if Input.is_action_just_pressed("retry") or retry:
+		if retry:
+			game.retry_checkpoint()
+		else:
+			game.reset()
+		shopping = false
+		wait_for_release = true
+		for key: String in buffered:
+			buffered[key] = 0.0
+		paused = false
+		sound.set_paused(false)
+		sound.set_scene(Route.STOPS[game.stage].chapter, "rest" if retry else "lost")
+		camera_x = 0
+		impact = 0
+		transition = 0
+		visit_time = 0
+		return
+	var pause_requested := Input.is_action_just_pressed("pause_game")
+	if not shopping or paused:
+		pause_requested = pause_requested or Input.is_action_just_pressed("back")
+	if pause_requested and game.state in ["fight", "clear", "rest"]:
+		paused = not paused
+		sound.set_paused(paused)
+		return
+	if paused:
+		return
+	if shopping:
+		_shop_input()
+		return
+	elapsed += dt
+	if game.started:
+		visit_time += dt
+	transition = maxf(0, transition - dt)
+	impact = maxf(0, impact - dt)
+	var move := Input.get_vector("west", "east", "north", "south")
+	if wait_for_release:
+		for action in ["west", "east", "north", "south", "punch", "kick", "hop"]:
+			if Input.is_action_pressed(action):
+				return
+		wait_for_release = false
+	if _near_stall() and Input.is_action_just_pressed("interact"):
+		shopping = true
+		receipt = Route.STOPS[game.stage].line
+		sound.cue("rest")
+		return
+	# Retain a short tap through impact freeze and the current action's recovery.
+	for key: String in buffered:
+		buffered[key] = maxf(0, buffered[key] - dt)
+		if Input.is_action_just_pressed(key):
+			buffered[key] = 0.28
+	if impact > 0.115:
+		return
+	var first_step := not game.started
+	var previous := game.state
+	var stage := game.stage
+	var hp := game.hero.hp
+	var height := game.hero.height
+	var targets := game.enemies.duplicate()
+	var health: Array[int] = []
+	for enemy: Combat.Fighter in targets:
+		health.append(enemy.hp)
+	var punch := Input.is_action_pressed("punch") or float(buffered.punch) > 0
+	var kick := Input.is_action_pressed("kick") or float(buffered.kick) > 0
+	# The newest tap takes priority over automatic repeat.
+	if float(buffered.punch) > float(buffered.kick):
+		kick = false
+	var jump := Input.is_action_pressed("hop") or float(buffered.hop) > 0
+	var attack_count := game.attack_count
+	game.step(dt, move, punch, kick, jump)
+	if game.attack_count != attack_count:
+		buffered.punch = 0.0
+		buffered.kick = 0.0
+	if height == 0 and game.hero.height > 0:
+		buffered.hop = 0.0
+		sound.cue("jump")
+	for i in targets.size():
+		if targets[i].hp < health[i]:
+			_hit(targets[i], "hit")
+			break
+	if game.hero.hp < hp:
+		_hit(game.hero, "hurt")
+	if first_step and game.started or stage != game.stage:
+		var destination: Dictionary = Route.STOPS[game.stage]
+		sound.set_scene(destination.chapter, destination.type)
+	if previous != game.state and game.state in ["lost", "won"]:
+		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
+	if previous != game.state and game.state != "fight":
+		sound.cue(game.state)
+	if stage != game.stage:
+		for key: String in buffered:
+			buffered[key] = 0.0
+		visit_time = 0
+		if Route.STOPS[game.stage].type == "boss":
+			sound.cue("boss")
+		transition = 0.34
+		camera_x = 0
+	# Only pan through the background overscan. The hero keeps crossing the screen.
+	var target_x := clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
+	camera_x = lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
+
+func _near_stall() -> bool:
+	return game.state == "rest" and absf(game.hero.pos.x - STALL_X) <= 180
+
+func _shop_input() -> void:
+	if Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("back"):
+		shopping = false
+		return
+	for i in Combat.MENU.size():
+		if Input.is_action_just_pressed("item%d" % (i + 1)):
+			var old_cash := game.cash
+			receipt = game.buy(i)
+			sound.cue("paid" if game.cash < old_cash else "declined")
+			return
+
+func _hit(target: Combat.Fighter, cue: String) -> void:
+	spark = target.pos + Vector2(target.facing * 38, -92)
+	impact = 0.16
+	sound.cue(cue)
+
+func _shake() -> float:
+	return roundf(sin(impact * 160) * impact * 25)
+
+func _draw_scenery() -> void:
+	if game.stage < 4:
+		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
+		scenery.draw_texture_rect(BACKGROUNDS[game.stage], rect, false)
+	else:
+		var index := game.stage - 4
+		var sheet: Texture2D = DISTRICTS[index / 4]
+		var quadrant := sheet.get_size() / 2
+		var source := Rect2(Vector2(index % 2, (index % 4) / 2) * quadrant, quadrant).grow(-3)
+		scenery.draw_texture_rect_region(sheet, Rect2(-6 - camera_x + _shake(), -32, 1364, 768), source)
+	for foe: Combat.Fighter in game.enemies:
+		if foe.kind != 3:
+			continue
+		if foe.pose == "warn":
+			_draw_warning(foe)
+		scenery.draw_set_transform(foe.pos - Vector2(camera_x - _shake(), 0), 0, Vector2(1, 0.17))
+		scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
+		scenery.draw_set_transform(Vector2.ZERO)
+
+func _draw() -> void:
+	var shake := _shake()
+	if game.state == "rest":
+		var x := roundf(STALL_X - camera_x)
+		draw_texture_rect(VENDOR, Rect2(x - 116, 327, 232, 232), false)
+		_label("E  買小吃" if _near_stall() else "小吃補給", Vector2(x - 51, 324 + sin(elapsed * 4) * 4), 24, GOLD)
+	var actors := game.enemies.duplicate()
+	actors.append(game.hero)
+	actors.sort_custom(func(a: Combat.Fighter, b: Combat.Fighter) -> bool: return a.pos.y < b.pos.y)
+	for fighter: Combat.Fighter in actors:
+		if fighter.kind != 3:
+			_draw_actor(fighter, Vector2(roundf(camera_x) - shake, 0))
+		elif fighter.pose == "warn":
+			_label("！", fighter.pos + Vector2(-22 - camera_x, -246), 44, GOLD)
+	if impact > 0:
+		var center := spark - Vector2(camera_x, 0)
+		for i in 9:
+			var ray := Vector2.RIGHT.rotated(i * TAU / 9.0)
+			draw_line(center + ray * (48 - impact * 260), center + ray * (70 - 140 * impact), GOLD if i % 2 else Color.WHITE, ceilf(impact * 50))
+	_hud()
+	if transition > 0:
+		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
+
+func _draw_warning(boss: Combat.Fighter) -> void:
+	var attack: Dictionary = Combat.BOSS_ATTACKS[boss._style]
+	var depth: float = attack.lane + 14
+	var reach: float = attack.reach + attack.dash
+	var x := boss.pos.x - camera_x
+	var zone := Rect2(x if boss.facing > 0 else x - reach, boss.pos.y - depth, reach, 2 * depth)
+	scenery.draw_rect(zone, Color(1, 0.15, 0.04, 0.24 + 0.1 * sin(elapsed * 29)))
+	scenery.draw_rect(zone, Color("ffcb58"), false, 3)
+
+func _draw_actor(f: Combat.Fighter, offset: Vector2) -> void:
+	var feet := f.pos.round() - offset
+	var stride := sin(elapsed * 19 + f.kind)
+	var col := 0
+	var bob := roundf(sin(elapsed * 5 + f.kind) * 2)
+	var tilt := 0.0
+	match f.pose:
+		"walk", "jump":
+			col = 1 if stride > -0.45 or f.height > 0 else 0
+			bob = absf(stride) * 5
+		"kick": col = 3
+		"punch": col = 2
+		"warn": tilt = -0.16
+		"hurt": tilt = -0.32
+	var origin := feet - Vector2(0, f.height + bob)
+	draw_set_transform(feet, 0, Vector2(1, 0.17))
+	draw_circle(Vector2.ZERO, 62 - f.height * 0.24, Color("15112699"))
+	draw_set_transform(origin, tilt * f.facing, Vector2(f.facing, 1))
+	var tint := Color.WHITE
+	if f.pose == "hurt" or (f.invuln > 0 and int(elapsed * 14) % 2 == 0):
+		tint = Color(1.5, 0.62, 0.62, 0.8)
+	var frame := Rect2(col * 362, f.kind * 362, 362, 362)
+	var anchor: float = [90, 90, 79, 61][col]
+	draw_texture_rect_region(SHEET, Rect2(-anchor, -166, 180, 180), frame, tint)
+	draw_set_transform(Vector2.ZERO)
+	if f.kind in [1, 2]:
+		var bar := origin + Vector2(-38, -187)
+		draw_rect(Rect2(bar, Vector2(76, 11)), INK)
+		draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * f.hp / f.max_hp, 7)), Color("ff644b"))
+		if f.pose == "warn":
+			_label("!", bar + Vector2(31, -5), 36, GOLD)
+
+func _draw_chief() -> void:
+	if game.enemies.is_empty() or game.enemies[0].kind != 3:
+		return
+	var f: Combat.Fighter = game.enemies[0]
+	var col := 0
+	match f.pose:
+		"walk": col = 1 if sin(elapsed * 16) > -0.4 else 0
+		"punch": col = 2
+		"kick": col = 3
+	var origin := f.pos - Vector2(roundf(camera_x) - _shake(), roundf(2 * sin(elapsed * 6)))
+	var tilt := -0.14 * f.facing if f.pose == "warn" else 0.0
+	var tint := Color(1.4, 0.65, 0.52) if impact > 0.08 and f.pos.distance_to(spark + Vector2(0, 92)) < 65 else Color.WHITE
+	if game.stage > 3:
+		# The eight chapter bosses follow the four-pose sheet layout.
+		var row: int = Route.STOPS[game.stage].chapter - 1
+		var sheet: Texture2D = CHIEFS[row / 4]
+		var size := sheet.get_size() / 4
+		var crop := Rect2(Vector2(col, row % 4) * size, size)
+		var pivot: float = [120, 120, 106, 91][col]
+		var scale_factor := 1.1 if row in [0, 7] else 0.95
+		chief.draw_set_transform(origin, tilt, Vector2(f.facing, 1) * scale_factor)
+		chief.draw_texture_rect_region(sheet, Rect2(-pivot, -228, 240, 240), crop, tint)
+		return
+	chief.draw_set_transform(origin, tilt, Vector2(-f.facing, 1))
+	# The atlas has uneven spacing. Keep the supporting foot over the shadow.
+	var frames := [Rect2(70, 98, 430, 518), Rect2(560, 98, 445, 518),
+		Rect2(1048, 98, 565, 518), Rect2(1640, 98, 532, 518)]
+	var pivot: float = [220, 223, 344, 347][col]
+	var frame: Rect2 = frames[col]
+	var scale_factor := 0.43
+	chief.draw_texture_rect_region(BOSS, Rect2(Vector2(-pivot, -510) * scale_factor,
+		frame.size * scale_factor), frame, tint)
+
+func _draw_shop() -> void:
+	draw_rect(Rect2(0, 0, 1280, 720), Color("0c12378c"))
+	draw_rect(Rect2(296, 142, 692, 448), INK)
+	draw_rect(Rect2(290, 136, 692, 448), MINT)
+	draw_rect(Rect2(295, 141, 682, 438), INK)
+	_label(Route.STOPS[game.stage].name + "小吃", Vector2(327, 196), 36, GOLD)
+	_label("$ %d" % game.cash, Vector2(832, 195), 30, GOLD)
+	_label("體力  %d / %d      攻擊  +%d" % [game.hero.hp, game.hero.max_hp, game.attack_bonus], Vector2(329, 236), 21, MINT)
+	for i in Combat.MENU.size():
+		var food: Dictionary = Combat.MENU[i]
+		var y := 292 + i * 65
+		draw_rect(Rect2(325, y - 37, 623, 54), Color("272d4a"))
+		_label("[%d]  %s" % [i + 1, food.name], Vector2(338, y), 23)
+		_label(food.description, Vector2(518, y), 19, MINT)
+		_label("$%d" % food.price, Vector2(864, y), 22, GOLD)
+	_label(receipt, Vector2(329, 488), 22, GOLD)
+	_label("按 1、2、3 購買       E / Esc  離開", Vector2(329, 550), 20)
+
+func _label(value: String, pos: Vector2, size: int, color := Color.WHITE) -> void:
+	draw_string_outline(font, pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, INK)
+	draw_string(font, pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+func _center(value: String, baseline: int, size: int, color := Color.WHITE) -> void:
+	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	_label(value, Vector2(roundf(640 - width / 2), baseline), size, color)
+
+func _hud() -> void:
+	draw_rect(Rect2(21, 20, 74, 74), INK)
+	draw_rect(Rect2(25, 24, 66, 66), MINT)
+	draw_texture_rect_region(SHEET, Rect2(25, 24, 66, 66), Rect2(87, 7, 181, 181))
+	_label("阿豪", Vector2(108, 49), 26)
+	_label("$ %d" % game.cash, Vector2(261, 49), 24, GOLD)
+	draw_rect(Rect2(106, 60, 242, 26), INK)
+	for i in 10:
+		var x := 111 + 23 * i
+		draw_rect(Rect2(x, 65, 21, 16), Color("53364c"))
+		var fill := clampf(game.hero.hp * 10.0 / game.hero.max_hp - i, 0, 1)
+		draw_rect(Rect2(x, 65, fill * 21, 16), Color("ff473b"))
+		draw_rect(Rect2(x, 65, fill * 21, 4), Color("ffa376"))
+	var stop: Dictionary = Route.STOPS[game.stage]
+	_right("%d-%d  %s" % [stop.chapter, stop.number, stop.name], 1251, 50, 30)
+	_right(Route.TITLES[stop.chapter - 1], 1251, 81, 20, GOLD)
+	if quiet:
+		_right("M  靜音中", 1251, 109, 17, MINT)
+	if game.attack_bonus > 0:
+		_label("攻擊 +%d" % game.attack_bonus, Vector2(110, 111), 19, MINT)
+	if stop.type == "boss" and not game.enemies.is_empty():
+		var boss: Combat.Fighter = game.enemies[0]
+		var angry := boss.hp * 2 < boss.max_hp
+		_center(stop.boss + ("  •  暴怒" if angry else ""), 46, 26, GOLD if angry else Color.WHITE)
+		draw_rect(Rect2(420, 60, 440, 22), INK)
+		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
+	if not game.started:
+		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍     P  暫停     M  靜音", 696, 22)
+	elif game.state in ["clear", "rest"] and not shopping:
+		_right("往%s  →" % Route.STOPS[game.stage + 1].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
+	if game.state == "rest" and not shopping:
+		_center("靠近單車按 E 買小吃，或直接往右前進", 694, 22)
+	if not shopping and not paused and game.state not in ["won", "lost"] and visit_time < 4.0:
+		var line: String = stop.line if game.stage < Route.STOPS.size() - 1 else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
+		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		draw_rect(Rect2(620 - width / 2, 126, width + 40, 44), Color("10152bdf"))
+		draw_rect(Rect2(620 - width / 2, 126, 5, 44), MINT)
+		_center(line, 156, 22)
+	if shopping and not paused:
+		_draw_shop()
+	if paused or game.state in ["lost", "won"]:
+		_overlay(stop)
+
+func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) -> void:
+	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	_label(value, Vector2(roundf(x - width), y), size, color)
+
+func _overlay(stop: Dictionary) -> void:
+	draw_rect(Rect2(0, 0, 1280, 720), Color("090c23c8"))
+	if paused:
+		_center("中港路", 203, 54, GOLD)
+		_center("第 %d 章    %s     /     %s" % [stop.chapter, Route.TITLES[stop.chapter - 1], stop.name], 263, 28)
+		draw_line(Vector2(220, 333), Vector2(1060, 333), Color("566179"), 6)
+		draw_line(Vector2(220, 333), Vector2(220 + 120 * (stop.chapter - 1), 333), MINT, 6)
+		for i in Route.TITLES.size():
+			var x := 220 + 120 * i
+			var active: bool = i + 1 == stop.chapter
+			var color := GOLD if active else (MINT if i < stop.chapter else Color("8993a9"))
+			draw_circle(Vector2(x, 333), 12 if active else 7, color)
+			var name: String = Route.TITLES[i]
+			var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+			_label(name, Vector2(x - w / 2, 383), 19, color)
+		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍", 470, 21)
+		_center("P  繼續      M  切換音效      R  從車站重玩", 528, 24, MINT)
+	elif game.state == "won":
+		_center("八章完結   /   台中港", 236, 27, MINT)
+		_center("中港路，全線突破！", 329, 54, GOLD)
+		_center(stop.line, 394, 27)
+		_center("阿凱：「走啦，回第二市場吃早餐。我請客！」", 444, 23)
+		_center("R  從車站再出發", 554, 22, MINT)
+	else:
+		_center("再來一場！", 346, 56, GOLD)
+		var hint := "R  從車站開始"
+		if game.checkpoint_stage > 0:
+			hint = "C  回%s重新補給     " % Route.STOPS[game.checkpoint_stage].name + hint
+		_center(hint, 408, 26)

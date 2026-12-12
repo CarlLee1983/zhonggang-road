@@ -1,0 +1,393 @@
+extends SceneTree
+
+const Combat = preload("res://combat.gd")
+const FRAME := 1.0 / 60.0
+
+var passed: int = 0
+var failed: int = 0
+
+
+func _initialize() -> void:
+	var tests: Array[Callable] = [
+		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
+		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
+		_test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
+	]
+	for test: Callable in tests:
+		if test.call() != true:
+			_expect(false, "%s completed" % test.get_method())
+	print("Combat: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed > 0 else 0)
+
+
+func _test_movement() -> bool:
+	var game := Combat.new()
+	var start: Vector2 = game.hero.pos
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(not game.started and game.hero.pos == start, "idle game waits for input")
+
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	_expect(game.started and game.hero.pos.x > start.x, "direction starts the game and moves the hero")
+	game.step(FRAME, Vector2.LEFT, false, false, true)
+	_expect(game.hero.height > 0.0 and game.hero.facing == -1, "jump raises the hero while moving")
+	return true
+
+
+func _test_attacks() -> bool:
+	var game := Combat.new()
+	var enemy: Combat.Fighter = game.enemies[0]
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(game.hero.pose == "punch" and enemy.hp == enemy.max_hp, "an out-of-range punch misses")
+
+	# Approach the first opponent before either fighter is in striking range.
+	for frame in range(35):
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if enemy.pos.x - game.hero.pos.x < 135.0:
+			break
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(enemy.hp < enemy.max_hp and enemy.pose == "hurt", "punch damages and staggers an opponent in range")
+
+	for frame in range(38):
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if frame >= 18 and enemy.pos.x - game.hero.pos.x < 120.0:
+			break
+	var after_punch: int = enemy.hp
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(game.hero.pose == "kick" and enemy.hp < after_punch, "kick lands after punch recovery")
+	_expect(game.cash == 0, "damage alone does not award cash")
+	return true
+
+
+func _test_jump_dodge() -> bool:
+	var game := Combat.new()
+	var enemy: Combat.Fighter = game.enemies[0]
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	for frame in range(250):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if enemy.pose == "warn":
+			break
+	_expect(enemy.pose == "warn", "first opponent shows a windup")
+	for frame in range(16):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	for frame in range(20):
+		game.step(FRAME, Vector2.ZERO, false, false, true)
+		if enemy.pose == "punch":
+			break
+	_expect(enemy.pose == "punch" and game.hero.pose == "jump", "opponent strikes while the hero is airborne")
+	_expect(game.hero.hp == game.hero.max_hp, "jump clears the enemy strike")
+	return true
+
+
+func _test_loss_and_reset() -> bool:
+	var game := Combat.new()
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	var warned: bool = false
+	var took_damage: bool = false
+	for frame in range(2000):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		for enemy: Combat.Fighter in game.enemies:
+			if enemy.pose == "warn" and game.hero.hp == game.hero.max_hp:
+				warned = true
+		if game.hero.hp < game.hero.max_hp and not took_damage:
+			took_damage = true
+			_expect(game.hero.pose == "hurt" and game.hero.invuln > 0.0, "enemy hit causes hurt and brief immunity")
+		if game.state == "lost":
+			break
+	_expect(warned and took_damage, "opponents telegraph before first damage")
+	_expect(game.state == "lost" and game.hero.hp == 0, "an undefended hero loses")
+	game.retry_checkpoint()
+	_expect(game.state == "fight" and not game.started and game.stage == 0, "retry before the first checkpoint restarts the run")
+	game.reset()
+	_expect(game.state == "fight" and not game.started and game.stage == 0, "reset returns to station and awaits input")
+	_expect(game.cash == 0 and game.hero.hp == game.hero.max_hp and game.enemies.size() == 2, "reset restores health, cash, and opponents")
+	return true
+
+
+func _test_campaign() -> bool:
+	var game := Combat.new()
+	_fight_encounter(game)
+	_expect(game.state == "clear" and game.cash == 250, "station rewards both defeats and opens the exit")
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.stage == 0, "station clear waits for the player to leave")
+	for frame in range(300):
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if game.stage == 1:
+			break
+	_expect(game.stage == 1 and game.state == "fight" and game.enemies.size() == 3, "right exit reaches the harder plaza encounter")
+	_fight_encounter(game)
+	_expect(game.stage == 1 and game.state == "clear" and game.cash == 650 and game.enemies.is_empty(), "defeating the plaza encounter awards its cash and opens the exit")
+	_walk_to_exit(game)
+	_expect(game.stage == 2 and game.state == "rest" and game.cash == 650 and game.enemies.is_empty(), "plaza exit reaches the river with the earned cash and no enemies")
+	var river_start: Vector2 = game.hero.pos
+	var attack_count: int = game.attack_count
+	for frame in range(90):
+		game.step(FRAME, Vector2.RIGHT, true, true, false)
+	_expect(game.stage == 2 and game.hero.pos.x > river_start.x and game.attack_count == attack_count, "river allows movement and suppresses attacks")
+	for frame in range(1200):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.stage == 2 and game.state == "rest", "rest waits indefinitely for the player to leave")
+	_walk_to_exit(game)
+	_expect(game.stage == 3 and game.state == "fight" and game.enemies.size() == 1 and game.enemies[0].kind == 3, "leaving without buying reaches the market miniboss")
+	return true
+
+
+func _test_river_purchases() -> bool:
+	var game := Combat.new()
+	var outside_message: String = game.buy(0)
+	_expect(not outside_message.is_empty() and game.cash == 0 and game.hero.hp == 100, "station rejects purchases")
+	_reach_river(game)
+	game.hero.hp = 20
+	for index in [-1, 3]:
+		var invalid_message: String = game.buy(index)
+		_expect(not invalid_message.is_empty() and game.cash == 650 and game.hero.hp == 20, "invalid menu selection leaves wallet and health intact")
+	var heal_message: String = game.buy(0)
+	_expect(not heal_message.is_empty() and game.cash == 560 and game.hero.hp == 60, "tea heals 40 HP and costs NT$90")
+	game.buy(1)
+	_expect(game.cash == 320 and game.hero.hp == 125 and game.hero.max_hp == 125, "meal increases max HP and fully heals")
+	game.buy(0)
+	game.buy(1)
+	_expect(game.cash == 320 and game.hero.max_hp == 125, "full health and the max HP cap prevent waste")
+	game.buy(2)
+	_expect(game.cash == 0 and game.attack_bonus == 10, "snack upgrades attacks and can use the exact balance")
+	game.cash = 320
+	game.buy(2)
+	_expect(game.cash == 320 and game.attack_bonus == 10, "repeat attack upgrades do not charge")
+	game.hero.hp = 110
+	game.buy(0)
+	_expect(game.cash == 230 and game.hero.hp == 125, "healing tops out at the upgraded max HP")
+	game.cash = 89
+	game.hero.hp = 90
+	game.buy(0)
+	_expect(game.cash == 89 and game.hero.hp == 90, "insufficient funds leave wallet and health intact")
+	game.reset()
+	_expect(game.cash == 0 and game.hero.hp == 100 and game.hero.max_hp == 100 and game.attack_bonus == 0, "new game removes purchased upgrades")
+	return true
+
+
+func _test_market_boss() -> bool:
+	var game := Combat.new()
+	_reach_river(game)
+	game.buy(1)
+	game.buy(2)
+	_walk_to_exit(game)
+	var boss: Combat.Fighter = game.enemies[0]
+	game.hero.pos = boss.pos - Vector2(130.0, 0.0)
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(boss.pose == "warn", "the boss warns before a longer-range kick")
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(boss.pose == "warn" and boss.hp == 186, "the upgraded kick lands without interrupting the warning")
+	var frames_until_kick := _wait_for_boss_kick(game, boss)
+	_expect(frames_until_kick >= 30 and boss.pose == "kick" and game.hero.hp == 107, "the boss's slow kick deals 18 HP at longer range")
+	game.hero.pos = boss.pos - Vector2(130.0, 0.0)
+	for frame in range(120):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if boss.pose == "warn":
+			break
+	game.step(FRAME, Vector2.ZERO, false, false, true)
+	_wait_for_boss_kick(game, boss)
+	_expect(boss.pose == "kick" and game.hero.hp == 107, "jumping on the warning dodges the next boss kick")
+
+	game = Combat.new()
+	_reach_river(game)
+	game.buy(1)
+	game.buy(2)
+	_walk_to_exit(game)
+	boss = game.enemies[0]
+	boss.hp = 109
+	game.hero.pos = boss.pos - Vector2(130.0, 0.0)
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	var enraged_frames := _wait_for_boss_kick(game, boss)
+	_expect(enraged_frames < frames_until_kick and game.hero.hp == 102, "below half HP the boss kicks sooner and hits harder")
+
+	game = Combat.new()
+	_reach_river(game)
+	game.buy(1)
+	game.buy(2)
+	_walk_to_exit(game)
+	_fight_encounter(game, true)
+	_expect(game.state == "clear" and game.enemies.is_empty() and game.hero.hp > 0, "held kick with purchased upgrades clears the market")
+	game.retry_river()
+	_expect(game.state == "clear" and game.stage == 3, "retry leaves the cleared market awaiting the exit")
+	_walk_to_exit(game)
+	_expect(game.state == "fight" and game.stage == 4, "the right exit from the market opens chapter two")
+	return true
+
+
+func _test_market_retry() -> bool:
+	var game := Combat.new()
+	_reach_river(game)
+	game.buy(1)
+	game.buy(2)
+	game.retry_river()
+	_expect(game.cash == 90 and game.hero.max_hp == 125, "retry during rest preserves upgrades and wallet")
+	for attempt in range(2):
+		_walk_to_exit(game)
+		_expect(game.stage == 3 and game.enemies[0].hp == 220, "entering the market starts a fresh boss fight")
+		game.retry_river()
+		_expect(game.state == "fight" and game.stage == 3, "retry during combat leaves the encounter active")
+		_wait_for_loss(game)
+		_expect(game.state == "lost" and game.hero.hp == 0, "an undefended hero loses at the market")
+		game.retry_river()
+		_expect(game.stage == 2 and game.started and game.state == "rest" and game.enemies.is_empty(), "market retry returns to an active river rest")
+		_expect(game.cash == 650 and game.hero.hp == 100 and game.hero.max_hp == 100 and game.attack_bonus == 0, "market retry restores the river wallet and base full health")
+		game.buy(1)
+		game.buy(2)
+		_expect(game.cash == 90 and game.attack_bonus == 10, "a retry allows upgrades to be repurchased")
+	return true
+
+
+func _test_checkpoint_retry() -> bool:
+	var game := Combat.new()
+	_reach_river(game)
+	game.buy(1)
+	game.buy(2)
+	_walk_to_exit(game)
+	_fight_encounter(game, true)
+	_walk_to_exit(game)
+	_fight_encounter(game)
+	_walk_to_exit(game)
+	_expect(game.stage == 5 and game.state == "rest", "night market exit reaches the second rest")
+	if game.stage != 5 or game.state != "rest":
+		return false
+	_expect(game.checkpoint_stage == 5, "arriving at the park moves the checkpoint forward")
+	var entry_cash: int = game.cash
+	game.buy(1)
+	game.buy(2)
+	_expect(game.cash == entry_cash and game.hero.max_hp == 125 and game.attack_bonus == 10, "a second rest in the same chapter keeps purchase limits")
+	for attempt in range(2):
+		game.hero.hp = 30
+		game.buy(0)
+		_expect(game.cash == entry_cash - 90 and game.hero.hp == 70, "tea purchases are available at the new checkpoint")
+		_walk_to_exit(game)
+		_wait_for_loss(game)
+		_expect(game.state == "lost", "the science museum boss can defeat an undefended hero")
+		game.retry_checkpoint()
+		_expect(game.stage == 5 and game.state == "rest" and game.cash == entry_cash, "retry restores the park checkpoint's wallet on each attempt")
+		_expect(game.hero.hp == 125 and game.hero.max_hp == 125 and game.attack_bonus == 10, "retry retains prior upgrades and restores HP")
+		game.buy(1)
+		game.buy(2)
+		_expect(game.cash == entry_cash, "retry restores purchase limits from the checkpoint's entry")
+	return true
+
+
+func _test_later_upgrades_and_fight_retry() -> bool:
+	var game := Combat.new()
+	_reach_river(game)
+	game.buy(1)
+	game.buy(2)
+	while game.stage < 8:
+		var current_stage := game.stage
+		_fight_encounter(game, false, true)
+		_walk_to_exit(game)
+		if game.stage == current_stage:
+			return false
+	var entry_cash: int = game.cash
+	for attempt in range(2):
+		game.buy(1)
+		game.buy(2)
+		_expect(game.cash == entry_cash - 560 and game.hero.hp == 150 and game.hero.max_hp == 150 and game.attack_bonus == 20,
+			"a new chapter allows both upgrades again")
+		game.buy(1)
+		game.buy(2)
+		_expect(game.cash == entry_cash - 560 and game.hero.max_hp == 150 and game.attack_bonus == 20,
+			"chapter two rejects repeat upgrades")
+		_walk_to_exit(game)
+		_fight_encounter(game, false, true)
+		_expect(game.stage == 9 and game.state == "clear" and game.cash > entry_cash - 560,
+			"the boss pays its reward on defeat")
+		_walk_to_exit(game)
+		_wait_for_loss(game)
+		_expect(game.stage == 10 and game.state == "lost", "a standard fight after the checkpoint can end the run")
+		game.retry_checkpoint()
+		_expect(game.state == "rest" and game.stage == 8 and game.cash == entry_cash,
+			"standard fight retry undoes spending and rewards since the last rest")
+		_expect(game.hero.hp == 125 and game.hero.max_hp == 125 and game.attack_bonus == 10,
+			"standard fight retry retains upgrades from earlier chapters")
+	return true
+
+
+func _test_full_campaign() -> bool:
+	var game := Combat.new()
+	var rest_stages := [2, 5, 8, 11, 14, 17, 20, 23, 26]
+	var boss_stages := [3, 6, 9, 12, 15, 18, 21, 24, 27]
+	for stage in range(28):
+		_expect(game.stage == stage and game.hero.hp > 0, "the campaign reaches stop %d alive" % stage)
+		if stage in rest_stages:
+			_expect(game.state == "rest" and game.enemies.is_empty(), "stop %d is a safe rest" % stage)
+			_expect(game.checkpoint_stage == stage, "stop %d becomes the current checkpoint" % stage)
+		else:
+			var boss: bool = stage in boss_stages
+			var expected_count: bool = game.enemies.size() == 1 and game.enemies[0].kind == 3 if boss else game.enemies.size() >= 2
+			_expect(game.state == "fight" and expected_count, "stop %d loads its fight" % stage)
+			if not expected_count:
+				return false
+			_fight_encounter(game, false, boss)
+			var outcome := "won" if stage == 27 else "clear"
+			_expect(game.state == outcome and game.hero.hp > 0, "stop %d can be defeated without shopping (%s at %d HP)" % [stage, game.state, game.hero.hp])
+			if game.state != outcome:
+				return false
+		if stage < 27:
+			_walk_to_exit(game)
+	game.retry_checkpoint()
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	_expect(game.stage == 27 and game.state == "won", "victory remains at the final boss")
+	game.reset()
+	_expect(game.stage == 0 and game.cash == 0 and game.checkpoint_stage == 0 and not game.started, "a completed campaign can restart from the station")
+	return true
+
+
+func _wait_for_loss(game: Combat) -> void:
+	for frame in range(1500):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if game.state == "lost":
+			return
+
+
+func _wait_for_boss_kick(game: Combat, boss: Combat.Fighter) -> int:
+	for frame in range(90):
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if boss.pose == "kick":
+			return frame + 1
+	return 90
+
+
+func _reach_river(game: Combat) -> void:
+	_fight_encounter(game)
+	_walk_to_exit(game)
+	_fight_encounter(game)
+	_walk_to_exit(game)
+
+
+func _walk_to_exit(game: Combat) -> void:
+	var stage: int = game.stage
+	for frame in range(300):
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if game.stage != stage:
+			return
+
+
+func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false) -> void:
+	for frame in range(1200):
+		if game.state != "fight" or game.enemies.is_empty():
+			return
+		var nearest: Combat.Fighter = game.enemies[0]
+		for enemy: Combat.Fighter in game.enemies:
+			if enemy.pos.distance_squared_to(game.hero.pos) < nearest.pos.distance_squared_to(game.hero.pos):
+				nearest = enemy
+		var offset: Vector2 = nearest.pos - game.hero.pos
+		var move := Vector2.ZERO
+		if absf(offset.x) > 110.0 or offset.x * game.hero.facing < -5.0:
+			move.x = signf(offset.x)
+		if absf(offset.y) > 18.0:
+			move.y = signf(offset.y)
+		var can_reach: bool = absf(offset.x) <= 158.0 and absf(offset.y) <= 45.0
+		var jump: bool = dodge and nearest.pose == "warn"
+		game.step(FRAME, move, false, not jump and (hold_kick or can_reach), jump)
+
+
+func _expect(condition: bool, label: String) -> void:
+	if condition:
+		passed += 1
+	else:
+		failed += 1
+		push_error("FAIL: " + label)

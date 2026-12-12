@@ -1,0 +1,279 @@
+extends SceneTree
+
+const Route = preload("res://route.gd")
+const FIGHT_KEYS := [KEY_A, KEY_D, KEY_W, KEY_S, KEY_K, KEY_SPACE]
+
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _key(code: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func _expect(condition: bool, message: String) -> bool:
+	if not condition:
+		failures += 1
+		push_error(message)
+	return condition
+
+func _tap(code: Key) -> void:
+	_key(code, true)
+	await physics_frame
+	await physics_frame
+	_key(code, false)
+	await physics_frame
+
+func _right_until(game: RefCounted, stage: int) -> bool:
+	_key(KEY_D, true)
+	for i in 360:
+		await physics_frame
+		if game.stage == stage:
+			break
+	_key(KEY_D, false)
+	return _expect(game.stage == stage, "right exit reaches stage %d (was %d)" % [stage, game.stage])
+
+func _walk_to_stall(game: RefCounted) -> void:
+	_key(KEY_D, true)
+	for i in 120:
+		await physics_frame
+		if game.hero.pos.x >= 800:
+			break
+	_key(KEY_D, false)
+
+func _play(main: Node) -> bool:
+	var game = main.game
+	_key(KEY_D, true)
+	for i in 8:
+		await physics_frame
+	_expect(game.hero.pos.x > 300, "D moves hero")
+	_key(KEY_P, true)
+	await physics_frame
+	await physics_frame
+	_key(KEY_P, false)
+	var here: Vector2 = game.hero.pos
+	await physics_frame
+	_expect(main.paused and here == game.hero.pos, "pause freezes movement")
+	_key(KEY_D, false)
+	_key(KEY_P, true)
+	await physics_frame
+	await physics_frame
+	_key(KEY_P, false)
+	_key(KEY_K, true)
+	for i in 600:
+		await physics_frame
+		if game.state == "clear":
+			break
+	_expect(game.state == "clear", "kick clears station")
+	_key(KEY_K, false)
+	_key(KEY_RIGHT, true)
+	for i in 300:
+		await physics_frame
+		if game.stage == 1:
+			break
+	_key(KEY_RIGHT, false)
+	_expect(game.stage == 1, "right arrow enters plaza")
+	_key(KEY_J, true)
+	for i in 900:
+		await physics_frame
+		if game.state == "clear":
+			break
+	_expect(game.state == "clear", "punch clears plaza")
+	_key(KEY_J, false)
+	await _right_until(game, 2)
+	await _tap(KEY_E)
+	_expect(not main.shopping, "river interaction requires proximity")
+	await _walk_to_stall(game)
+	await _tap(KEY_E)
+	_expect(main.shopping, "E opens river menu")
+	await _tap(KEY_P)
+	_expect(main.shopping and main.paused, "P pauses while preserving the open shop")
+	await _tap(KEY_M)
+	_expect(main.quiet, "M mutes while paused")
+	await _tap(KEY_M)
+	_expect(not main.quiet, "M unmutes")
+	await _tap(KEY_P)
+	_expect(main.shopping and not main.paused, "P resumes shopping")
+	var river_pos: Vector2 = game.hero.pos
+	await _tap(KEY_D)
+	_expect(game.hero.pos == river_pos, "shop blocks movement")
+	await _tap(KEY_2)
+	await _tap(KEY_3)
+	_expect(game.cash == 90 and game.attack_bonus == 10 and game.hero.max_hp == 125, "buy two upgrades")
+	await _tap(KEY_3)
+	_expect(game.cash == 90 and game.attack_bonus == 10, "repeat purchase rejected")
+	await _tap(KEY_ESCAPE)
+	_expect(not main.shopping and not main.paused, "escape closes shop")
+	await _right_until(game, 3)
+	for i in 1800:
+		await physics_frame
+		if game.state == "lost":
+			break
+	_expect(game.state == "lost", "boss punishes idle hero")
+	await _tap(KEY_C)
+	_expect(game.state == "rest" and game.cash == 650 and game.attack_bonus == 0, "river retry")
+	await _walk_to_stall(game)
+	await _tap(KEY_E)
+	await _tap(KEY_2)
+	await _tap(KEY_3)
+	await _tap(KEY_E)
+	await _right_until(game, 3)
+	_key(KEY_K, true)
+	for i in 1500:
+		await physics_frame
+		if game.state != "fight":
+			break
+	_expect(game.state == "clear", "upgraded player clears market and campaign continues")
+	_key(KEY_K, false)
+	_key(KEY_J, true)
+	_key(KEY_A, true)
+	_key(KEY_D, true)
+	_key(KEY_R, true)
+	await physics_frame
+	await physics_frame
+	_key(KEY_R, false)
+	for i in 10:
+		await physics_frame
+	_expect(not game.started and game.stage == 0, "restart")
+	_key(KEY_J, false)
+	for i in 4:
+		await physics_frame
+	_key(KEY_A, false)
+	for i in 4:
+		await physics_frame
+	_expect(not game.started, "opposite directions require release")
+	_key(KEY_D, false)
+	for i in 3:
+		await physics_frame
+	main.impact = 0.16
+	_key(KEY_SPACE, true)
+	await physics_frame
+	_key(KEY_SPACE, false)
+	for i in 5:
+		await physics_frame
+	_expect(game.hero.height > 0, "jump tap survives hitstop")
+	_key(KEY_K, true)
+	for i in 14:
+		await physics_frame
+	main.impact = 0.16
+	_key(KEY_J, true)
+	await physics_frame
+	_key(KEY_J, false)
+	var punched := false
+	for i in 19:
+		await physics_frame
+		if game.hero.pose == "punch":
+			punched = true
+	_key(KEY_K, false)
+	_expect(punched, "fresh punch overrides held kick")
+	return true
+
+func _fight(game: RefCounted, boss: bool) -> void:
+	var held: Array[Key] = []
+	for i in 1800:
+		if game.state != "fight" or game.enemies.is_empty():
+			break
+		var target = game.enemies[0]
+		var feet: Vector2 = game.hero.pos
+		for enemy in game.enemies:
+			if enemy.pos.distance_squared_to(feet) < target.pos.distance_squared_to(feet):
+				target = enemy
+		var offset: Vector2 = target.pos - feet
+		var turn: bool = offset.x * game.hero.facing < -16.0
+		var approach := turn or absf(offset.x) > 155.0
+		var dodge: bool = boss and target.pose == "warn"
+		# Move into kick range, then release the attack on a boss warning to jump.
+		var buttons := [
+			approach and offset.x < 0, approach and offset.x > 0,
+			offset.y < -30, offset.y > 30,
+			not dodge and not approach and absf(offset.y) < 48, dodge,
+		]
+		for index in FIGHT_KEYS.size():
+			var key: Key = FIGHT_KEYS[index]
+			var pressed: bool = buttons[index]
+			if pressed != held.has(key):
+				_key(key, pressed)
+				if pressed:
+					held.append(key)
+				else:
+					held.erase(key)
+		await physics_frame
+	for key in held:
+		_key(key, false)
+
+func _campaign(main: Node) -> bool:
+	var game = main.game
+	await _tap(KEY_R)
+	if not _expect(game.stage == 0 and not game.started, "campaign begins at the station"):
+		return false
+	if not _expect(Route.STOPS.size() == 28 and Route.TITLES.size() == 8, "campaign has 28 stops across eight chapters"):
+		return false
+	var upgraded_chapter := 0
+	for stage in Route.STOPS.size():
+		var stop: Dictionary = Route.STOPS[stage]
+		var label := "%d-%d %s" % [stop.chapter, stop.number, stop.name]
+		if stop.type == "rest":
+			if not _expect(game.state == "rest", "%s is a rest stop" % label):
+				return false
+			await _walk_to_stall(game)
+			await _tap(KEY_E)
+			if not _expect(main.shopping, "E opens shop at %s" % label):
+				return false
+			var new_chapter: bool = upgraded_chapter != stop.chapter
+			var hp_before: int = game.hero.max_hp
+			var attack_before: int = game.attack_bonus
+			var cash_before: int = game.cash
+			await _tap(KEY_2)
+			await _tap(KEY_3)
+			if not _expect(game.hero.max_hp == hp_before + (25 if new_chapter else 0)
+					and game.attack_bonus == attack_before + (10 if new_chapter else 0)
+					and game.cash == cash_before - (560 if new_chapter else 0),
+					"one set of paid upgrades per chapter at %s" % label):
+				return false
+			upgraded_chapter = stop.chapter
+			if not new_chapter:
+				var cash_before_heal: int = game.cash
+				var expected_hp: int = mini(game.hero.hp + 40, game.hero.max_hp)
+				var heal_cost := 90 if game.hero.hp < game.hero.max_hp else 0
+				await _tap(KEY_1)
+				if not _expect(game.hero.hp == expected_hp and game.cash == cash_before_heal - heal_cost,
+						"1 pays for healing when wounded at %s" % label):
+					return false
+			await _tap(KEY_E)
+			_expect(not main.shopping, "E closes shop at %s" % label)
+		else:
+			if not _expect(game.state == "fight" and not game.enemies.is_empty(), "%s starts a fight" % label):
+				return false
+			await _fight(game, stop.type == "boss")
+			var expected := "won" if stage == Route.STOPS.size() - 1 else "clear"
+			if not _expect(game.state == expected, "%s reaches %s (was %s, HP %d)" % [label, expected, game.state, game.hero.hp]):
+				return false
+		if stage < Route.STOPS.size() - 1 and not await _right_until(game, stage + 1):
+			return false
+	await _tap(KEY_D)
+	_expect(game.state == "won" and game.stage == 27, "right stays at final victory")
+	await _tap(KEY_R)
+	_expect(game.stage == 0 and game.state == "fight" and not game.started
+		and game.cash == 0 and game.attack_bonus == 0 and game.hero.hp == 100 and game.hero.max_hp == 100,
+		"R resets the campaign after final victory")
+	return true
+
+func _run() -> void:
+	var main := preload("res://main.tscn").instantiate()
+	root.add_child(main)
+	await physics_frame
+	if _expect(await _play(main), "first chapter controls test completes"):
+		var before_campaign := failures
+		if not await _campaign(main) and failures == before_campaign:
+			_expect(false, "campaign test stopped unexpectedly")
+	# Fixed FPS advances simulation faster than the audio mixer. Drain queued voices.
+	main.queue_free()
+	await process_frame
+	OS.delay_msec(100)
+	await process_frame
+	print("Play test failures: ", failures)
+	quit(int(failures > 0))

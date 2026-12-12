@@ -1,0 +1,76 @@
+# 中港路
+
+[在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · 桌面鍵盤操作，首次載入約 62 MiB，請等候遊戲畫面出現。
+
+阿豪回到台中，阿凱卻沒來車站接他。跟著貨車留下的線索，從舊城區一路往西，找出讓港區機器失控的原因。
+
+## 開始遊戲
+
+在這台 Mac 上雙擊 Play.command。其他電腦可用 Godot 4.8 匯入 project.godot 後按 F5。遊戲內建[繁體中文字型子集](assets/fonts/README.md)。開場按移動或攻擊鍵就會開始。
+
+| 操作 | 鍵盤 |
+| --- | --- |
+| 移動、調整前後站位 | WASD 或方向鍵 |
+| 快拳、重踢 | J、K，可長按 |
+| 跳躍 | 空白鍵。對手出現驚嘆號時可以跳起閃避 |
+| 逛攤位 | 靠近單車按 E，按 1、2、3 選購。E 或 Esc 離開 |
+| 查看路線、暫停或繼續 | P 或 Esc |
+| 靜音或恢復聲音 | M |
+| 戰敗後回最近的補給點 | C，抵達過補給點才可用 |
+| 從車站重新開始 | R，清除本輪進度 |
+
+每次清場後照箭頭往右走，擊敗最後一名頭目即進入結局。補給可跳過。重試時回到進入該補給點時的金錢和能力，回滿生命，可以重新選購。所有進度只保留在本輪，關閉遊戲後不會存檔。
+
+| 餐點 | 價格 | 效果 |
+| --- | ---: | --- |
+| 珍珠奶茶 | 90 | 最多恢復 40 HP，滿血不扣款 |
+| 雞排便當 | 240 | 生命上限增加 25 並補滿，每章一次 |
+| 辣味鹽酥雞 | 320 | 每擊傷害增加 10，每章一次 |
+
+## 八章路線
+
+| 章節 | 地點 | 頭目 |
+| --- | --- | --- |
+| 舊城風雲 | 台中車站、第一廣場、綠川、第二市場、中華路夜市、茄苳公園、科博館 | 六角霸主、暴龍零號 |
+| 不夜商圈 | 廣三 SOGO、頂何厝、市政府 | 西裝執行長 |
+| 七期暗潮 | 新光三越、大遠百、秋紅谷 | 輪鞋飛燕 |
+| 朝馬暴走 | 朝馬轉運站、朝馬路口、台中交流道 | 扳手師傅 |
+| 東海夜行 | 澄清醫院、台中榮總、東海大學 | 蒙面拳師 |
+| 大肚山之巔 | 東海商圈、都會公園、大肚山 | 山風之靈 |
+| 海線狂潮 | 靜宜大學、沙鹿老街、梧棲 | 梧棲船長 |
+| 港口決戰 | 台中港入口、海港倉庫、貨櫃碼頭 | 失控吊櫃機 |
+
+本作以現代台灣大道為靈感，沿用「中港路」作為遊戲路名。場景、距離、地標和角色均經過改編。
+
+## 驗證
+
+從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
+
+```sh
+godot --headless --import
+godot --headless --script tests/camera_test.gd
+godot --headless --script tests/route_test.gd
+godot --headless --script tests/combat_test.gd
+godot --headless --script tests/music_test.gd
+godot --headless --script tests/font_test.gd
+godot --headless --fixed-fps 60 --script tests/play_test.gd
+godot --path .
+```
+
+route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 合成音樂和音效。美術素材與生成提示詞位於 assets。
+
+## GitHub Pages
+
+原始碼在 main，公開網站使用 gh-pages 分支根目錄。請使用 Godot 4.8 stable 與對應的 Web 匯出範本。網頁使用單執行緒與 WebGL 2，建議使用桌面瀏覽器。
+
+```sh
+mkdir -p build/web
+godot --headless --import
+godot --headless --export-release Web build/web/index.html
+godot --headless --main-pack build/web/index.pck --quit-after 300
+cp assets/fonts/OFL.txt build/web/
+touch build/web/.nojekyll
+python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
+```
+
+在瀏覽器開啟 http://127.0.0.1:8080/，確認繁中、鍵盤和轉場。發布時以測過的 build/web 內容更新 gh-pages，保留對應引擎版本的 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 main 的來源 SHA。推送 main 不會自行更新網站。
