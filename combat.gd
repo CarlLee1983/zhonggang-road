@@ -7,6 +7,10 @@ const MarketBoss = preload("res://market_boss.gd")
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
 const HERO_BASE_HP: int = 100
+const WAVE_CASH := 60
+const WAVE_HEAL := 5
+const STREET_CLEAR_CASH := 120
+const STREET_CLEAR_HEAL := 10
 const MENU := [
 	{"name": "珍珠奶茶", "price": 90, "description": "最多回復 40 HP"},
 	{"name": "雞排便當", "price": 240, "description": "上限 +25 並回滿，每章限一次"},
@@ -111,6 +115,8 @@ var state: String
 var started: bool
 var attack_count := 0
 var attack_bonus := 0
+var supply_attack_scale := 1.0
+var supply_damage_scale := 1.0
 var checkpoint_stage := 0
 var _checkpoint: Dictionary = {}
 var _meal_chapter := 0
@@ -128,9 +134,10 @@ func reset() -> void:
 	started = false
 	attack_count = 0
 	attack_bonus = 0
+	supply_attack_scale = 1.0
+	supply_damage_scale = 1.0
 	checkpoint_stage = 0
 	_checkpoint.clear()
-	_station_entry.clear()
 	_street_roll = randi()
 	_meal_chapter = 0
 	_snack_chapter = 0
@@ -138,7 +145,7 @@ func reset() -> void:
 	_load_encounter()
 
 
-func _load_encounter() -> void:
+func _load_encounter(street_retry := false) -> void:
 	var stop: Dictionary = Route.STOPS[stage]
 	state = "rest" if stop.type == "rest" else "fight"
 	enemies.clear()
@@ -152,11 +159,13 @@ func _load_encounter() -> void:
 	hero._recovery = 0.0
 	_jump_velocity = 0.0
 
+	if street_retry:
+		station.restart()
+		return
 	station = null
+	_station_entry.clear()
 	if Station.is_street(stage):
 		station = Station.new(stage, _street_roll >> stage)
-		if _station_entry.get("stage", -1) != stage:
-			_station_entry = {"stage": stage, "cash": cash, "hp": hero.hp}
 	elif stop.type == "fight":
 		for spawn: Array in WAVES[stage]:
 			var direction := 1 if spawn[0].x < hero.pos.x else -1
@@ -176,6 +185,11 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 			return
 		started = true
 
+	if station != null and _station_entry.is_empty():
+		_station_entry = {
+			"cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
+			"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
+		}
 	var before_x := hero.pos.x
 	_step_hero(dt, move.limit_length(), punch, kick, jump)
 	if station != null:
@@ -188,9 +202,11 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 			if station != null:
 				station.finish("exit")
 			var leaving_boss: bool = Route.STOPS[stage].type == "boss"
+			if state == "clear":
+				supply_attack_scale = 1.0
+				supply_damage_scale = 1.0
 			stage += 1
-			_station_entry.clear()
-			if stage == 1 or leaving_boss:
+			if leaving_boss:
 				hero.hp = mini(hero.hp + 30, hero.max_hp)
 			_load_encounter()
 			if state == "rest":
@@ -252,16 +268,22 @@ func retry_river() -> void:
 		retry_checkpoint()
 
 
-func retry_checkpoint() -> void:
-	if state != "lost":
+func can_accept_street_assistance() -> bool:
+	return state == "lost" and station != null and station.attempt >= 3 and not station.assisted
+
+
+func retry_checkpoint(with_assistance := false) -> void:
+	if state != "lost" or (with_assistance and not can_accept_street_assistance()):
 		return
 	if station != null:
-		var next_attempt := station.attempt + 1
-		station.finish("retry")
+		station.assisted = station.assisted or with_assistance
 		cash = _station_entry.cash
-		hero.hp = _station_entry.hp
-		_load_encounter()
-		station.attempt = next_attempt
+		hero.max_hp = _station_entry.max_hp
+		hero.hp = hero.max_hp if station.assisted else maxi(_station_entry.hp, ceili(hero.max_hp * 0.7))
+		attack_bonus = _station_entry.attack_bonus
+		supply_attack_scale = _station_entry.supply_attack_scale
+		supply_damage_scale = _station_entry.supply_damage_scale
+		_load_encounter(true)
 		return
 	if checkpoint_stage == 0:
 		reset()
@@ -326,7 +348,7 @@ func _hero_attack(kick: bool) -> void:
 	hero._recovery = 0.42 if kick else 0.26
 	var attack_range: float = 165.0 if kick else 145.0
 	var lane: float = 51.0 if kick else 42.0
-	var damage: int = (24 if kick else 15) + attack_bonus
+	var damage := roundi(((24 if kick else 15) + attack_bonus) * supply_attack_scale)
 
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Fighter = enemies[index]
@@ -373,12 +395,13 @@ func _step_station(dt: float, visible_left: float) -> void:
 			enemies.append(Fighter.new(Vector2(rear_x, spawn[0].y), spawn[1], spawn[2], 1, spawn[3]))
 			station.rear_pending = false
 	if enemies.is_empty() and not station.rear_pending:
-		var wave: Dictionary = station.waves[station.cleared]
-		cash += int(wave.get("reward", 0))
 		station.clear_wave()
+		cash += WAVE_CASH
+		hero.hp = mini(hero.max_hp, hero.hp + WAVE_HEAL)
 		if station.cleared == station.waves.size():
-			# Preserve route purchasing power until the shared street settlement takes over.
-			cash += 400 if stage == 1 else (350 if stage == 4 else 0)
+			cash += STREET_CLEAR_CASH
+			hero.hp = mini(hero.max_hp, hero.hp + STREET_CLEAR_HEAL)
+			station.assisted = false
 			state = "clear"
 		return
 
@@ -444,10 +467,11 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	if absf(offset.x) > 4.0:
 		enemy.facing = 1 if offset.x > 0.0 else -1
 	var trigger_x := 195.0 if cart else float(strike.get("trigger", 80.0))
-	var trigger_y := Station.CART_LANE if cart else float(strike.get("lane", 29.0))
-	if enemy.kind == Station.STALL_KIND:
-		trigger_y = 28.0
-	if absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
+	var vendor := enemy.kind == Station.STALL_KIND
+	var trigger_y := Station.CART_LANE if cart else (28.0 if vendor else float(strike.get("lane", 29.0)))
+	var canopy_margin := station.forward_limit() - 62.0
+	var can_deploy := not vendor or enemy.pos.x <= canopy_margin
+	if can_deploy and absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
 		enemy.pose = "idle"
 		if may_attack and enemy._visible_time >= Station.ENTRY_PROTECTION and enemy._recovery == 0.0:
 			enemy.pose = "warn"
@@ -457,6 +481,8 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 
 	var distance := 152.0 if cart else (minf(trigger_x - 12.0, 108.0) if not strike.is_empty() else 61.0)
 	var target := Vector2(hero.pos.x - enemy.facing * distance, hero.pos.y)
+	if vendor:
+		target.x = minf(target.x, canopy_margin)
 	var speed := 206.0 if cart else float(strike.get("speed", 154.0 if enemy.kind == 1 else 169.0))
 	if enemy._offscreen_time >= 3.0:
 		# The street has no navigation obstacles. Drop lane positioning and take
@@ -604,6 +630,11 @@ func _in_reach(attacker: Fighter, target: Fighter, distance: float, lane: float)
 
 
 func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int, immunity: float) -> void:
+	if target == hero:
+		var scale := supply_damage_scale
+		if station != null and station.assisted:
+			scale *= 0.85
+		damage = roundi(damage * scale)
 	target.hp = maxi(0, target.hp - damage)
 	target.pos = _bounds(target.pos + Vector2(direction * knockback, 0.0))
 	target.pose = "hurt"
