@@ -127,6 +127,29 @@ func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, 
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
+func heavy_debris(canvas: CanvasItem, feet: Vector2, charge: float) -> void:
+	for i in 8:
+		var side := -1 if i % 2 == 0 else 1
+		var lift := sin(charge * PI * 0.86) * (12.0 + 5.0 * (i % 3))
+		var point := (feet + Vector2(side * (16.0 + i * 6.0 + charge * 13.0), (i % 3) * 5.0 - lift)).round()
+		var size := Vector2(5.0 + 2.0 * (i % 3), 5.0)
+		canvas.draw_rect(Rect2(point + Vector2(0, lift + 1), size), Color(INK, 0.72))
+		canvas.draw_rect(Rect2(point, size), Color("594a52"))
+		canvas.draw_rect(Rect2(point, Vector2(size.x - 2.0, 2.0)), Color("c5ada0"))
+
+
+func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
+	var center := feet + Vector2(69 * facing, -106)
+	for i in 8:
+		var ray := Vector2.RIGHT.rotated(TAU * i / 8.0 + PI / 8.0)
+		var flight := fposmod(time * 38.0 + i * 7.0, 13.0)
+		var inner := (center + ray * (13.0 + flight)).round()
+		var outer := (center + ray * (32.0 + flight)).round()
+		canvas.draw_line(inner, outer, INK, 6.0)
+		canvas.draw_line(inner, outer, Color("9fdcf7"), 3.0)
+		canvas.draw_rect(Rect2(outer - Vector2(2, 2), Vector2(4, 4)), Color.WHITE)
+
+
 func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose: String, remaining: float, time: float) -> void:
 	if kind == Station.CART_KIND:
 		cart(canvas, feet, facing, pose, time)

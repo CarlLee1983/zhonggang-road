@@ -15,7 +15,7 @@ func _initialize() -> void:
 		_test_station_first_wave, _test_station_exploration, _test_station_retry_health,
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
-		_test_plaza_pulse, _test_plaza_retry, _test_night_street,
+		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
 		_test_boss_rewards, _test_museum_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
 	]
@@ -366,6 +366,46 @@ func _test_plaza_retry() -> bool:
 	_fight_encounter(game)
 	_walk_to_exit(game)
 	_expect(game.stage == 2 and game.cash == 600, "two street clears bring exactly $600 to Green River")
+	return true
+
+
+func _test_heavy_punch_armor() -> bool:
+	var game := Combat.new()
+	_fight_encounter(game)
+	_walk_to_exit(game)
+	_fight_encounter(game, false, false, 2)
+	_enter_station_wave(game)
+	var heavy: Combat.Fighter
+	for enemy: Combat.Fighter in game.enemies:
+		if enemy.kind == 2 and enemy.max_hp == 85:
+			heavy = enemy
+			break
+	if heavy == null:
+		_expect(false, "the plaza's last wave includes the heavy enemy")
+		return false
+	for frame in 180:
+		if heavy.pose == "warn":
+			break
+		var toward := heavy.pos - game.hero.pos
+		var move := Vector2(1.0, signf(toward.y) if absf(toward.y) > 8.0 else 0.0)
+		game.step(FRAME, move, false, false, false)
+	_expect(heavy.pose == "warn" and not heavy.has_armor(), "winding up does not grant armor")
+	for frame in 60:
+		if heavy.has_armor():
+			break
+		# Step out of punch reach for the strike, then counter during its active pose.
+		var move := Vector2.LEFT if heavy.pos.x - game.hero.pos.x < 135.0 else Vector2.ZERO
+		game.step(FRAME, move, false, false, false)
+	var armored: bool = heavy.pose == "punch" and heavy.has_armor()
+	_expect(armored, "armor is visible during the punch")
+	if not armored:
+		return false
+	var before := heavy.hp
+	game.step(FRAME, Vector2.RIGHT, false, true, false)
+	_expect(heavy.hp == before - 24 and heavy.pose == "punch", "a counterkick damages armor without interrupting the punch")
+	for frame in 20:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(not heavy.has_armor(), "armor ends with the punch")
 	return true
 
 

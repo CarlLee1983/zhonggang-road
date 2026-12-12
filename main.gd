@@ -369,6 +369,9 @@ func _draw_scenery() -> void:
 			if enemy.pose == "warn":
 				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy._style,
 					Combat.STATION_ROLES.get(enemy._style, {}), elapsed)
+				if enemy._style == "heavy":
+					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
+					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
 		return
 	if game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
@@ -411,7 +414,10 @@ func _draw() -> void:
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
 		elif fighter.kind != 3:
-			_draw_actor(fighter, Vector2(roundf(camera_x) - shake, 0))
+			var offset := Vector2(roundf(camera_x) - shake, 0)
+			_draw_actor(fighter, offset)
+			if fighter.has_armor():
+				station_view.armor_sparks(self, fighter.pos - offset, fighter.facing, elapsed)
 		elif game.market != null:
 			MarketFx.draw_effects(self, game.market, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0), elapsed)
 		elif game.museum != null:

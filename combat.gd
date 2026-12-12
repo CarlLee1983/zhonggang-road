@@ -105,6 +105,10 @@ class Fighter extends RefCounted:
 		facing = direction
 		_style = style
 
+
+	func has_armor() -> bool:
+		return _style == "heavy" and pose == "punch"
+
 var market: MarketBoss
 var museum: MuseumBoss
 var hero: Fighter
@@ -431,7 +435,7 @@ func _hero_attack(kick: bool) -> void:
 					and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0:
 				continue
 			var knockback := (62.0 if kick else 10.0) if station != null else (29.0 if kick else 18.0)
-			if station != null and enemy._style == "heavy" and enemy.pose == "punch":
+			if station != null and enemy.has_armor():
 				enemy.hp = maxi(0, enemy.hp - damage)
 			else:
 				_receive_hit(enemy, damage, knockback, hero.facing, 0.0)
