@@ -403,6 +403,14 @@ func _test_boss_music() -> void:
 			"%s has its own victory phrase" % stop)
 		sound.set_scene(chapter, "dinghe" if chapter == 2 else "park")
 		_expect(victory.playing, "%s's victory phrase survives an immediate exit" % stop)
+		await create_timer(0.25).timeout
+		_expect(victory.playing and music.playing and music.volume_db < volume - 12.0,
+			"%s keeps the next score behind its victory phrase" % stop)
+		if stop == "executive":
+			victory.seek(victory.stream.get_length() - 0.08)
+			await create_timer(0.75).timeout
+			_expect(not victory.playing and music.playing and is_equal_approx(music.volume_db, volume),
+				"the arriving score returns to normal volume when the victory phrase ends")
 		sound.set_scene(chapter, stop, true)
 		sound.set_boss_mix(true, true, 0.20, 0.5)
 		sound.set_scene(chapter, "lost")

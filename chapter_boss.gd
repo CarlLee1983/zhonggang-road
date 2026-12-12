@@ -57,7 +57,6 @@ var result := ""
 var result_time := 0.0
 var result_pos := Vector2.ZERO
 var result_count := 0
-var impact_direction := -1
 
 var _parts: Array[Dictionary] = []
 var _marks: Array[Rect2] = []
@@ -232,7 +231,6 @@ func _begin(chosen: String, boss, hero) -> void:
 	boss.pose = "warn"
 	origin = boss.pos
 	direction = boss.facing
-	impact_direction = direction
 	_target = hero.pos
 	safe_lane = Rect2()
 	_parts.clear()
@@ -403,7 +401,6 @@ func _strike(boss, hero, dt: float) -> int:
 		_spent[part.group] = true
 		if damage > 0:
 			_damage += damage
-			impact_direction = -direction if move == "anchor" else direction
 			_feedback("hit", hero.pos)
 			return damage
 	return 0

@@ -34,6 +34,7 @@ const LATE_BOSS_CUES := [
 ]
 const TRANSITION_SECONDS := 0.16
 const CITY_VOLUME_DB := -4.0
+const VICTORY_DUCK_DB := -18.0
 
 # Each phrase has four bars of eighth notes. Pitches are semitones above the
 # tonic and -1 leaves a rest. Bass entries set the root of each bar.
@@ -92,6 +93,8 @@ var _scene_key: String = ""
 var _quiet: bool = false
 var _paused: bool = false
 var _boss_duck_db := 0.0
+var _victory: AudioStreamPlayer
+var _victory_duck_db := 0.0
 
 
 func _ready() -> void:
@@ -215,8 +218,12 @@ func _process(dt: float) -> void:
 	if not _pending_music.is_empty() and not _music.playing:
 		_music.stream = _pending_music.pop_front()
 		_music.play()
-	if _fade == 0.0 and _cue_duck_db == 0.0:
+	if _fade == 0.0 and _cue_duck_db == 0.0 and _victory_duck_db == 0.0:
 		return
+	if _victory != null and not _victory.playing:
+		_victory = null
+	if _victory == null:
+		_victory_duck_db = move_toward(_victory_duck_db, 0.0, dt * 60.0)
 	if _fade > 0.0:
 		_fade = maxf(0.0, _fade - dt)
 		if _fade == 0.0:
@@ -256,6 +263,8 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	if key == _scene_key and not retry:
 		return
 	if retry or mode in ["title", "lost", "won"]:
+		_victory = null
+		_victory_duck_db = 0.0
 		for player: AudioStreamPlayer in _players.values():
 			player.stop()
 	else:
@@ -373,10 +382,14 @@ func boss_victory() -> void:
 		return
 	_pending_music.clear()
 	_fade_score()
-	var player: AudioStreamPlayer = _players[_city_stop + "_victory"]
-	# Like the score, a musical phrase keeps its timing while the Game bus is muted.
-	player.play()
-	player.stream_paused = _paused
+	if _victory != null:
+		_victory.stop()
+	_victory = _players[_city_stop + "_victory"]
+	# Keep the fanfare audible if the next stop begins before it finishes.
+	_victory_duck_db = VICTORY_DUCK_DB
+	_victory.play()
+	_victory.stream_paused = _paused
+	_apply_music_volume()
 
 
 func _mix_score(target: Array, health_ratio: float, dt: float) -> void:
@@ -428,7 +441,7 @@ func set_shop_open(open: bool) -> void:
 
 
 func _apply_music_volume() -> void:
-	var duck := minf(_boss_duck_db, _cue_duck_db)
+	var duck := minf(minf(_boss_duck_db, _cue_duck_db), _victory_duck_db)
 	if _shop_open:
 		duck = minf(duck, -3.0)
 	var base := CITY_VOLUME_DB if _city_stop != "" or _scene_key == "8/won" else MUSIC_VOLUME_DB

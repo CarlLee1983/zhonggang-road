@@ -47,6 +47,8 @@ var volume_channel := 0
 var _visibility_callback: JavaScriptObject
 var visit_time := 0.0
 var run_time := 0.0
+var failed_attempt_time := 0.0
+var _attempt_started_at := 0.0
 var ending_time := 0.0
 var shopping := false
 var receipt := ""
@@ -136,6 +138,8 @@ func _physics_process(dt: float) -> void:
 		else:
 			game.reset()
 			run_time = 0.0
+			failed_attempt_time = 0.0
+			_attempt_started_at = 0.0
 			ending_time = 0.0
 		station_view.reset()
 		street_reward_time = 0.0
@@ -164,6 +168,11 @@ func _physics_process(dt: float) -> void:
 	if paused:
 		_adjust_volume()
 		return
+	if wait_for_release:
+		for action in ["west", "east", "north", "south", "punch", "kick", "hop"]:
+			if Input.is_action_pressed(action):
+				return
+		wait_for_release = false
 	if game.state == "won":
 		ending_time += dt
 	elif game.started and game.state != "lost":
@@ -179,11 +188,6 @@ func _physics_process(dt: float) -> void:
 	transition = maxf(0, transition - dt)
 	impact = maxf(0, impact - dt)
 	var move := Input.get_vector("west", "east", "north", "south")
-	if wait_for_release:
-		for action in ["west", "east", "north", "south", "punch", "kick", "hop"]:
-			if Input.is_action_pressed(action):
-				return
-		wait_for_release = false
 	if _near_stall() and Input.is_action_just_pressed("interact"):
 		shopping = true
 		receipt = Route.STOPS[game.stage].line
@@ -233,6 +237,11 @@ func _physics_process(dt: float) -> void:
 		for enemy: Combat.Fighter in targets:
 			station_poses.append(enemy.pose)
 	game.step(dt, move, punch, kick, jump, camera_x)
+	if stage != game.stage and game.state == "fight":
+		_attempt_started_at = run_time
+	if previous == "fight" and game.state == "lost":
+		failed_attempt_time += run_time - _attempt_started_at
+		run_time = _attempt_started_at
 	if game.station != null:
 		if rear_notice == 0.0 and game.station.rear_notice > 0.0:
 			sound.cue("street_rear")

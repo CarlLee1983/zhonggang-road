@@ -33,6 +33,7 @@ const STATION_ROLES := {
 }
 const LOCAL_ROLES := {
 	"patrol": {"speed": 148.0, "trigger": 115.0, "lane": 37.0, "reach": 137.0, "warn": 0.4, "rest": 1.75, "damage": 13},
+	"riposte": {"reach": 165.0, "lane": 51.0, "warn": 0.4, "rest": 1.75, "damage": 13},
 	"tow": {"speed": 174.0, "trigger": 166.0, "lane": 25.0, "warn": 0.6, "rest": 1.5, "damage": 14, "rush": 525.0, "duration": 0.47},
 	"gurney": {"speed": 187.0, "trigger": 252.0, "lane": 25.0, "warn": 0.6, "rest": 1.6, "damage": 16, "rush": 810.0, "duration": 0.46},
 	"courier": {"speed": 250.0, "trigger": 122.0, "lane": 25.0, "warn": 0.6, "rest": 1.35, "damage": 11, "rush": 595.0, "duration": 0.18},
@@ -62,8 +63,10 @@ class Fighter extends RefCounted:
 	var elite := false
 	var boost_time := 0.0
 	var block_time := 0.0
+	var _riposte_pending := false
 	var rush_return := false
 	var _rush_lane := 0.0
+	var _rush_origin := Vector2.ZERO
 
 	func _init(feet: Vector2, health: int, fighter_kind: int, direction: int, style: String = "") -> void:
 		pos = feet
@@ -410,12 +413,14 @@ func _hero_attack(kick: bool) -> void:
 			var front := (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0
 			if enemy._style == "patrol" and front and enemy.pose in ["idle", "walk"] and enemy._recovery == 0.0:
 				enemy.block_time = 0.25
+				enemy._riposte_pending = true
 				continue
 			if enemy.has_armor():
 				enemy.hp = maxi(0, enemy.hp - damage)
 			else:
 				_receive_hit(enemy, damage, 62.0 if kick else 10.0, hero.facing, 0.0)
 				enemy.rush_return = false
+				enemy._riposte_pending = false
 		if enemy.hp == 0:
 			enemies_defeated += 1
 			if station != null:
@@ -553,6 +558,19 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy.pose = "walk"
 			return false
 
+	if enemy._riposte_pending:
+		var riposte: Dictionary = LOCAL_ROLES.riposte
+		if in_view and _in_reach(enemy, hero, riposte.reach, riposte.lane):
+			if may_attack and enemy._visible_time >= Station.ENTRY_PROTECTION:
+				enemy._riposte_pending = false
+				enemy.street_move = "riposte"
+				enemy._last_street_move = "riposte"
+				enemy.pose = "warn"
+				enemy._pose_time = riposte.warn
+				return true
+			return false
+		enemy._riposte_pending = false
+
 	var offset := hero.pos - enemy.pos
 	if absf(offset.x) > 4.0:
 		enemy.facing = 1 if offset.x > 0.0 else -1
@@ -669,14 +687,22 @@ static func charge_speed(enemy: Fighter) -> float:
 
 func _step_station_charge(enemy: Fighter, dt: float) -> void:
 	var before := enemy.pos
-	var after := enemy.pos + Vector2(enemy.facing * charge_speed(enemy) * dt, 0)
+	var speed := charge_speed(enemy)
+	enemy.pos = _enemy_bounds(enemy.pos + Vector2(enemy.facing * speed * dt, 0))
 	if enemy.rush_return:
-		after.y = move_toward(after.y, enemy._rush_lane, Station.TOW_TURN_SPEED * dt)
-	enemy.pos = _enemy_bounds(after)
+		var distance := absf(enemy.pos.x - enemy._rush_origin.x)
+		enemy.pos.y = move_toward(enemy._rush_origin.y, enemy._rush_lane, distance * Station.TOW_TURN_SPEED / speed)
 	var min_x := minf(before.x, enemy.pos.x) - Station.CART_HALF_WIDTH
 	var max_x := maxf(before.x, enemy.pos.x) + Station.CART_HALF_WIDTH
 	if not enemy._charge_hit and hero.pos.x >= min_x and hero.pos.x <= max_x:
 		var center_y := (before.y + enemy.pos.y) * 0.5
+		if enemy.rush_return:
+			# The angled warning defines the lane at the hero's x, even at the truck's nose or tail.
+			var origin := enemy._rush_origin
+			var travel := Station.charge_distance(origin.x, enemy.facing, enemy.kind,
+				station.enemy_right, station.enemy_left, speed * charge_time(enemy))
+			var distance := clampf((hero.pos.x - origin.x) * enemy.facing, 0.0, travel)
+			center_y = move_toward(origin.y, enemy._rush_lane, distance * Station.TOW_TURN_SPEED / speed)
 		if hero.height >= 28.0 or absf(hero.pos.y - center_y) > Station.CART_LANE:
 			enemy._charge_dodged = true
 		elif hero.invuln == 0.0:
@@ -689,6 +715,7 @@ func _step_station_charge(enemy: Fighter, dt: float) -> void:
 	if enemy.street_move == "tow" and not enemy.rush_return:
 		enemy.rush_return = true
 		enemy.facing *= -1
+		enemy._rush_origin = enemy.pos
 		enemy._rush_lane = move_toward(enemy.pos.y, hero.pos.y, 66.0)
 		enemy.pose = "warn"
 		enemy._pose_time = LOCAL_ROLES.tow.warn
@@ -744,8 +771,11 @@ func _step_enemy(enemy: Fighter, dt: float) -> void:
 		if chapter_boss != null:
 			var damage := chapter_boss.step(enemy, hero, dt)
 			if damage > 0:
-				var push := 66.0 if chapter_boss.move in ["anchor", "gust", "hook"] else 24.0
-				_receive_hit(hero, damage, push, chapter_boss.impact_direction, 0.65)
+				var push := 66.0 if chapter_boss.move in ["gust", "hook"] else 24.0
+				if chapter_boss.move == "anchor":
+					hero.pos = hero.pos.move_toward(enemy.pos, 66.0)
+					push = 0.0
+				_receive_hit(hero, damage, push, chapter_boss.direction, 0.75)
 		return
 
 

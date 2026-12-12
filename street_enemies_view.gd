@@ -7,6 +7,7 @@ const INK := Color("17172f")
 const GOLD := Color("ffdc70")
 const IVORY := Color("fff2d2")
 const MINT := Color("79ffee")
+const ELITE_PINK := Color("ff9bea")
 const FRAME_SIZE := Vector2(54, 50)
 
 
@@ -35,13 +36,23 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 		tilt = 0.08
 	elif warn:
 		tilt = -0.06
-		if foe.street_move == "container":
+		if foe.street_move == "riposte":
+			tilt = -0.23
+		elif foe.street_move == "container":
 			lift = -16.0 * clampf(1.0 - foe._pose_time / 0.9, 0, 1)
 		elif foe.street_move == "gurney":
 			bob = -5.0
 	var tint := Color.WHITE
 	if foe.elite:
 		tint = Color("ffd1ef")
+	if foe.pose == "entry":
+		var progress := 1.0 - foe._pose_time / Station.ELITE_ENTRY
+		lift = -roundf(42.0 * pow(1.0 - progress, 2.0))
+		tint = IVORY.lerp(tint, progress)
+		for i in 8:
+			var side := -1.0 if i % 2 == 0 else 1.0
+			var shard := feet + Vector2(side * (70.0 + 72.0 * progress + i * 3.0), -110.0 + i * 13.0)
+			canvas.draw_rect(Rect2(shard.round(), Vector2(7, 18 - i)), Color(ELITE_PINK, 1.0 - progress))
 	if foe.pose == "hurt":
 		tint = Color("ffa487")
 	if foe.pose in ["charge", "retreat"]:
@@ -64,8 +75,8 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 			var height := roundf(14.0 + 11.0 * sin(time * 18.0 + i))
 			canvas.draw_rect(Rect2(21 + i * 7, -109 - height, 4, height), MINT if i % 2 == 0 else IVORY)
 	if foe.elite:
-		canvas.draw_rect(Rect2(-26, -123, 13, 5), Color("ff9bea"))
-		canvas.draw_rect(Rect2(-26, -123, 5, 13), Color("ff9bea"))
+		canvas.draw_rect(Rect2(-26, -123, 13, 5), ELITE_PINK)
+		canvas.draw_rect(Rect2(-26, -123, 5, 13), ELITE_PINK)
 	if foe.pose == "punch":
 		for i in 4:
 			canvas.draw_rect(Rect2(62 + i * 15, -52 - i * 4, 15, 6), IVORY if i == 0 else GOLD)
@@ -74,6 +85,11 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 
 static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float, station: Station, time: float) -> void:
 	var feet := (foe.pos - Vector2(left, 0)).round()
+	if foe.pose == "entry":
+		var progress := 1.0 - foe._pose_time / Station.ELITE_ENTRY
+		_ring(canvas, feet, Vector2(57, 16).lerp(Vector2(155, 37), progress),
+			Color(ELITE_PINK, 1.0 - progress), time, 38)
+		return
 	if foe.pose == "broadcast":
 		var progress := 1.0 - foe._pose_time / 0.42
 		for i in 3:
