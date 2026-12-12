@@ -5,6 +5,7 @@ const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
 const EndingView = preload("res://ending_view.gd")
+const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StationView = preload("res://station_view.gd")
 const RIVER = preload("res://assets/river.png")
 const MARKET = preload("res://assets/market.png")
@@ -236,17 +237,17 @@ func _physics_process(dt: float) -> void:
 		var elite_defeated := false
 		for i in station_poses.size():
 			var enemy: Combat.Fighter = targets[i]
-			if enemy.kind == Station.ELITE_KIND and enemy.pose == "defeated":
+			if enemy.elite and enemy.pose == "defeated":
 				elite_defeated = true
 			if station_poses[i] != "warn" and enemy.pose == "warn" and (
-					(stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind in [Station.LOADER_KIND, Station.ELITE_KIND]):
+					(stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
 				sound.cue("station_warn")
-			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw"]:
-				sound.cue("street_pulse" if enemy.pose == "pulse" else "station_whoosh")
+			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast"]:
+				sound.cue("street_pulse" if enemy.pose in ["pulse", "broadcast"] else "station_whoosh")
 				if enemy.pose in ["pulse", "canopy"] and enemy._charge_dodged:
 					station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
 					sound.cue("station_dodge")
-			if station_poses[i] == "charge" and enemy.pose == "idle" and enemy._charge_dodged and not enemy._charge_hit:
+			if station_poses[i] == "charge" and enemy.pose in ["idle", "retreat"] and enemy._charge_dodged and not enemy._charge_hit:
 				station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
 				sound.cue("station_dodge")
 		if game.station.cleared > station_clears:
@@ -295,7 +296,7 @@ func _physics_process(dt: float) -> void:
 	if game.station != null and game.started and game.state in ["fight", "clear"]:
 		var elite_active := false
 		for foe: Combat.Fighter in game.enemies:
-			if foe.kind == Station.ELITE_KIND and foe.hp > 0:
+			if foe.elite and foe.hp > 0:
 				elite_active = true
 				break
 		sound.set_street_mix(game.station.active, game.station.cleared,
@@ -313,7 +314,7 @@ func _physics_process(dt: float) -> void:
 		visit_time = 0
 		transition = 0.34
 		camera_x = 0
-	var target_x := Station.camera_target(game.hero.pos.x) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
+	var target_x := Station.camera_target(game.hero.pos.x, game.station.world_right) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
 	camera_x = lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
 
 func _update_market_sound(previous_phase: String, previous_feedback: float, dt: float) -> void:
@@ -412,9 +413,12 @@ func _draw_scenery() -> void:
 		if game.station.active:
 			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
 		for enemy: Combat.Fighter in game.enemies:
-			if enemy.pose == "warn":
+			if enemy.kind >= Station.PATROL_KIND:
+				StreetEnemiesView.draw_floor(scenery, enemy, left, game.station, elapsed)
+			elif enemy.pose == "warn":
 				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy.street_move,
-					Combat.STATION_ROLES.get(enemy.street_move, {}), elapsed)
+					Combat.street_attack(enemy.street_move), elapsed, game.station.enemy_right,
+					game.station.enemy_left)
 				if enemy._style == "heavy":
 					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
 					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
@@ -458,15 +462,26 @@ func _draw() -> void:
 	if game.station != null:
 		var left := roundf(camera_x) - shake
 		station_view.draw_effects(self, left)
-		for box: Dictionary in game.station.projectiles:
-			station_view.cargo(self, box.pos - Vector2(left, 0), box.direction, elapsed)
+		for projectile: Dictionary in game.station.projectiles:
+			var feet: Vector2 = projectile.pos - Vector2(left, 0)
+			if projectile.get("quake", false):
+				StreetEnemiesView.quake(self, feet, projectile.direction, elapsed)
+			else:
+				station_view.cargo(self, feet, projectile.direction, elapsed)
 	var actors := game.enemies.duplicate()
 	actors.append(game.hero)
 	actors.sort_custom(func(a: Combat.Fighter, b: Combat.Fighter) -> bool: return a.pos.y < b.pos.y)
 	for fighter: Combat.Fighter in actors:
+		if fighter.boost_time > 0.0:
+			StreetEnemiesView.boost(self, fighter.pos - Vector2(roundf(camera_x) - shake, 0), elapsed)
 		if fighter.kind >= Station.CART_KIND:
 			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
-			station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move)
+			if fighter.kind >= Station.PATROL_KIND:
+				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
+				if fighter.has_armor():
+					station_view.armor_sparks(self, feet, fighter.facing, elapsed)
+			else:
+				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move)
 			var bar := feet + Vector2(-39, -159)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
@@ -673,17 +688,20 @@ func _draw_station_progress() -> void:
 	var progress := game.station
 	var total: int = progress.waves.size()
 	var current := mini(progress.cleared + 1, total)
-	draw_rect(Rect2(442, 19, 396, 74), Color("10152be8"))
+	var width := (total + 1) * 93 + 24
+	var start_x := 640.0 - width * 0.5
+	draw_rect(Rect2(start_x, 19, width, 74), Color("10152be8"))
 	_center("WAVE %d / %d" % [current, total], 43, 22, GOLD)
 	for i in total:
-		var x := 456 + 93 * i
+		var x := start_x + 14 + 93 * i
 		var active := progress.active and i == progress.cleared
 		var color := MINT if i < progress.cleared else (GOLD if active else Color("b3bfca"))
 		draw_rect(Rect2(x, 53, 83, 4), color if active or i < progress.cleared else Color("546173"))
 		_label(progress.waves[i].landmark, Vector2(x, 80), 16, color)
 	var exit_color := MINT if game.state == "clear" else Color("b3bfca")
-	draw_rect(Rect2(735, 53, 89, 4), exit_color if game.state == "clear" else Color("546173"))
-	_label("出口  →", Vector2(746, 80), 16, exit_color)
+	var exit_x := start_x + 14 + 93 * total
+	draw_rect(Rect2(exit_x, 53, 83, 4), exit_color if game.state == "clear" else Color("546173"))
+	_label("出口  →", Vector2(exit_x + 10, 80), 16, exit_color)
 	if progress.flash > 0.0:
 		var alpha := minf(0.8, progress.flash * 2.0)
 		for i in range(9):

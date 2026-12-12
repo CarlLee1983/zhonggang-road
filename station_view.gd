@@ -1,5 +1,6 @@
 extends RefCounted
 
+const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
 const STREET = preload("res://assets/station-street.png")
@@ -100,7 +101,7 @@ func gate(canvas: CanvasItem, x: float, time: float) -> void:
 		canvas.draw_rect(Rect2(x, y, 9, 4), Color(GOLD, opacity))
 
 
-func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, kind: int, role: String, strike: Dictionary, time: float) -> void:
+func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, kind: int, role: String, strike: Dictionary, time: float, right := Station.ENEMY_RIGHT, enemy_left := Station.START_X) -> void:
 	var feet := world_feet - Vector2(left, 0)
 	if kind == Station.SPEAKER_KIND:
 		canvas.draw_set_transform(feet, 0, Vector2(1, Station.PULSE_RADII.y / Station.PULSE_RADII.x))
@@ -116,7 +117,7 @@ func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, 
 		return
 	var is_cart := kind == Station.CART_KIND
 	var charging := is_cart or role == "dash"
-	var front := Station.charge_distance(world_feet.x, facing, kind) + Station.CART_HALF_WIDTH if charging else float(strike.get("reach", Station.MELEE_REACH))
+	var front := Station.charge_distance(world_feet.x, facing, kind, right, enemy_left) + Station.CART_HALF_WIDTH if charging else float(strike.get("reach", Station.MELEE_REACH))
 	var rear := Station.CART_HALF_WIDTH if charging else 20.0
 	var lane := Station.CART_LANE if charging else float(strike.get("lane", Station.MELEE_LANE))
 	canvas.draw_set_transform(feet.round(), 0, Vector2(facing, 1))
@@ -316,6 +317,9 @@ func _loader_body(canvas: CanvasItem, elite: bool, tint: Color, lift := 0.0) -> 
 
 
 func _draw_local_texture(canvas: CanvasItem, kind: int, tint: Color) -> void:
+	if kind >= Station.PATROL_KIND:
+		StreetEnemiesView.texture(canvas, kind, tint)
+		return
 	if kind in [Station.LOADER_KIND, Station.ELITE_KIND]:
 		_loader_body(canvas, kind == Station.ELITE_KIND, tint)
 		return

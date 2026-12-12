@@ -1,0 +1,152 @@
+extends RefCounted
+
+const Combat = preload("res://combat.gd")
+const Station = preload("res://station.gd")
+const ATLAS = preload("res://assets/late-street-machines.png")
+const INK := Color("17172f")
+const GOLD := Color("ffdc70")
+const IVORY := Color("fff2d2")
+const MINT := Color("79ffee")
+const FRAME_SIZE := Vector2(54, 50)
+
+
+static func texture(canvas: CanvasItem, kind: int, tint: Color, offset := Vector2.ZERO) -> void:
+	var frame := Rect2(Vector2((kind - Station.PATROL_KIND) * FRAME_SIZE.x, 0), FRAME_SIZE)
+	canvas.draw_texture_rect_region(ATLAS, Rect2(Vector2(-81, -146) + offset, FRAME_SIZE * 3), frame, tint)
+
+
+static func boost(canvas: CanvasItem, feet: Vector2, time: float) -> void:
+	_ring(canvas, feet, Vector2(69, 17), MINT, time, 26)
+
+
+static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 72.0, Color(INK, 0.64))
+	canvas.draw_set_transform(Vector2.ZERO)
+	var warn := foe.pose == "warn"
+	var moving := foe.pose in ["walk", "charge", "retreat"]
+	var bob := roundf(sin(time * 22.0) * 2.0) if moving else 0.0
+	var jitter := roundf(sin(time * 48.0) * 2.0) if warn else 0.0
+	var lift := 0.0
+	var tilt := 0.0
+	if foe.pose == "hurt":
+		tilt = -0.16
+	elif foe.pose == "punch" or foe.pose == "charge":
+		tilt = 0.08
+	elif warn:
+		tilt = -0.06
+		if foe.street_move == "container":
+			lift = -16.0 * clampf(1.0 - foe._pose_time / 0.9, 0, 1)
+		elif foe.street_move == "gurney":
+			bob = -5.0
+	var tint := Color.WHITE
+	if foe.elite:
+		tint = Color("ffd1ef")
+	if foe.pose == "hurt":
+		tint = Color("ffa487")
+	if foe.pose in ["charge", "retreat"]:
+		var direction := foe.facing if foe.pose == "charge" else -foe.facing
+		for i in [3, 2, 1]:
+			canvas.draw_set_transform(feet - Vector2(29.0 * i * direction, 0), tilt * foe.facing, Vector2(foe.facing, 1))
+			texture(canvas, foe.kind, Color(MINT if foe.pose == "retreat" else GOLD, 0.27 / i))
+	canvas.draw_set_transform(feet + Vector2(jitter, bob + lift), tilt * foe.facing, Vector2(foe.facing, 1))
+	texture(canvas, foe.kind, tint)
+	if foe.kind == Station.PATROL_KIND and (foe.block_time > 0.0 or foe.pose in ["idle", "walk"] and foe._recovery == 0):
+		canvas.draw_line(Vector2(124, -70), Vector2(102, -30), IVORY if foe.block_time > 0.0 else Color(MINT, 0.55), 3.0)
+		if foe.block_time > 0.0:
+			for i in 6:
+				var spark := Vector2(61, -78) + Vector2.RIGHT.rotated(TAU * i / 6.0) * (22.0 + 104.0 * (0.25 - foe.block_time))
+				canvas.draw_rect(Rect2(spark.round(), Vector2(8, 5)), GOLD if i % 2 == 0 else IVORY)
+	if foe.kind == Station.GURNEY_KIND and (warn or moving):
+		canvas.draw_rect(Rect2(39, -83, 19, 3), IVORY if int(time * 16) % 2 == 0 else Color("fe6b84"))
+	if foe.kind == Station.BROADCAST_KIND and (warn or foe.pose == "broadcast"):
+		for i in 5:
+			var height := roundf(14.0 + 11.0 * sin(time * 18.0 + i))
+			canvas.draw_rect(Rect2(21 + i * 7, -109 - height, 4, height), MINT if i % 2 == 0 else IVORY)
+	if foe.elite:
+		canvas.draw_rect(Rect2(-26, -123, 13, 5), Color("ff9bea"))
+		canvas.draw_rect(Rect2(-26, -123, 5, 13), Color("ff9bea"))
+	if foe.pose == "punch":
+		for i in 4:
+			canvas.draw_rect(Rect2(62 + i * 15, -52 - i * 4, 15, 6), IVORY if i == 0 else GOLD)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float, station: Station, time: float) -> void:
+	var feet := (foe.pos - Vector2(left, 0)).round()
+	if foe.pose == "broadcast":
+		var progress := 1.0 - foe._pose_time / 0.42
+		for i in 3:
+			var expansion := clampf(progress * 1.4 - i * 0.20, 0.02, 1.0)
+			_ring(canvas, feet, Station.BROADCAST_RADII * expansion, Color(MINT, 1.0 - progress), time, 40)
+		return
+	if foe.pose != "warn":
+		return
+	if foe.street_move == "broadcast":
+		canvas.draw_set_transform(feet, 0, Vector2(1, Station.BROADCAST_RADII.y / Station.BROADCAST_RADII.x))
+		canvas.draw_circle(Vector2.ZERO, Station.BROADCAST_RADII.x, Color(INK, 0.44))
+		canvas.draw_set_transform(Vector2.ZERO)
+		_ring(canvas, feet, Station.BROADCAST_RADII, IVORY, time, 48)
+		return
+	var strike := Combat.street_attack(foe.street_move)
+	var travel := Combat.charge_speed(foe) * Combat.charge_time(foe)
+	var reach := float(strike.get("reach", 0.0))
+	var lane := float(strike.get("lane", Station.MELEE_LANE))
+	var back := 20.0
+	if strike.has("rush"):
+		travel = Station.charge_distance(foe.pos.x, foe.facing, foe.kind, station.enemy_right, station.enemy_left, travel)
+		back = Station.CART_HALF_WIDTH
+		reach = travel + back
+		lane = Station.CART_LANE
+	elif foe.street_move == "container":
+		back = Station.QUAKE_HALF_WIDTH
+		reach = Station.QUAKE_REACH + back
+		lane = Station.QUAKE_LANE
+	if foe.rush_return and travel > 0.0:
+		var shift := foe._rush_lane - foe.pos.y
+		_lane(canvas, feet, foe.facing, -back, 0, lane, 0.0, time)
+		var turn := minf(travel, absf(shift) * Combat.charge_speed(foe) / Station.TOW_TURN_SPEED)
+		var rise := signf(shift) * turn / Combat.charge_speed(foe) * Station.TOW_TURN_SPEED
+		if turn > 0.0:
+			_lane(canvas, feet, foe.facing, 0.0, turn, lane, rise, time)
+		_lane(canvas, feet + Vector2(turn * foe.facing, rise), foe.facing, 0, reach - turn, lane, 0.0, time)
+	else:
+		_lane(canvas, feet, foe.facing, -back, reach, lane, 0.0, time)
+	if foe.street_move == "container":
+		for i in 8:
+			var x := fposmod(i * 35.0 + time * 89.0, reach) * foe.facing
+			var y := sin(i * 2.3) * (lane - 7.0)
+			canvas.draw_rect(Rect2((feet + Vector2(x, y - 7.0)).round(), Vector2(5, 5)), GOLD)
+
+
+static func quake(canvas: CanvasItem, feet: Vector2, direction: int, time: float) -> void:
+	for i in 12:
+		var y := lerpf(-Station.QUAKE_LANE, Station.QUAKE_LANE, float(i) / 11.0)
+		var wave := feet + Vector2((-sin(float(i) * 2.6 + time * 68.0) * 17.0) * direction, y)
+		canvas.draw_rect(Rect2(wave.round() - Vector2(7, 5), Vector2(14, 10)), Color(INK, 0.85))
+		canvas.draw_rect(Rect2(wave.round() - Vector2(5, 3), Vector2(11, 6)), IVORY if i % 3 == 0 else GOLD)
+		canvas.draw_rect(Rect2((wave + Vector2(-direction * (14 + i % 3 * 8), 4)).round(), Vector2(6, 3)), Color(GOLD, 0.55))
+
+
+static func _ring(canvas: CanvasItem, feet: Vector2, radii: Vector2, color: Color, time: float, count: int) -> void:
+	for i in count:
+		var at := (feet + Vector2.RIGHT.rotated(TAU * i / count) * radii).round()
+		var tint := Color(color, color.a * (1.0 if (i + int(time * 18)) % 4 == 0 else 0.68))
+		canvas.draw_rect(Rect2(at - Vector2(4, 2), Vector2(8, 4)), tint)
+
+
+static func _lane(canvas: CanvasItem, feet: Vector2, direction: int, start: float, end: float, lane: float, rise: float, time: float) -> void:
+	canvas.draw_set_transform(feet, 0, Vector2(direction, 1))
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(start, -lane), Vector2(end, rise - lane), Vector2(end, rise + lane), Vector2(start, lane),
+	]), Color(INK, 0.40))
+	for x in range(ceili(start), floori(end) - 4, 14):
+		var y := roundf(rise * (x - start) / maxf(1.0, end - start))
+		canvas.draw_rect(Rect2(x, y - lane, 8, 3), IVORY)
+		canvas.draw_rect(Rect2(x, y + lane - 3, 8, 3), IVORY)
+	for x in range(ceili(start + fposmod(time * 84.0, 27.0)), floori(end) - 12, 32):
+		var y := roundf(rise * (x - start) / maxf(1.0, end - start))
+		for step in 3:
+			canvas.draw_rect(Rect2(x - 4 * step, y - 4 * step, 5, 4), GOLD)
+			canvas.draw_rect(Rect2(x - 4 * step, y + 4 * step, 5, 4), GOLD)
+	canvas.draw_set_transform(Vector2.ZERO)

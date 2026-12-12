@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Station = preload("res://station.gd")
 const Route = preload("res://route.gd")
 const CHAPTER_STOPS := [
 	["台中車站", "第一廣場", "綠川", "第二市場", "中華路夜市", "茄苳公園", "科博館"],
@@ -24,6 +25,7 @@ func _initialize() -> void:
 	_expect(Route.STOPS.size() == 28, "28 stops")
 	if Route.STOPS.size() == 28:
 		_test_stops()
+		_test_streets()
 	print("Route: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -61,6 +63,22 @@ func _test_stops() -> void:
 	_expect(Route.STOPS[3].boss == "六角霸主", "第二市場 retains 六角霸主")
 	_expect(Route.STOPS[6].boss == "暴龍零號", "科博館 features 暴龍零號")
 	_expect("救出阿凱" in Route.STOPS[27].line, "the final story line resolves the search")
+
+
+func _test_streets() -> void:
+	for index in Route.STOPS.size():
+		var stop: Dictionary = Route.STOPS[index]
+		_expect(Station.is_street(index) == (stop.type == "fight"), "%s uses the scrolling street only for street fights" % stop.name)
+		if stop.type == "fight" and stop.chapter >= 3 and Station.is_street(index):
+			var station := Station.new(index, 0)
+			var reroll := Station.new(index, 15)
+			_expect(station.waves[0] == reroll.waves[0] and station.waves != reroll.waves,
+				"%s preserves its solo introduction and rerolls reinforcement groups" % stop.name)
+			var count := 4 if stop.chapter <= 5 else 5
+			_expect(station.waves.size() == count, "%s has %d waves" % [stop.name, count])
+			for wave in count:
+				station.clear_wave()
+			_expect(station.forward_limit() == 3180.0, "%s exit is 2880 px past the entrance" % stop.name)
 
 
 func _expect(condition: bool, description: String) -> void:
