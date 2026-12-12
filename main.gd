@@ -104,10 +104,8 @@ func _pause_on_focus_loss() -> void:
 func _set_scene_music(retry: bool = false) -> void:
 	var stop: Dictionary = Route.STOPS[game.stage]
 	var mode: String = stop.type
-	if game.stage == 0:
-		mode = "station"
-	elif game.museum != null:
-		mode = "museum"
+	if stop.chapter == 1:
+		mode = ["station", "plaza", "river", "market", "night_market", "park", "museum"][stop.number - 1]
 	sound.set_scene(stop.chapter, mode, retry)
 
 
@@ -249,6 +247,7 @@ func _physics_process(dt: float) -> void:
 		if game.hero.hp > hp:
 			street_reward += "  +%d HP" % (game.hero.hp - hp)
 		street_reward_time = 2.0
+		sound.boss_victory()
 	if game.attack_count != attack_count:
 		buffered.punch = 0.0
 		buffered.kick = 0.0
@@ -271,19 +270,22 @@ func _physics_process(dt: float) -> void:
 	if previous != game.state and game.state in ["lost", "won"]:
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	if previous != game.state and game.state != "fight":
-		sound.cue("station_won" if stage == 0 and game.state == "clear" else game.state)
+		if game.station != null and game.state == "clear":
+			sound.cue("station_won")
+		elif game.state != "clear" or (game.market == null and game.museum == null):
+			sound.cue(game.state)
 	if game.station != null and game.started and game.state in ["fight", "clear"]:
-		sound.set_station_mix(game.station.active, game.station.cleared, float(game.hero.hp) / game.hero.max_hp, dt)
-	if game.market != null and game.state in ["fight", "clear"]:
+		sound.set_street_mix(game.station.active, game.station.cleared, float(game.hero.hp) / game.hero.max_hp, dt)
+	if game.market != null and game.state == "fight":
 		_update_market_sound(market_phase, market_dodge, dt)
-	if game.museum != null and game.state in ["fight", "clear"]:
+	if game.museum != null and game.state == "fight":
 		_update_museum_sound(museum_phase, museum_time, museum_dodge, dt)
 	if stage != game.stage:
 		station_view.reset()
 		for key: String in buffered:
 			buffered[key] = 0.0
 		visit_time = 0
-		if Route.STOPS[game.stage].type == "boss":
+		if Route.STOPS[game.stage].type == "boss" and Route.STOPS[game.stage].chapter > 1:
 			sound.cue("boss")
 		transition = 0.34
 		camera_x = 0
@@ -300,7 +302,7 @@ func _update_market_sound(previous_phase: String, previous_feedback: float, dt: 
 			sound.cue("market_" + battle.move)
 	if game.state == "fight" and battle.result == "dodge" and battle.result_time > previous_feedback:
 		sound.cue("market_dodge")
-	sound.set_market_mix(battle.enraged, warning and battle.move == "tornado", dt)
+	sound.set_boss_mix(battle.enraged, warning and battle.move == "tornado", float(game.hero.hp) / game.hero.max_hp, dt)
 
 
 func _update_museum_sound(previous_phase: String, previous_time: float, previous_feedback: float, dt: float) -> void:
@@ -311,6 +313,8 @@ func _update_museum_sound(previous_phase: String, previous_time: float, previous
 			sound.cue("museum_enrage")
 		elif warning:
 			sound.cue("museum_meteors")
+		elif battle.phase == "warn" and battle.move == "stomp":
+			sound.cue("museum_stomp_warn")
 		elif battle.phase == "active":
 			if battle.move == "stomp":
 				sound.cue("museum_stomp")
@@ -321,7 +325,7 @@ func _update_museum_sound(previous_phase: String, previous_time: float, previous
 		sound.cue("museum_impact")
 	if game.state == "fight" and battle.result == "dodge" and battle.result_time > previous_feedback:
 		sound.cue("market_dodge")
-	sound.set_museum_mix(battle.enraged, warning, dt)
+	sound.set_boss_mix(battle.enraged, warning, float(game.hero.hp) / game.hero.max_hp, dt)
 
 
 func _near_stall() -> bool:

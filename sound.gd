@@ -5,17 +5,15 @@ const MUSIC_RATE: int = 12000
 const EFFECT_VOLUME_DB: float = -22.0
 const MUSIC_VOLUME_DB: float = -24.0
 const MIX_BUSES := [&"Game", &"Music", &"Combat", &"Ambience"]
-const STATION_STEMS := [
-	preload("res://assets/audio/station_lead.ogg"),
-	preload("res://assets/audio/station_bass.ogg"),
-	preload("res://assets/audio/station_drums.ogg"),
-	preload("res://assets/audio/station_guitar.ogg"),
-	preload("res://assets/audio/station_reinforcement.ogg"),
-	preload("res://assets/audio/station_pulse.ogg"),
-]
-const STATION_AMBIENCE := preload("res://assets/audio/station_ambience.ogg")
-const STATION_ENTRY_MIX := [0.0, -80.0, -17.0, -80.0, -80.0, -80.0]
-const STATION_RETRY_POSITION := 8.0 * 60.0 / 116.0
+const CITY_STOPS := {
+	"station": 116, "plaza": 124, "river": 82, "market": 136,
+	"night_market": 112, "park": 90, "museum": 120,
+}
+const STEMS := ["lead", "bass", "drums", "guitar", "reinforcement", "pulse"]
+const STREET_MIX := [0.0, -80.0, -17.0, -80.0, -80.0, -80.0]
+const BOSS_MIX := [0.0, -4.0, -7.0, -8.0, -80.0, -80.0]
+const TRANSITION_SECONDS := 0.16
+const CITY_VOLUME_DB := -4.0
 
 # Each phrase has four bars of eighth notes. Pitches are semitones above the
 # tonic and -1 leaves a rest. Bass entries set the root of each bar.
@@ -49,21 +47,21 @@ const BOSS_LEAD: Array[int] = [
 	0, 0, -1, 3, 0, -1, 6, 5, 0, 0, 7, -1, 10, 7, 6, -1,
 	3, 3, -1, 5, 3, -1, 8, 5, 7, -1, 10, 7, 6, 3, 1, -1,
 ]
-const MUSEUM_LEAD: Array[int] = [
-	0, -1, 0, 1, 7, -1, 5, 1, 0, -1, 12, 10, 7, 5, 1, -1,
-	0, 0, -1, 3, 6, 5, 3, -1, 1, -1, 7, 6, 3, 1, 0, -1,
-]
 const FINALE_LEAD: Array[int] = [0, 2, 4, 7, 12, -1, 9, 7, 9, 12, 16, 12, 12, -1, -1, -1]
 
 @onready var _music := AudioStreamPlayer.new()
 @onready var _ambience := AudioStreamPlayer.new()
+@onready var _outgoing := AudioStreamPlayer.new()
 
-var _station := AudioStreamSynchronized.new()
+var _city: Dictionary[String, Dictionary] = {}
+var _city_stop := ""
+var _intro_playing := false
+var _fade := 0.0
+var _outgoing_db := 0.0
 var _low_health := false
 var _cue_time := 0.0
 var _cue_duck_db := 0.0
 var _shop_open := false
-var _loss_fade := 0.0
 var _volumes := [100, 100, 100, 100]
 
 var _players: Dictionary[String, AudioStreamPlayer] = {}
@@ -71,7 +69,6 @@ var _tracks: Dictionary[String, AudioStreamWAV] = {}
 var _scene_key: String = ""
 var _quiet: bool = false
 var _paused: bool = false
-var _boss_enraged := false
 var _boss_duck_db := 0.0
 
 
@@ -80,13 +77,14 @@ func _ready() -> void:
 	_music.bus = &"Music"
 	_music.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(_music)
+	_ambience.name = "Ambience"
 	_ambience.bus = &"Ambience"
 	_ambience.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
-	_ambience.stream = STATION_AMBIENCE
 	add_child(_ambience)
-	_station.stream_count = STATION_STEMS.size()
-	for i in _station.stream_count:
-		_station.set_sync_stream(i, STATION_STEMS[i])
+	_outgoing.bus = &"Music"
+	_outgoing.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+	add_child(_outgoing)
+	_prepare_city_scores()
 	for i in MIX_BUSES.size():
 		set_volume(i, _volumes[i])
 	_apply_music_volume()
@@ -120,6 +118,7 @@ func _ready() -> void:
 	_register("market_enrage", [Vector3(101, 68, 0.19), Vector3(131, 392, 0.35)])
 	_register("market_dodge", [Vector3(490, 850, 0.08)])
 	_register("museum_enrage", [Vector3(72, 52, 0.22), Vector3(97, 220, 0.38)])
+	_register("museum_stomp_warn", [Vector3(317, 254, 0.15), Vector3(195, 117, 0.21)])
 	_register("museum_stomp", [Vector3(86, 42, 0.18), Vector3(131, 52, 0.12)])
 	_register("museum_impact", [Vector3(197, 61, 0.12), Vector3(125, 46, 0.18)])
 	_register("museum_meteors", [Vector3(198, 306, 0.19), Vector3(245, 510, 0.24), Vector3(430, 540, 0.26)])
@@ -127,25 +126,61 @@ func _ready() -> void:
 	_register("won", [Vector3(523, 523, 0.10), Vector3(659, 659, 0.10), Vector3(784, 784, 0.10), Vector3(1047, 1047, 0.24)])
 
 
+# Load compressed scores before gameplay so stage entry and enrage never synthesize
+# or load audio on the same frame as a visual transition.
+func _prepare_city_scores() -> void:
+	for stop: String in CITY_STOPS:
+		var entry := {
+			"ambience": _city_audio(stop, "ambience"),
+			"retry_position": 480.0 / CITY_STOPS[stop],
+		}
+		if stop in ["river", "park"]:
+			entry.stream = _city_audio(stop, "score")
+		else:
+			var score := AudioStreamSynchronized.new()
+			score.stream_count = STEMS.size()
+			for i in STEMS.size():
+				score.set_sync_stream(i, _city_audio(stop, STEMS[i]))
+			entry.stream = score
+		if stop in ["market", "museum"]:
+			entry.intro = _city_audio(stop, "intro")
+			var id := stop + "_victory"
+			_register_player(id, _city_audio(stop, "victory"), &"Music")
+			_players[id].volume_db = CITY_VOLUME_DB
+		_city[stop] = entry
+
+
+func _city_audio(stop: String, part: String) -> AudioStreamOggVorbis:
+	return load("res://assets/audio/%s_%s.ogg" % [stop, part]) as AudioStreamOggVorbis
+
+
 func _process(dt: float) -> void:
-	if _paused or (_cue_duck_db == 0.0 and _loss_fade == 0.0):
+	if _paused:
 		return
+	if _intro_playing and not _music.playing:
+		_intro_playing = false
+		_music.stream = _city[_city_stop].stream
+		_music.play()
+	if _fade == 0.0 and _cue_duck_db == 0.0:
+		return
+	if _fade > 0.0:
+		_fade = maxf(0.0, _fade - dt)
+		if _fade == 0.0:
+			_outgoing.stop()
+			_outgoing.stream = null
+		else:
+			_outgoing.volume_db = _outgoing_db + linear_to_db(_fade / TRANSITION_SECONDS)
 	_cue_time = maxf(0.0, _cue_time - dt)
 	if _cue_time == 0.0 and _cue_duck_db < 0.0:
 		_cue_duck_db = move_toward(_cue_duck_db, 0.0, dt * 7.5)
-	if _loss_fade > 0.0:
-		_loss_fade = maxf(0.0, _loss_fade - dt)
-		if _loss_fade == 0.0:
-			_music.stop()
-			_music.stream = null
 	_apply_music_volume()
 
 
 func cue(id: String) -> void:
 	var player: AudioStreamPlayer = _players.get(id)
-	if player == null or _quiet:
+	if player == null or (_quiet and player.bus != &"Music"):
 		return
-	if id in ["clear", "station_won", "station_warn", "boss", "rest"]:
+	if id in ["clear", "station_won", "boss", "rest"]:
 		_cue_time = player.stream.get_length()
 		_cue_duck_db = -3.0
 		_apply_music_volume()
@@ -154,51 +189,76 @@ func cue(id: String) -> void:
 
 
 func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
-	if chapter < 1 or chapter > CHAPTERS.size() or mode not in ["title", "station", "fight", "rest", "boss", "museum", "won", "lost"]:
+	var city := chapter == 1 and _city.has(mode)
+	if chapter < 1 or chapter > CHAPTERS.size() or (not city and mode not in ["title", "fight", "rest", "boss", "won", "lost"]):
 		return
-	var key: String = "%d/%s" % [chapter, mode] if mode in ["fight", "rest", "boss", "museum"] else mode
+	var key := "%d/%s" % [chapter, mode]
 	if key == _scene_key and not retry:
 		return
+	if retry or mode in ["title", "lost"]:
+		for player: AudioStreamPlayer in _players.values():
+			player.stop()
+	else:
+		_players["lost"].stop()
+	if _city_stop != "" and not retry and mode != "title":
+		_fade_score()
+	else:
+		_stop_music()
+		_outgoing.stop()
+		_outgoing.stream = null
+		_fade = 0.0
 	_scene_key = key
-	_boss_enraged = false
+	_city_stop = mode if city else ""
+	_intro_playing = false
+	_low_health = false
 	_boss_duck_db = 0.0
 	_cue_time = 0.0
 	_cue_duck_db = 0.0
 	_shop_open = false
-	_loss_fade = 0.16 if mode == "lost" and _music.stream == _station else 0.0
 	_ambience.stop()
-	_players["lost"].stop()
-	_apply_music_volume()
-	if _loss_fade > 0.0:
-		return
-	_music.stop()
-	if mode in ["title", "lost"]:
-		_music.stream = null
-		return
-	if mode == "station":
-		_low_health = false
-		for i in _station.stream_count:
-			_station.set_sync_stream_volume(i, STATION_ENTRY_MIX[i])
-		_music.stream = _station
-		_music.play(STATION_RETRY_POSITION if retry else 0.0)
+	if city:
+		var entry: Dictionary = _city[mode]
+		var score := entry.stream as AudioStreamSynchronized
+		if score != null:
+			var mix := BOSS_MIX if entry.has("intro") else STREET_MIX
+			for i in STEMS.size():
+				score.set_sync_stream_volume(i, mix[i])
+		_intro_playing = entry.has("intro") and not retry
+		_music.stream = entry.intro if _intro_playing else entry.stream
+		_music.play(entry.retry_position if retry else 0.0)
+		_ambience.stream = entry.ambience
 		_ambience.play()
 		_ambience.stream_paused = _paused
-	else:
+	elif mode not in ["title", "lost"]:
 		if not _tracks.has(key):
 			_tracks[key] = _make_track(chapter, mode)
 		_music.stream = _tracks[key]
 		_music.play()
 	_music.stream_paused = _paused
+	_apply_music_volume()
 
 
-func set_station_mix(active: bool, cleared: int, health_ratio: float, dt: float) -> void:
-	if _scene_key != "station":
+func _fade_score() -> void:
+	if _music.playing:
+		_outgoing.stop()
+		_outgoing.stream = _music.stream
+		_outgoing_db = _music.volume_db
+		_outgoing.volume_db = _outgoing_db
+		_outgoing.play(_music.get_playback_position())
+		_outgoing.stream_paused = _paused
+		_fade = TRANSITION_SECONDS
+	_stop_music()
+
+
+func _stop_music() -> void:
+	_music.stop()
+	_music.stream = null
+
+
+func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float) -> void:
+	if _city_stop not in ["station", "plaza", "night_market"]:
 		return
-	if health_ratio < 0.25:
-		_low_health = true
-	elif health_ratio > 0.35:
-		_low_health = false
-	var target := STATION_ENTRY_MIX.duplicate()
+	var target := STREET_MIX.duplicate()
 	if active:
 		target[1] = 0.0
 		target[2] = 0.0
@@ -208,35 +268,45 @@ func set_station_mix(active: bool, cleared: int, health_ratio: float, dt: float)
 	elif cleared > 0:
 		target[1] = -17.0
 		target[2] = -24.0
-	target[5] = 0.0 if _low_health else -80.0
-	for i in _station.stream_count:
-		var before := _station.get_sync_stream_volume(i)
-		if before != target[i]:
-			_station.set_sync_stream_volume(i, move_toward(before, target[i], dt * 210.0))
+	_mix_score(target, health_ratio, dt)
 
 
-# The alternate arrangement uses the same tempo and loop length, preserving the phrase during the switch.
-func set_market_mix(enraged: bool, ultimate_warning: bool, dt: float) -> void:
-	_set_boss_mix("1/boss", "market_enraged", enraged, ultimate_warning, dt)
-
-
-func set_museum_mix(enraged: bool, ultimate_warning: bool, dt: float) -> void:
-	_set_boss_mix("1/museum", "museum_enraged", enraged, ultimate_warning, dt)
-
-
-func _set_boss_mix(scene: String, rage_track: String, enraged: bool, ultimate_warning: bool, dt: float) -> void:
-	if _scene_key != scene:
+func set_boss_mix(enraged: bool, ultimate_warning: bool, health_ratio: float, dt: float) -> void:
+	if _city_stop not in ["market", "museum"]:
 		return
-	if enraged != _boss_enraged:
-		_boss_enraged = enraged
-		var position := _music.get_playback_position()
-		if not _tracks.has(rage_track):
-			_tracks[rage_track] = _make_track(1, rage_track)
-		_music.stream = _tracks[rage_track if enraged else _scene_key]
-		_music.play(position)
-		_music.stream_paused = _paused
+	var target := BOSS_MIX.duplicate()
+	if enraged:
+		target[1] = 0.0
+		target[2] = 0.0
+		target[3] = 0.0
+		target[4] = 0.0
+	_mix_score(target, health_ratio, dt)
 	_boss_duck_db = -5.0 if ultimate_warning else move_toward(_boss_duck_db, 0.0, dt * 12.5)
 	_apply_music_volume()
+
+
+func boss_victory() -> void:
+	if _city_stop not in ["market", "museum"]:
+		return
+	_intro_playing = false
+	_fade_score()
+	var player: AudioStreamPlayer = _players[_city_stop + "_victory"]
+	# Like the score, a musical phrase keeps its timing while the Game bus is muted.
+	player.play()
+	player.stream_paused = _paused
+
+
+func _mix_score(target: Array, health_ratio: float, dt: float) -> void:
+	if health_ratio < 0.25:
+		_low_health = true
+	elif health_ratio >= 0.35:
+		_low_health = false
+	target[5] = 0.0 if _low_health else -80.0
+	var score := _city[_city_stop].stream as AudioStreamSynchronized
+	for i in STEMS.size():
+		var before := score.get_sync_stream_volume(i)
+		if before != target[i]:
+			score.set_sync_stream_volume(i, move_toward(before, target[i], dt * 210.0))
 
 
 func set_quiet(quiet: bool) -> void:
@@ -244,12 +314,14 @@ func set_quiet(quiet: bool) -> void:
 	AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Game"), _quiet or _volumes[0] == 0)
 	if _quiet:
 		for player: AudioStreamPlayer in _players.values():
-			player.stop()
+			if player.bus != &"Music":
+				player.stop()
 
 
 func set_paused(paused: bool) -> void:
 	_paused = paused
 	_music.stream_paused = paused
+	_outgoing.stream_paused = paused
 	_ambience.stream_paused = paused
 	for player: AudioStreamPlayer in _players.values():
 		player.stream_paused = paused
@@ -276,11 +348,10 @@ func _apply_music_volume() -> void:
 	var duck := minf(_boss_duck_db, _cue_duck_db)
 	if _shop_open:
 		duck = minf(duck, -3.0)
-	var base := -4.0 if _scene_key == "station" or _loss_fade > 0.0 else MUSIC_VOLUME_DB
-	if _loss_fade > 0.0:
-		base += linear_to_db(_loss_fade / 0.16)
+	var base := CITY_VOLUME_DB if _city_stop != "" else MUSIC_VOLUME_DB
+	if _fade > 0.0:
+		base += linear_to_db(maxf(0.0001, 1.0 - _fade / TRANSITION_SECONDS))
 	_music.volume_db = base + duck
-
 
 func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 	var score: Dictionary = CHAPTERS[chapter - 1]
@@ -291,16 +362,11 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 	match mode:
 		"rest":
 			bpm = 84
-		"boss", "market_enraged":
+		"boss":
 			lead = BOSS_LEAD
 			bass = [0, 0, 3, 7]
 			tonic -= 12
 			bpm += 20
-		"museum", "museum_enraged":
-			lead = MUSEUM_LEAD
-			bass = [0, 1, 3, 1]
-			tonic -= 18
-			bpm = 132
 		"won":
 			lead = FINALE_LEAD
 			bass = [0, 0]
@@ -309,7 +375,7 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 
 	var samples := PackedByteArray()
 	var frames: int = roundi(MUSIC_RATE * 30.0 / bpm)
-	var beat_samples: Dictionary[Vector3i, PackedByteArray] = {}
+	var beat_samples: Dictionary[Vector2i, PackedByteArray] = {}
 	for step in range(lead.size()):
 		var melody: int = tonic + int(lead[step]) if lead[step] >= 0 else -1
 		@warning_ignore("integer_division")
@@ -318,30 +384,19 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 			"rest":
 				if step % 4 != 0:
 					low = -1
-			"boss", "market_enraged":
+			"boss":
 				low += 12 if step % 4 != 2 else 18
 			_:
 				if step % 4 == 2:
 					low += 7
-		var drum := 0
-		if mode == "market_enraged":
-			drum = 2 if step % 4 == 2 else 1 if step % 4 == 0 else 3
-			if melody >= 0 and step % 4 == 3:
-				melody += 12
-		if mode in ["museum", "museum_enraged"]:
-			drum = 1 if step % 4 == 0 else 0
-			if mode == "museum_enraged":
-				drum = 2 if step % 4 == 2 else 1 if step % 4 == 0 else 3
-				if melody >= 0 and step % 4 == 3:
-					melody += 12
-		var beat := Vector3i(melody, low, drum)
+		var beat := Vector2i(melody, low)
 		if not beat_samples.has(beat):
 			beat_samples[beat] = _render_beat(beat, frames, mode)
 		samples.append_array(beat_samples[beat])
 	return _wave(samples, MUSIC_RATE, mode != "won")
 
 
-func _render_beat(notes: Vector3i, frames: int, mode: String) -> PackedByteArray:
+func _render_beat(notes: Vector2i, frames: int, mode: String) -> PackedByteArray:
 	var samples := PackedByteArray()
 	samples.resize(frames * 2)
 	var lead_delta: float = _pitch(notes.x) / MUSIC_RATE if notes.x >= 0 else 0.0
@@ -357,24 +412,13 @@ func _render_beat(notes: Vector3i, frames: int, mode: String) -> PackedByteArray
 		lead_gain = 0.30
 		bass_gain = 0.36
 		pulse_mix = 0.58
-	elif mode in ["market_enraged", "museum_enraged"]:
-		lead_gain = 0.29
-		bass_gain = 0.40
-		pulse_mix = 0.74
 
 	for frame in range(frames):
 		var lead: float = sin(TAU * lead_delta * frame)
 		lead = lead_gain * lerpf(lead, signf(lead), pulse_mix)
 		var bass: float = bass_gain * (1.0 - 4.0 * absf(0.5 - fposmod(bass_delta * frame + 0.25, 1.0)))
 		var envelope: float = minf(1.0, minf(frame / 72.0, (frames - 1 - frame) / 500.0))
-		var drum := 0.0
-		if notes.z != 0:
-			var age := float(frame) / MUSIC_RATE
-			match notes.z:
-				1: drum = 0.22 * sin(TAU * (79.0 * age + 1.6 * (1.0 - exp(-44.0 * age)))) * exp(-31.0 * age)
-				2: drum = 0.14 * sin(frame * frame * 0.278) * exp(-37.0 * age)
-				3: drum = 0.07 * sin(frame * frame * 0.319) * exp(-115.0 * age)
-		samples.encode_s16(frame * 2, roundi((lead + bass + drum) * envelope * 32767.0))
+		samples.encode_s16(frame * 2, roundi((lead + bass) * envelope * 32767.0))
 	return samples
 
 
