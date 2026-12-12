@@ -6,6 +6,7 @@ const MuseumCases = preload("res://tests/museum_boss_cases.gd")
 const MuseumTactics = preload("res://tests/museum_tactics.gd")
 const ExecutiveCases = preload("res://tests/executive_boss_cases.gd")
 const ExecutiveTactics = preload("res://tests/executive_tactics.gd")
+const ChapterTactics = preload("res://tests/chapter_boss_tactics.gd")
 const FRAME := 1.0 / 60.0
 
 var passed: int = 0
@@ -997,7 +998,7 @@ func _walk_to_exit(game: Combat) -> void:
 
 
 func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false, clear_limit: int = 3) -> void:
-	for frame in range(6000 if game.museum != null or game.executive != null else (3600 if game.station != null else 1200)):
+	for frame in range(12000 if game.chapter_boss != null else 6000 if game.museum != null or game.executive != null else (3600 if game.station != null else 1200)):
 		if game.state != "fight" or (game.station != null and game.station.cleared == clear_limit):
 			return
 		if game.enemies.is_empty():
@@ -1011,6 +1012,10 @@ func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false
 			continue
 		if game.executive != null:
 			var inputs := ExecutiveTactics.inputs(game)
+			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
+			continue
+		if game.chapter_boss != null:
+			var inputs := ChapterTactics.inputs(game)
 			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
 			continue
 		var nearest: Combat.Fighter = game.enemies[0]
