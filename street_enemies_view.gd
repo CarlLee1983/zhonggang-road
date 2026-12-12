@@ -4,21 +4,12 @@ const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const MobPixelArt = preload("res://mob_pixel_art.gd")
 const FIGHTERS = preload("res://assets/fighters.png")
-const ATLAS = preload("res://assets/late-street-machines.png")
+const StreetMachineView = preload("res://street_machine_view.gd")
 const INK := Color("17172f")
 const GOLD := Color("ffdc70")
 const IVORY := Color("fff2d2")
 const MINT := Color("79ffee")
 const ELITE_PINK := Color("ff9bea")
-const FRAME_SIZE := Vector2(54, 50)
-
-
-static func texture(canvas: CanvasItem, kind: int, tint: Color, elite := false) -> void:
-	if elite:
-		_elite_gear(canvas, kind, tint)
-	var frame := Rect2(Vector2((kind - Station.PATROL_KIND) * FRAME_SIZE.x, 0), FRAME_SIZE)
-	canvas.draw_texture_rect_region(ATLAS, Rect2(Vector2(-81, -146), FRAME_SIZE * 3), frame, tint)
-	MobPixelArt.machine_detail(canvas, kind, tint)
 
 
 static func boost(canvas: CanvasItem, feet: Vector2, time: float) -> void:
@@ -39,23 +30,23 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 	var lift := 0.0
 	var tilt := 0.0
 	if foe.pose == "hurt":
-		tilt = -0.16
-	elif foe.pose == "punch" or foe.pose == "charge":
+		tilt = -0.13
+	elif foe.pose in ["punch", "charge", "quake"]:
 		tilt = 0.08
 	elif warn:
 		tilt = -0.06
 		if foe.street_move == "riposte":
-			tilt = -0.23
+			tilt = -0.11
 		elif foe.street_move == "container":
-			lift = -16.0 * clampf(1.0 - foe._pose_time / 0.9, 0, 1)
+			lift = -7.0 * clampf(1.0 - foe._pose_time / 0.9, 0, 1)
 		elif foe.street_move == "gurney":
 			bob = -5.0
 	var tint := Color.WHITE
-	if foe.elite:
-		tint = Color("ffd1ef")
+	if warn:
+		tint = tint.lerp(Color("ffbe8a"), 0.18 + 0.10 * sin(time * 33.0))
 	if foe.pose == "entry":
 		var progress := 1.0 - foe._pose_time / Station.ELITE_ENTRY
-		lift = -roundf(42.0 * pow(1.0 - progress, 2.0))
+		lift = -roundf(9.0 * pow(1.0 - progress, 2.0))
 		tint = IVORY.lerp(tint, progress)
 		for i in 8:
 			var side := -1.0 if i % 2 == 0 else 1.0
@@ -67,27 +58,56 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 		var direction := foe.facing if foe.pose == "charge" else -foe.facing
 		for i in [3, 2, 1]:
 			canvas.draw_set_transform(feet - Vector2(29.0 * i * direction, 0), tilt * foe.facing, Vector2(foe.facing, 1))
-			texture(canvas, foe.kind, Color(MINT if foe.pose == "retreat" else GOLD, 0.27 / i), foe.elite)
+			StreetMachineView.texture(canvas, foe.kind, Color(MINT if foe.pose == "retreat" else GOLD, 0.27 / i), foe.elite)
 	canvas.draw_set_transform(feet + Vector2(jitter, bob + lift), tilt * foe.facing, Vector2(foe.facing, 1))
-	texture(canvas, foe.kind, tint, foe.elite)
-	if foe.kind == Station.PATROL_KIND and (foe.block_time > 0.0 or foe.pose in ["idle", "walk"] and foe._recovery == 0):
-		var glint := IVORY if foe.block_time > 0.0 else Color(MINT, 0.55)
-		for offset in [Vector2(63, -77), Vector2(66, -72), Vector2(65, -66), Vector2(64, -61)]:
-			canvas.draw_rect(Rect2(offset, Vector2(3, 4)), glint)
-		if foe.block_time > 0.0:
-			for i in 6:
-				var spark := Vector2(61, -78) + Vector2.RIGHT.rotated(TAU * i / 6.0) * (22.0 + 104.0 * (0.25 - foe.block_time))
-				canvas.draw_rect(Rect2(spark.round(), Vector2(8, 5)), GOLD if i % 2 == 0 else IVORY)
-	if foe.kind == Station.GURNEY_KIND and (warn or moving):
-		canvas.draw_rect(Rect2(39, -83, 19, 3), IVORY if int(time * 16) % 2 == 0 else Color("fe6b84"))
-	if foe.kind == Station.BROADCAST_KIND and (warn or foe.pose == "broadcast"):
-		for i in 5:
-			var height := roundf(14.0 + 11.0 * sin(time * 18.0 + i))
-			canvas.draw_rect(Rect2(21 + i * 7, -109 - height, 4, height), MINT if i % 2 == 0 else IVORY)
+	StreetMachineView.texture(canvas, foe.kind, tint, foe.elite)
+	_machine_signal(canvas, foe, time, moving)
 	if foe.pose == "punch":
 		for i in 4:
 			canvas.draw_rect(Rect2(62 + i * 15, -52 - i * 4, 15, 6), IVORY if i == 0 else GOLD)
 	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func _machine_signal(canvas: CanvasItem, foe: Combat.Fighter, time: float, moving: bool) -> void:
+	var warn := foe.pose == "warn"
+	var pulse := 0.4 + 0.4 * sin(time * 29.0)
+	match foe.kind:
+		Station.PATROL_KIND:
+			if foe._style == "patrol" and foe.pose in ["idle", "walk"] and foe._recovery == 0.0:
+				var rim := Vector2(61, -62) if foe.elite else Vector2(55, -64)
+				canvas.draw_polyline(PackedVector2Array([
+					rim + Vector2(-6, 0), rim + Vector2(2, 0), rim + Vector2(5, 5),
+					rim + Vector2(4, 15), rim + Vector2(1, 23),
+				]), Color(MINT, 0.65 + pulse * 0.33), 3.0)
+				canvas.draw_rect(Rect2(rim + Vector2(-6, -1), Vector2(6, 2)), IVORY)
+			if warn or foe.block_time > 0.0:
+				var beacon := Vector2(-34, -126) if foe.elite else Vector2(-16, -126)
+				canvas.draw_rect(Rect2(beacon, Vector2(8, 3)), Color(MINT, pulse))
+			if foe.block_time > 0.0:
+				for i in 6:
+					var spark := Vector2(56, -50) + Vector2.RIGHT.rotated(TAU * i / 6.0) * (22.0 + 104.0 * (0.25 - foe.block_time))
+					canvas.draw_rect(Rect2(spark.round(), Vector2(8, 5)), GOLD if i % 2 == 0 else IVORY)
+		Station.TOW_KIND:
+			if warn or foe.pose == "charge":
+				var beacon := Vector2(30, -117) if foe.elite else Vector2(30, -119)
+				canvas.draw_rect(Rect2(beacon, Vector2(8, 3)), Color(GOLD, pulse))
+		Station.GURNEY_KIND:
+			if warn or moving:
+				var lamp := Vector2(28, -121) if foe.elite else Vector2(31, -109)
+				canvas.draw_rect(Rect2(lamp, Vector2(12, 3)), Color(IVORY, pulse))
+		Station.COURIER_KIND:
+			if warn or moving:
+				canvas.draw_rect(Rect2(63, -76, 4, 5), Color(GOLD, pulse))
+		Station.BROADCAST_KIND:
+			if warn or foe.pose == "broadcast":
+				var screen := Vector2(11, -25) if foe.elite else Vector2(13, -25)
+				for i in 5:
+					var height := roundf(6.0 + 4.0 * sin(time * 18.0 + i))
+					canvas.draw_rect(Rect2(screen + Vector2(i * 3, -height), Vector2(2, height)), MINT)
+		Station.CONTAINER_KIND:
+			if warn or foe.pose == "quake":
+				var beacon := Vector2(39, -117) if foe.elite else Vector2(61, -103)
+				canvas.draw_rect(Rect2(beacon, Vector2(6, 3)), Color(GOLD, pulse))
 
 
 static func _draw_human(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
@@ -129,42 +149,6 @@ static func human_texture(canvas: CanvasItem, kind: int, style: String, frame: i
 	elif style == "heavy":
 		var hand: Vector2 = sprite_origin + [Vector2(125, 85), Vector2(128, 85), Vector2(149, 76)][frame]
 		MobPixelArt.bruiser_gear(canvas, head, hand, tint)
-
-
-static func _elite_gear(canvas: CanvasItem, kind: int, tint: Color) -> void:
-	var rail: Rect2
-	var panel: Rect2
-	var badge: Color
-	match kind:
-		Station.PATROL_KIND:
-			rail = Rect2(-50, -139, 52, 18)
-			panel = Rect2(-41, -146, 34, 11)
-			badge = Color("81d1f4")
-		Station.TOW_KIND:
-			rail = Rect2(25, -127, 27, 53)
-			panel = Rect2(13, -130, 49, 10)
-			badge = GOLD
-		Station.GURNEY_KIND:
-			rail = Rect2(-49, -119, 13, 77)
-			panel = Rect2(-70, -124, 26, 52)
-			badge = MINT
-		Station.COURIER_KIND:
-			rail = Rect2(-78, -113, 21, 82)
-			panel = Rect2(-85, -115, 15, 44)
-			badge = Color("ff875c")
-		Station.BROADCAST_KIND:
-			rail = Rect2(-18, -136, 26, 75)
-			panel = Rect2(-36, -141, 64, 12)
-			badge = ELITE_PINK
-		Station.CONTAINER_KIND:
-			rail = Rect2(-79, -121, 41, 53)
-			panel = Rect2(-83, -126, 52, 16)
-			badge = GOLD
-	canvas.draw_rect(rail, INK * tint)
-	canvas.draw_rect(rail.grow(-3), Color("46566d") * tint)
-	canvas.draw_rect(panel, INK * tint)
-	canvas.draw_rect(panel.grow(-3), badge * tint)
-	canvas.draw_rect(Rect2(panel.position + Vector2(6, 3), Vector2(panel.size.x - 12, 2)), IVORY * tint)
 
 
 static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float, station: Station, time: float) -> void:

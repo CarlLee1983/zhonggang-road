@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b2hsfnauigtyw"
-path="res://.godot/imported/late-street-machines.png-2488229b0aeb9836650e6a0b0a3e63dd.ctex"
+uid="uid://btlgocdhobwae"
+path="res://.godot/imported/street-machines.png-444d90e55823cd79e13e2c5f764146d0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/late-street-machines.png"
-dest_files=["res://.godot/imported/late-street-machines.png-2488229b0aeb9836650e6a0b0a3e63dd.ctex"]
+source_file="res://assets/street-machines.png"
+dest_files=["res://.godot/imported/street-machines.png-444d90e55823cd79e13e2c5f764146d0.ctex"]
 
 [params]
 

@@ -84,5 +84,8 @@ Taichung Port white-truss entry and authorization booths, containers and roadsid
 hero-actions.png (transparent, based on the hero row of fighters.png)
 4x4 sprite atlas. Same right-facing hero, spiky black hair, teal varsity jacket, ivory sleeves, white tee, charcoal pants, red sneakers. Two rows of running, then guard, jab, cross, rising hook, high kick, chamber, jump and recoil. Complete shaded pixel-art silhouettes, no ground shadows or effects.
 
-hero-passing.png (transparent, based on hero-actions.png)
-Two matching right-facing running poses at mid-stance. Place the supporting red sneaker directly below the hips, the other leg folded behind. Alternate the arms, keeping the same proportions, outline and clothing.
+street-machines.png (transparent, based on the street roster and SOGO gameplay)
+Four by four right-facing arcade pixel-art mechanical sprites with crisp shaded metal panels, expressive visor lights, tires, tracks, pistons and tubing. Yellow and crimson forklifts with lowered and raised forks, then regular and elite pairs of patrol rovers, tow trucks, medical gurneys, delivery scooters, broadcast robots and container trucks.
+
+hero-run.png (transparent, based on hero-actions.png)
+Four by four running study for the original hero. Preserve the teal letter jacket, ivory sleeves, spiky hair and red sneakers. Complete poses showing contact, compression, passing, push-off and flight in opposite strides, with alternating arm swings and lifted knees.

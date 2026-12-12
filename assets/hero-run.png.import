@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://tcl2vgu7lvh0"
-path="res://.godot/imported/hero-passing.png-b128cf177e83f5598e173bd8b44cb743.ctex"
+uid="uid://c1n2j1id1vbeo"
+path="res://.godot/imported/hero-run.png-c3fe00107284b9aca3c3c178541497d7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/hero-passing.png"
-dest_files=["res://.godot/imported/hero-passing.png-b128cf177e83f5598e173bd8b44cb743.ctex"]
+source_file="res://assets/hero-run.png"
+dest_files=["res://.godot/imported/hero-run.png-c3fe00107284b9aca3c3c178541497d7.ctex"]
 
 [params]
 

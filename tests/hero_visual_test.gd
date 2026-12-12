@@ -49,14 +49,17 @@ func _check_facing(direction: Vector2) -> Image:
 	_connected(guard, facing + " guard")
 	var guard_support := _grounded(guard, facing + " guard")
 	var moving := Combat.new()
-	# The hero normally starts against the left edge of the street.
+	# Leave room for both cycles and the moving strike and release checks.
 	if direction == Vector2.LEFT:
-		moving.hero.pos.x += 380.0
+		moving.hero.pos.x += 600.0
 	var strides: Array[Image] = []
 	var stride_shapes := {}
 	var previous_support := PackedInt32Array()
 	var flight_ticks := 0
-	for tick in 24:
+	var highest_head := ANCHOR.y
+	var lowest_head := 0
+	# Observe two full running cycles, including the wrap from the last pose to the first.
+	for tick in 64:
 		moving.step(DT, direction, false, false, false)
 		var stride := await _silhouette(moving.hero)
 		var label := "%s stride %d" % [facing, tick]
@@ -69,12 +72,29 @@ func _check_facing(direction: Vector2) -> Image:
 			var center_shift := absf(_support_center(previous_support) - _support_center(support))
 			_expect(center_shift <= 30.0, "%s keeps the grounded sole center continuous (%.1f px)" % [label, center_shift])
 		previous_support = support
+		if tick >= 4:
+			var head := _top(stride)
+			highest_head = mini(highest_head, head)
+			lowest_head = maxi(lowest_head, head)
 		var fingerprint := hash(stride.get_data())
 		if not stride_shapes.has(fingerprint):
 			_connected(stride, label)
 			stride_shapes[fingerprint] = true
 			strides.append(stride)
-	_expect(strides.size() >= 4, facing + " movement develops a visible stride cycle")
+	var distinct: Array[Image] = []
+	for stride in strides:
+		if _overlap(stride, guard) > 0.98:
+			continue
+		var duplicate := false
+		for other in distinct:
+			if _overlap(stride, other) >= 0.98:
+				duplicate = true
+				break
+		if not duplicate:
+			distinct.append(stride)
+	_expect(distinct.size() >= 14, "%s shows at least 14 running silhouettes (got %d)" % [facing, distinct.size()])
+	_expect(lowest_head - highest_head <= 10, "%s strides keep the head within a 10 px bob (got %d)" %
+		[facing, lowest_head - highest_head])
 
 	var strikes: Array[Image] = []
 	# The view accepts the displayed attack variant directly. Combo input tests cover how it is earned.
@@ -125,8 +145,13 @@ func _check_facing(direction: Vector2) -> Image:
 		facing + " held movement resumes a stride during punch recovery")
 
 	await _check_release(moving, guard, facing + " punch")
-	for tick in 16:
+	for tick in 15:
 		moving.step(DT, direction, false, false, false)
+	var before_release_step := moving.hero.pos.x
+	moving.step(DT, direction, false, false, false)
+	var release_speed := (moving.hero.pos.x - before_release_step) * direction.x / DT
+	_expect(moving.hero.pose == "walk" and is_equal_approx(release_speed, Combat.HERO_SPEED),
+		facing + " is still running at full speed when movement is released")
 	await _check_release(moving, guard, facing + " run")
 
 	for tick in 10:

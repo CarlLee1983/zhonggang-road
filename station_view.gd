@@ -1,7 +1,7 @@
 extends RefCounted
 
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
-const MobPixelArt = preload("res://mob_pixel_art.gd")
+const StreetMachineView = preload("res://street_machine_view.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
 const STREET = preload("res://assets/station-street.png")
@@ -236,42 +236,43 @@ func _loader(canvas: CanvasItem, feet: Vector2, elite: bool, facing: int, pose: 
 	canvas.draw_set_transform(Vector2.ZERO)
 	var forks := street_move == "forks"
 	var tell := pose == "warn"
-	var lift := (1.0 - remaining / (0.9 if forks else Station.BOX_WARN)) * 33.0 if tell else 0.0
+	var warn_length := 0.9 if forks else Station.BOX_WARN
+	var windup := clampf(1.0 - remaining / warn_length, 0.0, 1.0) if tell else 0.0
 	if pose == "entry":
 		var progress := 1.0 - remaining / Station.ELITE_ENTRY
-		for i in range(12):
+		for i in 12:
 			var ray := Vector2.RIGHT.rotated(TAU * i / 12.0)
 			var point := (feet - Vector2(0, 12) + ray * Vector2(149, 45) * progress).round()
 			canvas.draw_rect(Rect2(point, Vector2(10, 4)), Color(GOLD if i % 2 else Color.WHITE, 1.0 - progress))
-		lift = 10.0 * roundf(sin(progress * PI))
-	var bob := roundf(absf(sin(time * 18.0)) * 4.0) if pose == "walk" else 0.0
-	var tilt := -0.11 if tell else (0.14 if pose in ["throw", "punch"] else 0.0)
+	var bob := roundf(absf(sin(time * 18.0)) * 3.0) if pose == "walk" else 0.0
+	var tilt := -0.07 if tell else (0.07 if pose in ["throw", "punch"] else 0.0)
 	if pose == "hurt":
-		tilt = -0.18
+		tilt = -0.13
 	canvas.draw_set_transform(feet.round() - Vector2(0, bob), tilt * facing, Vector2(facing, 1))
 	var tint := Color("ffc0aa") if pose == "hurt" else Color.WHITE
-	var piston := 9 if pose == "punch" and forks else (5 if pose == "throw" else 0)
-	var tread := int(time * 22.0) % 5 if pose == "walk" else 0
-	MobPixelArt.loader(canvas, elite, lift, piston, tread, not tell or int(time * 16.0) % 2 == 0, tint)
+	var raised := (tell and windup > 0.23) or (pose == "punch" and forks and remaining > 0.16)
+	StreetMachineView.texture(canvas, Station.LOADER_KIND, tint, elite, raised)
+	if tell and int(time * 16.0) % 2 == 0:
+		var beacon := Vector2(-23, -119 if elite else -116)
+		canvas.draw_rect(Rect2(beacon, Vector2(6, 3)), Color(GOLD, 0.75))
 	if tell and not forks:
-		_cardboard(canvas, Vector2(81, -46 - lift).round())
+		var tray_height := (-54.0 if elite else -43.0) if raised else -10.0
+		_cardboard(canvas, Vector2(Station.BOX_OFFSET, tray_height - 17.0))
 	elif pose == "throw":
-		for i in range(4):
-			canvas.draw_rect(Rect2(82 + i * 12, -42 - i * 4, 10, 3), SMOKE)
+		for i in 4:
+			canvas.draw_rect(Rect2(45 + i * 12, -26 - i * 4, 9, 3), SMOKE)
 	elif pose == "punch" and forks:
-		for i in range(4):
-			canvas.draw_rect(Rect2(80 + 11 * i, -32 - 5 * i, 18, 4), GOLD)
+		var strike_height := -51.0 if raised else -8.0
+		for i in 4:
+			canvas.draw_rect(Rect2(71 + 11 * i, strike_height - 3 * i, 13, 3), GOLD)
 	canvas.draw_set_transform(Vector2.ZERO)
 	if tell and forks:
-		heavy_debris(canvas, feet, lift / 33.0)
+		heavy_debris(canvas, feet, windup)
 
 
 func _draw_local_texture(canvas: CanvasItem, kind: int, tint: Color, elite := false) -> void:
-	if kind >= Station.PATROL_KIND:
-		StreetEnemiesView.texture(canvas, kind, tint, elite)
-		return
-	if kind in [Station.LOADER_KIND, Station.ELITE_KIND]:
-		MobPixelArt.loader(canvas, kind == Station.ELITE_KIND, 0.0, 0, 0, true, tint)
+	if kind >= Station.LOADER_KIND:
+		StreetMachineView.texture(canvas, kind, tint, elite or kind == Station.ELITE_KIND)
 		return
 	var texture: Texture2D = CART if kind == Station.CART_KIND else (SPEAKER if kind == Station.SPEAKER_KIND else STALL)
 	var width := 159.0 if kind == Station.SPEAKER_KIND else 173.0

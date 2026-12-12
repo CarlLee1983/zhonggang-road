@@ -2,35 +2,46 @@ extends RefCounted
 
 const Combat = preload("res://combat.gd")
 const ACTIONS := preload("res://assets/hero-actions.png")
-const PASSING_STRIDES := preload("res://assets/hero-passing.png")
+const RUN := preload("res://assets/hero-run.png")
 const SCALE := 0.61
-const PASSING_SCALE := 0.26
-const GUARD := 8
-const JAB := 9
-const KICK := 12
-const CHAMBER := 13
-const JUMP := 14
-const HURT := 15
-const PASSING := 16
+const GUARD := 0
+const JAB := 1
+const KICK := 4
+const CHAMBER := 5
+const JUMP := 6
+const HURT := 7
 
 # Each drawing has its own crop and registration point in sheet coordinates.
 const REGIONS := [
-	Rect2(60, 25, 204, 269), Rect2(396, 25, 163, 267),
-	Rect2(687, 25, 199, 250), Rect2(1000, 25, 202, 269),
-	Rect2(59, 337, 189, 271), Rect2(385, 339, 176, 265),
-	Rect2(687, 337, 189, 252), Rect2(1004, 337, 199, 270),
 	Rect2(64, 651, 192, 266), Rect2(364, 654, 227, 263),
 	Rect2(677, 654, 235, 262), Rect2(1002, 648, 199, 269),
 	Rect2(57, 966, 236, 266), Rect2(389, 958, 160, 274),
 	Rect2(686, 947, 183, 232), Rect2(969, 973, 249, 259),
-	Rect2(313, 137, 356, 625), Rect2(1070, 137, 378, 625),
 ]
 const PIVOTS := [
-	Vector2(161, 291), Vector2(474, 289), Vector2(793, 277), Vector2(1103, 302),
-	Vector2(161, 605), Vector2(468, 601), Vector2(789, 591), Vector2(1105, 615),
 	Vector2(155, 914), Vector2(454, 913), Vector2(769, 913), Vector2(1094, 914),
 	Vector2(170, 1229), Vector2(494, 1229), Vector2(780, 1211), Vector2(1078, 1229),
-	Vector2(472, 759), Vector2(1245, 759),
+]
+const RUN_FIRST := 8
+# Each half starts at the forward shoe's landing and ends with toe-off and flight.
+# Crop, pivot and vertical scale register the head and the supporting shoe together.
+const RUN_POSES := [
+	[Rect2(50, 24, 214, 276), Vector2(151, 296), 0.59],
+	[Rect2(692, 651, 183, 268), Vector2(773, 915), 0.60],
+	[Rect2(703, 24, 172, 271), Vector2(773, 291), 0.60],
+	[Rect2(1015, 24, 177, 271), Vector2(1086, 291), 0.61],
+	[Rect2(66, 337, 180, 272), Vector2(147, 605), 0.61],
+	[Rect2(380, 336, 182, 275), Vector2(460, 607), 0.60],
+	[Rect2(679, 336, 197, 246), Vector2(774, 589), 0.65],
+	[Rect2(972, 964, 254, 251), Vector2(1087, 1223), 0.64],
+	[Rect2(64, 651, 196, 272), Vector2(151, 919), 0.59],
+	[Rect2(383, 24, 179, 271), Vector2(456, 291), 0.59],
+	[Rect2(1025, 651, 165, 272), Vector2(1086, 919), 0.60],
+	[Rect2(382, 651, 181, 268), Vector2(459, 915), 0.61],
+	[Rect2(60, 964, 186, 273), Vector2(147, 1233), 0.61],
+	[Rect2(384, 964, 179, 273), Vector2(460, 1233), 0.60],
+	[Rect2(691, 963, 186, 237), Vector2(770, 1209), 0.65],
+	[Rect2(982, 336, 227, 259), Vector2(1091, 602), 0.62],
 ]
 # Lower edge of the recoil drawing. These points become its contacts as it falls.
 const FALL_CONTACTS := [
@@ -103,24 +114,11 @@ static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter
 
 
 static func draw_afterimage(canvas: CanvasItem, tint: Color) -> void:
-	_draw_frame(canvas, 2, tint)
+	_draw_frame(canvas, RUN_FIRST + 7, tint)
 
 
 static func _run_frame(phase: float) -> int:
-	# Give the landing pose more time before the trailing push and brief flight.
-	var stride := fposmod(phase / PI, 2.0)
-	var leg := floori(stride)
-	var first := leg * 4
-	var step := fposmod(stride, 1.0)
-	if step < 0.28:
-		return first
-	if step < 0.46:
-		return PASSING + leg
-	if step < 0.64:
-		return first + 1
-	if step < 0.80:
-		return first + 2
-	return first + 3
+	return RUN_FIRST + floori(fposmod(phase, TAU) * RUN_POSES.size() / TAU)
 
 
 static func _recovery_frame(fighter: Combat.Fighter, running: int) -> int:
@@ -144,8 +142,13 @@ static func _fall_floor(tilt: float) -> float:
 
 
 static func _draw_frame(canvas: CanvasItem, frame: int, tint: Color) -> void:
+	if frame >= RUN_FIRST:
+		var pose: Array = RUN_POSES[frame - RUN_FIRST]
+		var crop: Rect2 = pose[0]
+		var pivot: Vector2 = pose[1]
+		var scale := Vector2(SCALE, pose[2])
+		canvas.draw_texture_rect_region(RUN, Rect2((crop.position - pivot) * scale, crop.size * scale), crop, tint)
+		return
 	var region: Rect2 = REGIONS[frame]
-	var texture := PASSING_STRIDES if frame >= PASSING else ACTIONS
-	var scale := PASSING_SCALE if frame >= PASSING else SCALE
-	var origin: Vector2 = (region.position - PIVOTS[frame]) * scale
-	canvas.draw_texture_rect_region(texture, Rect2(origin, region.size * scale), region, tint)
+	var origin: Vector2 = (region.position - PIVOTS[frame]) * SCALE
+	canvas.draw_texture_rect_region(ACTIONS, Rect2(origin, region.size * SCALE), region, tint)
