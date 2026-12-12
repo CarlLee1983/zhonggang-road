@@ -9,6 +9,8 @@ const CITY_STOPS := {
 	"station": 116, "plaza": 124, "river": 82, "market": 136,
 	"night_market": 112, "park": 90, "museum": 120,
 }
+const NIGHT_DISTRICT_STOPS := {"sogo": 114, "dinghe": 86, "executive": 126}
+const BOSS_STOPS := ["market", "museum", "executive"]
 const STEMS := ["lead", "bass", "drums", "guitar", "reinforcement", "pulse"]
 const STREET_MIX := [0.0, -80.0, -17.0, -80.0, -80.0, -80.0]
 const BOSS_MIX := [0.0, -4.0, -7.0, -8.0, -80.0, -80.0]
@@ -122,6 +124,12 @@ func _ready() -> void:
 	_register("museum_stomp", [Vector3(86, 42, 0.18), Vector3(131, 52, 0.12)])
 	_register("museum_impact", [Vector3(197, 61, 0.12), Vector3(125, 46, 0.18)])
 	_register("museum_meteors", [Vector3(198, 306, 0.19), Vector3(245, 510, 0.24), Vector3(430, 540, 0.26)])
+	_register("executive_kick", [Vector3(288, 142, 0.11), Vector3(442, 277, 0.14)])
+	_register("executive_briefcase", [Vector3(208, 130, 0.15), Vector3(176, 78, 0.22)])
+	_register("executive_cards", [Vector3(665, 935, 0.09), Vector3(931, 1260, 0.16)])
+	_register("executive_enrage", [Vector3(185, 185, 0.16), Vector3(370, 349, 0.17), Vector3(740, 702, 0.24)])
+	_register("executive_ultimate", [Vector3(370, 440, 0.22), Vector3(523, 618, 0.22), Vector3(494, 988, 0.37)])
+	_players["executive_ultimate"].volume_db = -15.0
 	_register("boss", [Vector3(147, 147, 0.18), Vector3(110, 73, 0.4)])
 	_register("won", [Vector3(523, 523, 0.10), Vector3(659, 659, 0.10), Vector3(784, 784, 0.10), Vector3(1047, 1047, 0.24)])
 
@@ -129,12 +137,14 @@ func _ready() -> void:
 # Load compressed scores before gameplay so stage entry and enrage never synthesize
 # or load audio on the same frame as a visual transition.
 func _prepare_city_scores() -> void:
-	for stop: String in CITY_STOPS:
+	var tempos := CITY_STOPS.duplicate()
+	tempos.merge(NIGHT_DISTRICT_STOPS)
+	for stop: String in tempos:
 		var entry := {
 			"ambience": _city_audio(stop, "ambience"),
-			"retry_position": 480.0 / CITY_STOPS[stop],
+			"retry_position": 480.0 / tempos[stop],
 		}
-		if stop in ["river", "park"]:
+		if stop in ["river", "park", "dinghe"]:
 			entry.stream = _city_audio(stop, "score")
 		else:
 			var score := AudioStreamSynchronized.new()
@@ -142,7 +152,7 @@ func _prepare_city_scores() -> void:
 			for i in STEMS.size():
 				score.set_sync_stream(i, _city_audio(stop, STEMS[i]))
 			entry.stream = score
-		if stop in ["market", "museum"]:
+		if stop in BOSS_STOPS:
 			entry.intro = _city_audio(stop, "intro")
 			var id := stop + "_victory"
 			_register_player(id, _city_audio(stop, "victory"), &"Music")
@@ -189,7 +199,7 @@ func cue(id: String) -> void:
 
 
 func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
-	var city := chapter == 1 and _city.has(mode)
+	var city := (chapter == 1 and CITY_STOPS.has(mode)) or (chapter == 2 and NIGHT_DISTRICT_STOPS.has(mode))
 	if chapter < 1 or chapter > CHAPTERS.size() or (not city and mode not in ["title", "fight", "rest", "boss", "won", "lost"]):
 		return
 	var key := "%d/%s" % [chapter, mode]
@@ -255,8 +265,8 @@ func _stop_music() -> void:
 	_music.stream = null
 
 
-func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float) -> void:
-	if _city_stop not in ["station", "plaza", "night_market"]:
+func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float, elite_active: bool = false) -> void:
+	if _city_stop not in ["station", "plaza", "night_market", "sogo"]:
 		return
 	var target := STREET_MIX.duplicate()
 	if active:
@@ -264,7 +274,10 @@ func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float) 
 		target[2] = 0.0
 		if cleared >= 1:
 			target[3] = 0.0
-			target[4] = -12.0 if cleared == 1 else 0.0
+			if _city_stop != "sogo" or cleared >= 2:
+				target[4] = -12.0 if cleared == 1 else 0.0
+		if _city_stop == "sogo" and elite_active:
+			target[4] = 0.0
 	elif cleared > 0:
 		target[1] = -17.0
 		target[2] = -24.0
@@ -272,7 +285,7 @@ func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float) 
 
 
 func set_boss_mix(enraged: bool, ultimate_warning: bool, health_ratio: float, dt: float) -> void:
-	if _city_stop not in ["market", "museum"]:
+	if _city_stop not in BOSS_STOPS:
 		return
 	var target := BOSS_MIX.duplicate()
 	if enraged:
@@ -286,7 +299,7 @@ func set_boss_mix(enraged: bool, ultimate_warning: bool, health_ratio: float, dt
 
 
 func boss_victory() -> void:
-	if _city_stop not in ["market", "museum"]:
+	if _city_stop not in BOSS_STOPS:
 		return
 	_intro_playing = false
 	_fade_score()

@@ -10,7 +10,9 @@ func _initialize() -> void:
 	await process_frame
 	await _test_station_music()
 	await _test_street_music()
+	await _test_sogo_music()
 	await _test_supply_music()
+	await _test_dinghe_music()
 	await _test_boss_music()
 	await _test_volume_controls()
 	if await _test_music() != true:
@@ -114,6 +116,50 @@ func _test_street_music() -> void:
 	sound.queue_free()
 
 
+func _test_sogo_music() -> void:
+	var sound := Sound.new()
+	root.add_child(sound)
+	var music := sound.get_node("Music") as AudioStreamPlayer
+	sound.set_scene(2, "sogo")
+	var score := music.stream as AudioStreamSynchronized
+	_expect(score != null, "SOGO opens with its own synchronized City Pop score")
+	if score == null:
+		sound.queue_free()
+		return
+	_expect(score.stream_count == 6 and _has_matched_stems(score)
+		and score.get_length() >= 60.0 and score.get_length() <= 90.0,
+		"SOGO has six phase-aligned stems over a full 60–90 second arrangement")
+	await create_timer(0.20).timeout
+	var playback := music.get_stream_playback()
+	var position := music.get_playback_position()
+	sound.set_street_mix(true, 0, 1.0, 0.5)
+	_expect(score.get_sync_stream_volume(1) > -6.0 and score.get_sync_stream_volume(2) > -6.0
+		and score.get_sync_stream_volume(3) < -70.0, "SOGO wave one adds bass and drums")
+	sound.set_street_mix(false, 1, 1.0, 0.5)
+	_expect(score.get_sync_stream_volume(2) < -15.0, "SOGO relaxes the drum mix between fights")
+	sound.set_street_mix(true, 1, 1.0, 0.5)
+	_expect(score.get_sync_stream_volume(3) > -6.0 and score.get_sync_stream_volume(4) < -70.0,
+		"SOGO wave two adds guitar before its elite enters")
+	sound.set_street_mix(true, 1, 0.24, 0.5, true)
+	_expect(score.get_sync_stream_volume(4) > -6.0 and score.get_sync_stream_volume(5) > -6.0,
+		"SOGO's elite reinforcement and heartbeat can play together")
+	sound.set_street_mix(true, 2, 0.30, 0.5)
+	_expect(score.get_sync_stream_volume(4) > -6.0 and score.get_sync_stream_volume(5) > -6.0
+		and music.get_stream_playback() == playback and music.get_playback_position() >= position,
+		"SOGO's final wave reaches the full mix without restarting")
+	sound.set_street_mix(false, 3, 0.35, 0.5)
+	var volume := music.volume_db
+	sound.cue("station_won")
+	_expect(score.get_sync_stream_volume(5) < -70.0 and is_equal_approx(volume - music.volume_db, 3.0)
+		and music.get_stream_playback() == playback, "SOGO victory ducks the continuing theme and healing removes the pulse")
+	sound.set_scene(2, "sogo", true)
+	_expect(music.stream == score and music.get_playback_position() > 3.0
+		and score.get_sync_stream_volume(4) < -70.0 and score.get_sync_stream_volume(5) < -70.0
+		and not (sound.get_node("station_won") as AudioStreamPlayer).playing,
+		"SOGO retry skips the intro and clears the previous fight's layers and cue")
+	sound.queue_free()
+
+
 func _test_supply_music() -> void:
 	var sound := Sound.new()
 	root.add_child(sound)
@@ -143,6 +189,37 @@ func _test_supply_music() -> void:
 	sound.queue_free()
 
 
+func _test_dinghe_music() -> void:
+	var sound := Sound.new()
+	root.add_child(sound)
+	var music := sound.get_node("Music") as AudioStreamPlayer
+	var atmosphere := sound.get_node("Ambience") as AudioStreamPlayer
+	sound.set_scene(2, "sogo")
+	var street := music.stream
+	var street_ambience := atmosphere.stream
+	sound.set_scene(2, "dinghe")
+	var score := music.stream as AudioStreamOggVorbis
+	_expect(score != null and score != street and score.loop and atmosphere.playing
+		and atmosphere.stream != street_ambience, "Dinghe crossfades to a separate rest arrangement and local ambience")
+	if score == null:
+		sound.queue_free()
+		return
+	await create_timer(0.23).timeout
+	var volume := music.volume_db
+	var playback := music.get_stream_playback()
+	var position := music.get_playback_position()
+	sound.set_shop_open(true)
+	_expect(is_equal_approx(volume - music.volume_db, 3.0), "Dinghe's shopping mix ducks by 3 dB")
+	await create_timer(0.20).timeout
+	sound.set_shop_open(false)
+	_expect(is_equal_approx(music.volume_db, volume) and music.get_stream_playback() == playback
+		and music.get_playback_position() > position, "Dinghe keeps the arrangement running through shopping")
+	sound.set_scene(2, "dinghe", true)
+	_expect(music.stream == score and music.get_playback_position() >= 5.0
+		and is_equal_approx(music.volume_db, volume), "returning to Dinghe starts in the main phrase at full volume")
+	sound.queue_free()
+
+
 func _test_boss_music() -> void:
 	var sound := Sound.new()
 	root.add_child(sound)
@@ -150,12 +227,15 @@ func _test_boss_music() -> void:
 	var melodies: Array[AudioStream] = []
 	var fanfares: Array[AudioStream] = []
 	var intros: Array[AudioStream] = []
-	for stop in ["market", "museum"]:
-		sound.set_scene(1, stop)
+	for stop in ["market", "museum", "executive"]:
+		var chapter := 2 if stop == "executive" else 1
+		sound.set_scene(chapter, stop)
 		var intro := music.stream as AudioStreamOggVorbis
 		intros.append(intro)
 		_expect(intro != null and not intro.loop and absf(intro.get_length() - 1.5) < 0.08,
 			"%s opens with a 1.5-second entrance phrase" % stop)
+		if intro == null:
+			continue
 		var deadline := Time.get_ticks_msec() + 2100
 		while music.stream == intro and Time.get_ticks_msec() < deadline:
 			await process_frame
@@ -165,7 +245,8 @@ func _test_boss_music() -> void:
 			continue
 		melodies.append(score.get_sync_stream(0))
 		_expect(_has_matched_stems(score), "%s keeps its six stems on the same loop" % stop)
-		var warning := sound.get_node("market_tornado" if stop == "market" else "museum_meteors") as AudioStreamPlayer
+		var warnings := {"market": "market_tornado", "museum": "museum_meteors", "executive": "executive_ultimate"}
+		var warning := sound.get_node(warnings[stop]) as AudioStreamPlayer
 		sound.cue(String(warning.name))
 		_expect(warning.playing and warning.bus == &"Combat", "%s plays its own ultimate warning over the score" % stop)
 		var calm_drums := score.get_sync_stream_volume(2)
@@ -187,23 +268,25 @@ func _test_boss_music() -> void:
 		fanfares.append(victory.stream)
 		_expect(victory.playing and not (victory.stream as AudioStreamOggVorbis).loop,
 			"%s has its own victory phrase" % stop)
-		sound.set_scene(1, "park")
+		sound.set_scene(chapter, "dinghe" if chapter == 2 else "park")
 		_expect(victory.playing, "%s's victory phrase survives an immediate exit" % stop)
-		sound.set_scene(1, stop, true)
+		sound.set_scene(chapter, stop, true)
 		sound.set_boss_mix(true, true, 0.20, 0.5)
-		sound.set_scene(1, "lost")
+		sound.set_scene(chapter, "lost")
 		sound.cue("lost")
 		await create_timer(0.20).timeout
 		var loss := sound.get_node("lost") as AudioStreamPlayer
 		_expect(loss.playing and not music.playing, "%s fades out to the loss stinger" % stop)
-		sound.set_scene(1, stop, true)
+		sound.set_scene(chapter, stop, true)
 		await create_timer(0.10).timeout
 		_expect(music.stream == score and music.get_playback_position() > 3.0
 			and score.get_sync_stream_volume(2) == calm_drums and score.get_sync_stream_volume(4) < -70.0
 			and score.get_sync_stream_volume(5) < -70.0 and not loss.playing and not victory.playing
 			and is_equal_approx(music.volume_db, volume), "%s retry clears rage, heartbeat, ducking and stingers" % stop)
-	_expect(melodies.size() == 2 and melodies[0] != melodies[1] and fanfares[0] != fanfares[1] and intros[0] != intros[1],
-		"the two bosses have different battle themes, entrance phrases and victories")
+	_expect(melodies.size() == 3 and melodies.count(melodies.back()) == 1
+		and fanfares.count(fanfares.back()) == 1 and intros.count(intros.back()) == 1
+		and melodies[0] != melodies[1] and fanfares[0] != fanfares[1] and intros[0] != intros[1],
+		"all three bosses have different battle themes, entrance phrases and victories")
 	sound.queue_free()
 
 
