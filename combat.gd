@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Route = preload("res://route.gd")
+const Station = preload("res://station.gd")
 const MarketBoss = preload("res://market_boss.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
 
@@ -15,7 +16,6 @@ const MENU := [
 
 # Each wave lists starting feet, HP, sprite kind, and attack style.
 const WAVES := {
-	0: [[Vector2(700, 596), 42, 1, "classic"], [Vector2(910, 642), 50, 2, "classic"]],
 	1: [
 		[Vector2(675, 572), 48, 2, "classic"], [Vector2(875, 627), 58, 1, "classic"],
 		[Vector2(1070, 593), 66, 2, "classic"],
@@ -88,6 +88,10 @@ class Fighter extends RefCounted:
 	var _pose_time: float = 0.0
 	var _recovery: float = 0.0
 	var _style: String = ""
+	var _visible_time := 0.0
+	var _offscreen_time := 0.0
+	var _charge_hit := false
+	var _charge_dodged := false
 
 	func _init(feet: Vector2, health: int, fighter_kind: int, direction: int, style: String = "") -> void:
 		pos = feet
@@ -102,6 +106,8 @@ var museum: MuseumBoss
 var hero: Fighter
 var enemies: Array[Fighter] = []
 var stage: int
+var station: Station
+var _station_entry: Dictionary = {}
 var cash: int
 var state: String
 var started: bool
@@ -126,6 +132,7 @@ func reset() -> void:
 	attack_bonus = 0
 	checkpoint_stage = 0
 	_checkpoint.clear()
+	_station_entry.clear()
 	_meal_chapter = 0
 	_snack_chapter = 0
 	hero = Fighter.new(Vector2(300.0, 600.0), HERO_BASE_HP, 0, 1)
@@ -147,7 +154,12 @@ func _load_encounter() -> void:
 	hero._recovery = 0.0
 	_jump_velocity = 0.0
 
-	if stop.type == "fight":
+	station = null
+	if stage == 0:
+		station = Station.new()
+		if _station_entry.is_empty():
+			_station_entry = {"cash": cash, "hp": hero.hp}
+	elif stop.type == "fight":
 		for spawn: Array in WAVES[stage]:
 			var direction := 1 if spawn[0].x < hero.pos.x else -1
 			enemies.append(Fighter.new(spawn[0], spawn[1], spawn[2], direction, spawn[3]))
@@ -161,7 +173,7 @@ func _load_encounter() -> void:
 		enemies.append(Fighter.new(Vector2(1035, 600), BOSSES[stage].hp, 3, -1))
 
 
-func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -> void:
+func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible_left: float = -1.0) -> void:
 	if dt <= 0.0 or state == "lost" or state == "won":
 		return
 	if not started:
@@ -169,9 +181,17 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -> void
 			return
 		started = true
 
+	var before_x := hero.pos.x
 	_step_hero(dt, move.limit_length(), punch, kick, jump)
+	if station != null:
+		station.tick(dt, before_x, hero.pos.x)
+		var left := Station.camera_target(hero.pos.x) if visible_left < 0 else visible_left
+		_step_station(dt, left)
 	if state == "clear" or state == "rest":
-		if hero.pos.x >= EXIT_X and move.x > 0.0:
+		var exit_x := Station.EXIT_X if station != null else EXIT_X
+		if hero.pos.x >= exit_x and move.x > 0.0:
+			if station != null:
+				station.finish("exit")
 			var leaving_boss: bool = Route.STOPS[stage].type == "boss"
 			stage += 1
 			if stage == 1 or leaving_boss:
@@ -185,6 +205,9 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -> void
 					"cash": cash, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
 					"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
 				}
+		return
+
+	if station != null:
 		return
 
 	if enemies.is_empty():
@@ -236,6 +259,14 @@ func retry_river() -> void:
 func retry_checkpoint() -> void:
 	if state != "lost":
 		return
+	if station != null:
+		var next_attempt := station.attempt + 1
+		station.finish("retry")
+		cash = _station_entry.cash
+		hero.hp = _station_entry.hp
+		_load_encounter()
+		station.attempt = next_attempt
+		return
 	if checkpoint_stage == 0:
 		reset()
 		return
@@ -259,7 +290,7 @@ func can_jump() -> bool:
 
 func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -> void:
 	_tick_fighter(hero, dt)
-	if hero.pose == "hurt" and hero._pose_time > 0.0:
+	if hero.pose in ["hurt", "knocked_down"] and hero._pose_time > 0.0:
 		move = Vector2.ZERO
 
 	if jump and can_jump():
@@ -273,6 +304,8 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -
 	var speed: float = HERO_SPEED if hero._pose_time == 0.0 else HERO_SPEED * 0.55
 	var travel := Vector2(move.x, move.y * 0.55) * speed * dt
 	hero.pos = _bounds(hero.pos + travel)
+	if station != null:
+		hero.pos.x = minf(hero.pos.x, station.forward_limit())
 
 	if hero._pose_time == 0.0:
 		hero.pose = "walk" if move != Vector2.ZERO else "idle"
@@ -302,13 +335,132 @@ func _hero_attack(kick: bool) -> void:
 				dealt = museum.damage_taken(damage)
 			enemy.hp = maxi(0, enemy.hp - dealt)
 		else:
-			_receive_hit(enemy, damage, 29.0 if kick else 18.0, hero.facing, 0.0)
+			var knockback := (62.0 if kick else 10.0) if station != null else (29.0 if kick else 18.0)
+			_receive_hit(enemy, damage, knockback, hero.facing, 0.0)
 		if enemy.hp == 0:
-			if enemy.kind == 3 and stage > 3:
+			if station != null:
+				enemy.pose = "defeated"
+			elif enemy.kind == 3 and stage > 3:
 				cash += 300
 			else:
 				cash += 100 if enemy.kind == 1 else 150
 			enemies.remove_at(index)
+
+
+func _step_station(dt: float, visible_left: float) -> void:
+	if station.arrive(hero.pos.x):
+		for spawn: Array in Station.WAVES[station.cleared].foes:
+			enemies.append(Fighter.new(spawn[0], spawn[1], spawn[2], -1))
+		return
+	if not station.active:
+		return
+	if enemies.is_empty():
+		cash += Station.WAVES[station.cleared].reward
+		station.clear_wave()
+		if station.cleared == Station.WAVES.size():
+			state = "clear"
+		return
+
+	var attack_slots := Station.ATTACK_LIMIT
+	for enemy: Fighter in enemies:
+		if enemy.pose in ["warn", "punch", "charge"]:
+			attack_slots -= 1
+	for enemy: Fighter in enemies:
+		if _step_station_enemy(enemy, dt, visible_left, attack_slots > 0):
+			attack_slots -= 1
+		if hero.hp == 0:
+			state = "lost"
+			station.finish("failed")
+			return
+
+
+func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: bool) -> bool:
+	var pose_remaining := enemy._pose_time
+	_tick_fighter(enemy, dt)
+	var in_view := enemy.pos.x >= left + 54.0 and enemy.pos.x <= left + Station.VIEW_WIDTH - 54.0
+	enemy._visible_time = enemy._visible_time + dt if in_view else 0.0
+	enemy._offscreen_time = 0.0 if in_view else enemy._offscreen_time + dt
+	var cart := enemy.kind == Station.CART_KIND
+	if enemy.pose == "charge":
+		_step_cart_charge(enemy, minf(dt, pose_remaining))
+		return false
+	if enemy._pose_time > 0.0:
+		return false
+	if enemy.pose == "warn":
+		# Losing the screen during a tell cancels the strike and restarts entry protection.
+		if not in_view:
+			enemy.pose = "walk"
+			return false
+		if cart:
+			enemy.pose = "charge"
+			enemy._pose_time = Station.CART_CHARGE_TIME
+			enemy._charge_hit = false
+			enemy._charge_dodged = false
+		else:
+			enemy.pose = "punch"
+			enemy._pose_time = 0.22
+			enemy._recovery = 0.95
+			if hero.invuln == 0.0 and hero.height < 28.0 and _in_reach(enemy, hero, Station.MELEE_REACH, Station.MELEE_LANE):
+				_station_hit(8 if enemy.kind == 1 else 11, enemy.facing, false)
+		return false
+
+	if enemy._offscreen_time >= 5.0:
+		var edge := minf(left + Station.VIEW_WIDTH - 80.0, Station.ENEMY_RIGHT)
+		if edge - hero.pos.x >= 180.0:
+			enemy.pos = Vector2(edge, enemy.pos.y)
+			enemy._offscreen_time = 0.0
+			enemy._visible_time = 0.0
+			enemy.pose = "walk"
+			return false
+
+	var offset := hero.pos - enemy.pos
+	if absf(offset.x) > 4.0:
+		enemy.facing = 1 if offset.x > 0.0 else -1
+	var trigger_x := 195.0 if cart else 80.0
+	var trigger_y := Station.CART_LANE if cart else 29.0
+	if absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
+		enemy.pose = "idle"
+		if may_attack and enemy._visible_time >= Station.ENTRY_PROTECTION and enemy._recovery == 0.0:
+			enemy.pose = "warn"
+			enemy._pose_time = Station.CART_WARN if cart else Station.MELEE_WARN
+			return true
+		return false
+
+	var distance := 152.0 if cart else 61.0
+	var target := Vector2(hero.pos.x - enemy.facing * distance, hero.pos.y)
+	var speed := 206.0 if cart else (154.0 if enemy.kind == 1 else 169.0)
+	if enemy._offscreen_time >= 3.0:
+		# The street has no navigation obstacles. Drop lane positioning and take
+		# the direct route back to the visible combat space.
+		target = hero.pos
+		speed = maxf(speed, 250.0)
+	enemy.pos = _bounds(enemy.pos.move_toward(target, speed * dt))
+	enemy.pose = "walk"
+	return false
+
+
+func _step_cart_charge(enemy: Fighter, dt: float) -> void:
+	var before_x := enemy.pos.x
+	enemy.pos = _bounds(enemy.pos + Vector2(enemy.facing * Station.CART_CHARGE_SPEED * dt, 0))
+	var min_x := minf(before_x, enemy.pos.x) - Station.CART_HALF_WIDTH
+	var max_x := maxf(before_x, enemy.pos.x) + Station.CART_HALF_WIDTH
+	if not enemy._charge_hit and hero.pos.x >= min_x and hero.pos.x <= max_x:
+		if hero.height >= 28.0 or absf(hero.pos.y - enemy.pos.y) > Station.CART_LANE:
+			enemy._charge_dodged = true
+		elif hero.invuln == 0.0:
+			enemy._charge_hit = true
+			_station_hit(18, enemy.facing, true)
+	if enemy._pose_time == 0.0:
+		enemy.pose = "idle"
+		enemy._recovery = 1.1
+
+
+func _station_hit(damage: int, direction: int, heavy: bool) -> void:
+	_receive_hit(hero, damage, 48.0 if heavy else 26.0, direction, 1.68 if heavy else 0.75)
+	hero.pos.x = minf(hero.pos.x, station.forward_limit())
+	if heavy:
+		hero.pose = "knocked_down"
+		hero._pose_time = 0.48
 
 
 func _step_enemy(enemy: Fighter, dt: float) -> void:
@@ -418,4 +570,6 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 
 
 func _bounds(feet: Vector2) -> Vector2:
+	if station != null:
+		return feet.clamp(Vector2(Station.START_X, 530.0), Vector2(Station.ENEMY_RIGHT, 670.0))
 	return feet.clamp(Vector2(70.0, 530.0), Vector2(1280.0, 670.0))

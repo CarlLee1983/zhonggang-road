@@ -58,21 +58,23 @@ func _play(main: Node) -> bool:
 	await physics_frame
 	_key(KEY_P, false)
 	var here: Vector2 = game.hero.pos
+	var tracked_time: float = game.station.elapsed
 	await physics_frame
-	_expect(main.paused and here == game.hero.pos, "pause freezes movement")
+	_expect(main.paused and here == game.hero.pos and game.station.elapsed == tracked_time,
+		"pause freezes both movement and the station clock")
 	_key(KEY_D, false)
 	_key(KEY_P, true)
 	await physics_frame
 	await physics_frame
 	_key(KEY_P, false)
 	_key(KEY_K, true)
-	for i in 600:
-		await physics_frame
-		if game.state == "clear":
-			break
-	_expect(game.state == "clear", "kick clears station")
-	_key(KEY_K, false)
 	_key(KEY_RIGHT, true)
+	for i in 2600:
+		await physics_frame
+		if game.state in ["clear", "lost"]:
+			break
+	_expect(game.state == "clear", "held kick and right clear the three station waves")
+	_key(KEY_K, false)
 	for i in 300:
 		await physics_frame
 		if game.stage == 1:
@@ -172,8 +174,17 @@ func _play(main: Node) -> bool:
 func _fight(game: RefCounted, boss: bool) -> void:
 	var held: Array[Key] = []
 	for i in (6000 if game.museum != null else 1800):
-		if game.state != "fight" or game.enemies.is_empty():
+		if game.state != "fight":
 			break
+		if game.enemies.is_empty():
+			if game.stage != 0:
+				break
+			for key in held:
+				_key(key, false)
+			held = [KEY_D]
+			_key(KEY_D, true)
+			await physics_frame
+			continue
 		var target = game.enemies[0]
 		var feet: Vector2 = game.hero.pos
 		for enemy in game.enemies:
@@ -193,6 +204,8 @@ func _fight(game: RefCounted, boss: bool) -> void:
 			var inputs := MuseumTactics.inputs(game)
 			var movement: Vector2 = inputs[0]
 			buttons = [movement.x < 0, movement.x > 0, movement.y < 0, movement.y > 0, inputs[1], inputs[2]]
+		elif game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
+			buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
 		for index in FIGHT_KEYS.size():
 			var key: Key = FIGHT_KEYS[index]
 			var pressed: bool = buttons[index]
@@ -247,7 +260,7 @@ func _campaign(main: Node) -> bool:
 			await _tap(KEY_E)
 			_expect(not main.shopping, "E closes shop at %s" % label)
 		else:
-			if not _expect(game.state == "fight" and not game.enemies.is_empty(), "%s starts a fight" % label):
+			if not _expect(game.state == "fight" and (game.enemies.is_empty() if stage == 0 else not game.enemies.is_empty()), "%s opens its encounter" % label):
 				return false
 			await _fight(game, stop.type == "boss")
 			var expected := "won" if stage == Route.STOPS.size() - 1 else "clear"

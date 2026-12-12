@@ -63,6 +63,9 @@ func _ready() -> void:
 	# Each note specifies the starting pitch, ending pitch, and duration in seconds.
 	_register("hit", [Vector3(310, 115, 0.085)])
 	_register("hurt", [Vector3(185, 65, 0.21)])
+	_register("station_whoosh", [Vector3(135, 405, 0.13)])
+	_register("station_dodge", [Vector3(697, 982, 0.10)])
+	_register("station_defeat", [Vector3(440, 104, 0.10), Vector3(200, 78, 0.15)])
 	_register("jump", [Vector3(260, 680, 0.13)])
 	_register("clear", [Vector3(523, 523, 0.09), Vector3(784, 784, 0.18)])
 	_register("lost", [Vector3(330, 330, 0.12), Vector3(262, 262, 0.12), Vector3(165, 145, 0.26)])
