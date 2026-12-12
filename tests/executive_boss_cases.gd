@@ -152,7 +152,7 @@ func _retry() -> void:
 
 
 func _challenges() -> void:
-	for loadout: Array in [[3, true, false], [0, false, false], [0, false, true], [10, false, false], [10, false, true]]:
+	for loadout: Array in [[3, true, false], [0, false, false], [0, false, true], [6, false, false], [6, false, true]]:
 		var game: Combat = _enter.call()
 		game.attack_bonus = loadout[0]
 		var elapsed := 0

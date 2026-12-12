@@ -3,6 +3,7 @@ extends Node2D
 const Combat = preload("res://combat.gd")
 const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
+const DistrictView = preload("res://district_view.gd")
 const StationView = preload("res://station_view.gd")
 const RIVER = preload("res://assets/river.png")
 const MARKET = preload("res://assets/market.png")
@@ -107,6 +108,8 @@ func _set_scene_music(retry: bool = false) -> void:
 	var mode: String = stop.type
 	if stop.chapter == 1:
 		mode = ["station", "plaza", "river", "market", "night_market", "park", "museum"][stop.number - 1]
+	elif stop.chapter == 2:
+		mode = ["sogo", "dinghe", "executive"][stop.number - 1]
 	sound.set_scene(stop.chapter, mode, retry)
 
 
@@ -213,6 +216,8 @@ func _physics_process(dt: float) -> void:
 	var museum_phase := game.museum.phase if game.museum != null else ""
 	var museum_time := game.museum.time if game.museum != null else 0.0
 	var museum_dodge := game.museum.result_time if game.museum != null else 0.0
+	var executive_phase := game.executive.phase if game.executive != null else ""
+	var executive_dodge := game.executive.result_time if game.executive != null else 0.0
 	var station_clears := game.station.cleared if game.station != null else 0
 	var rear_notice := game.station.rear_notice if game.station != null else 0.0
 	var station_poses: Array[String] = []
@@ -280,20 +285,27 @@ func _physics_process(dt: float) -> void:
 	if previous != game.state and game.state != "fight":
 		if game.station != null and game.state == "clear":
 			sound.cue("station_won")
-		elif game.state != "clear" or (game.market == null and game.museum == null):
+		elif game.state != "clear" or (game.market == null and game.museum == null and game.executive == null):
 			sound.cue(game.state)
 	if game.station != null and game.started and game.state in ["fight", "clear"]:
-		sound.set_street_mix(game.station.active, game.station.cleared, float(game.hero.hp) / game.hero.max_hp, dt)
+		var elite_active := false
+		for foe: Combat.Fighter in game.enemies:
+			if foe.kind == Station.ELITE_KIND and foe.hp > 0:
+				elite_active = true
+				break
+		sound.set_street_mix(game.station.active, game.station.cleared, float(game.hero.hp) / game.hero.max_hp, dt, elite_active)
 	if game.market != null and game.state == "fight":
 		_update_market_sound(market_phase, market_dodge, dt)
 	if game.museum != null and game.state == "fight":
 		_update_museum_sound(museum_phase, museum_time, museum_dodge, dt)
+	if game.executive != null and game.state == "fight":
+		_update_executive_sound(executive_phase, executive_dodge, dt)
 	if stage != game.stage:
 		station_view.reset()
 		for key: String in buffered:
 			buffered[key] = 0.0
 		visit_time = 0
-		if Route.STOPS[game.stage].type == "boss" and Route.STOPS[game.stage].chapter > 1:
+		if Route.STOPS[game.stage].type == "boss" and Route.STOPS[game.stage].chapter > 2:
 			sound.cue("boss")
 		transition = 0.34
 		camera_x = 0
@@ -336,6 +348,23 @@ func _update_museum_sound(previous_phase: String, previous_time: float, previous
 	sound.set_boss_mix(battle.enraged, warning, float(game.hero.hp) / game.hero.max_hp, dt)
 
 
+func _update_executive_sound(previous_phase: String, previous_feedback: float, dt: float) -> void:
+	var battle := game.executive
+	var warning := battle.phase == "warn"
+	if previous_phase != battle.phase:
+		if battle.phase == "enrage":
+			sound.cue("executive_enrage")
+		elif warning:
+			match battle.move:
+				"shoe": sound.cue("executive_kick")
+				"briefcase": sound.cue("executive_briefcase")
+				"cards": sound.cue("executive_cards")
+				"banknotes": sound.cue("executive_ultimate")
+	if battle.result == "dodge" and battle.result_time > previous_feedback:
+		sound.cue("market_dodge")
+	sound.set_boss_mix(battle.enraged, warning and battle.move == "banknotes", float(game.hero.hp) / game.hero.max_hp, dt)
+
+
 func _near_stall() -> bool:
 	return game.state == "rest" and absf(game.hero.pos.x - STALL_X) <= 180
 
@@ -370,7 +399,10 @@ func _shake() -> float:
 func _draw_scenery() -> void:
 	if game.station != null:
 		var left := roundf(camera_x) - _shake()
-		station_view.street(scenery, left, elapsed, game.stage)
+		if game.stage == Station.SOGO_STOP:
+			DistrictView.draw(scenery, game.stage, left, elapsed)
+		else:
+			station_view.street(scenery, left, elapsed, game.stage)
 		if game.station.active:
 			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
 		for enemy: Combat.Fighter in game.enemies:
@@ -381,7 +413,9 @@ func _draw_scenery() -> void:
 					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
 					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
 		return
-	if game.stage < 4:
+	if game.stage in [8, 9]:
+		DistrictView.draw(scenery, game.stage, roundf(camera_x) - _shake(), elapsed)
+	elif game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
 		scenery.draw_texture_rect(RIVER if game.stage == 2 else MARKET, rect, false)
 	else:

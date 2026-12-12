@@ -28,5 +28,5 @@ static func inputs(game) -> Array:
 				steer.y = signf(safe_y - feet.y) if absf(safe_y - feet.y) > 4.0 else 0.0
 		return [steer, false, false]
 
-	var attack: bool = battle.phase == "recover" and not turning 		and absf(offset.x) <= 145.0 and absf(offset.y) <= 40.0
+	var attack: bool = battle.phase == "recover" and not turning and absf(offset.x) <= 145.0 and absf(offset.y) <= 40.0
 	return [steer, attack, false]

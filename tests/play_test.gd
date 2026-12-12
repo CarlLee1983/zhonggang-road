@@ -1,5 +1,6 @@
 extends SceneTree
 
+const ExecutiveTactics = preload("res://tests/executive_tactics.gd")
 const MuseumTactics = preload("res://tests/museum_tactics.gd")
 
 const Route = preload("res://route.gd")
@@ -236,7 +237,7 @@ func _street_assistance(main: Node) -> void:
 
 func _fight(game: RefCounted, boss: bool) -> void:
 	var held: Array[Key] = []
-	for i in (6000 if game.museum != null else (3600 if game.station != null else 1800)):
+	for i in (7200 if game.executive != null else 6000 if game.museum != null else (3600 if game.station != null else 1800)):
 		if game.state != "fight":
 			break
 		if game.enemies.is_empty():
@@ -263,8 +264,8 @@ func _fight(game: RefCounted, boss: bool) -> void:
 			offset.y < -30, offset.y > 30,
 			not dodge and not approach and absf(offset.y) < 48, dodge,
 		]
-		if game.museum != null:
-			var inputs := MuseumTactics.inputs(game)
+		if game.museum != null or game.executive != null:
+			var inputs := MuseumTactics.inputs(game) if game.museum != null else ExecutiveTactics.inputs(game)
 			var movement: Vector2 = inputs[0]
 			buttons = [movement.x < 0, movement.x > 0, movement.y < 0, movement.y > 0, inputs[1], inputs[2]]
 		elif game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
@@ -293,6 +294,17 @@ func _campaign(main: Node, strategy: String) -> bool:
 	for stage in Route.STOPS.size():
 		var stop: Dictionary = Route.STOPS[stage]
 		var label := "%d-%d %s" % [stop.chapter, stop.number, stop.name]
+		if stop.chapter == 2:
+			var music := main.sound.get_node("Music") as AudioStreamPlayer
+			var track := music.stream
+			if stage == 7 and track is AudioStreamSynchronized:
+				track = track.get_sync_stream(0)
+			var score_name: String = ["sogo", "dinghe", "executive"][stop.number - 1]
+			_expect(track != null and score_name in track.resource_path,
+				"%s starts the correct district score" % label)
+		if stage == 7:
+			if not _expect(game.station != null, "SOGO starts as a scrolling street after the museum"):
+				return false
 		if stop.type == "rest":
 			if not _expect(game.state == "rest", "%s is a rest stop" % label):
 				return false
@@ -346,15 +358,15 @@ func _campaign(main: Node, strategy: String) -> bool:
 			if not _expect(game.state == expected, "%s reaches %s (was %s, HP %d)" % [label, expected, game.state, game.hero.hp]):
 				return false
 		if stage < Route.STOPS.size() - 1:
-			var night = game.station if stage == 4 else null
-			var cleared_at: float = night.elapsed if night != null else 0.0
-			var idle_before_exit: float = night.idle if night != null else 0.0
+			var street = game.station if stage in [4, 7] else null
+			var cleared_at: float = street.elapsed if street != null else 0.0
+			var idle_before_exit: float = street.idle if street != null else 0.0
 			if not await _right_until(game, stage + 1):
 				return false
-			if night != null:
-				var exit_time: float = night.elapsed - cleared_at
-				_expect(is_equal_approx(night.idle, idle_before_exit), "after the night market clears, holding right keeps the hero moving")
-				_expect(exit_time <= 2.0, "holding right leaves the night market within 2 seconds after clearing (%.3f s)" % exit_time)
+			if street != null:
+				var exit_time: float = street.elapsed - cleared_at
+				_expect(is_equal_approx(street.idle, idle_before_exit), "after %s clears, holding right keeps the hero moving" % label)
+				_expect(exit_time <= 2.0, "holding right leaves %s within 2 seconds after clearing (%.3f s)" % [label, exit_time])
 	var expected_hp := 100 if strategy == "skill" else 220
 	var expected_attack: int = [0, 12, 24][["skill", "general", "growth"].find(strategy)]
 	_expect(game.hero.max_hp == expected_hp and game.attack_bonus == expected_attack,
