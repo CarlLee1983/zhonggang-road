@@ -50,3 +50,12 @@ Use the original fighter atlas as a style reference. Give an anthropomorphic Tai
 
 station-traffic.png
 Create a two-cell transparent pixel atlas matching the station backdrop. Left cell shows a teal four-door vintage taxi facing right, with a yellow roof light. Right cell shows a small sidewalk commuter with dark hair, a mustard shirt, indigo trousers and a green tote facing right. Pose a full stride with both legs visible. No text, backdrop, or ground shadow.
+
+plaza-street.png (imagegen, station-street.png as a style reference)
+Ultrawide flat side-view panorama, nostalgic Taichung First Square at dusk. Green-glass mall entrance and scooter parking give way to neon electronics shops and arcade machines, then a blue pedestrian overpass. Keep the curb level and the lower third clear for combat. Crisp pixel art, no HUD or foreground fighters.
+
+night-street.png (imagegen, station-street.png as a style reference)
+Ultrawide flat side-view panorama of 中華路夜市 after dark. Start under the night market entrance sign and red lanterns, then pass a glowing covered market arcade and apartment windows. Keep the curb level and the lower third clear for combat. Crisp pixel art, no HUD or foreground fighters.
+
+neon-speaker.png / runaway-stall.png (imagegen, luggage-cart.png as a style reference)
+Two isolated transparent arcade sprites facing right. A purple anthropomorphic speaker cabinet has cyan subwoofers, angry eyes, a pink equalizer and metal fists. A wheeled orange food cart has a folding striped canopy, angry yellow eyes, a grill and a spatula. Keep the sprite silhouettes distinct and separated.

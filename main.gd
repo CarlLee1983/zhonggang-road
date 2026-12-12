@@ -4,9 +4,8 @@ const Combat = preload("res://combat.gd")
 const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
 const StationView = preload("res://station_view.gd")
-const BACKGROUNDS = [
-	preload("res://assets/plaza.png"), preload("res://assets/river.png"), preload("res://assets/market.png"),
-]
+const RIVER = preload("res://assets/river.png")
+const MARKET = preload("res://assets/market.png")
 const DISTRICTS := [
 	preload("res://assets/district0.png"), preload("res://assets/district1.png"),
 	preload("res://assets/district2.png"), preload("res://assets/district3.png"),
@@ -159,16 +158,22 @@ func _physics_process(dt: float) -> void:
 	var market_phase := game.market.phase if game.market != null else ""
 	var market_dodge := game.market.result_time if game.market != null else 0.0
 	var station_clears := game.station.cleared if game.station != null else 0
+	var rear_notice := game.station.rear_notice if game.station != null else 0.0
 	var station_poses: Array[String] = []
 	if game.station != null:
 		for enemy: Combat.Fighter in targets:
 			station_poses.append(enemy.pose)
 	game.step(dt, move, punch, kick, jump, camera_x)
 	if game.station != null:
+		if rear_notice == 0.0 and game.station.rear_notice > 0.0:
+			sound.cue("street_rear")
 		for i in station_poses.size():
 			var enemy: Combat.Fighter = targets[i]
-			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge"]:
-				sound.cue("station_whoosh")
+			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy"]:
+				sound.cue("street_pulse" if enemy.pose == "pulse" else "station_whoosh")
+				if enemy.pose in ["pulse", "canopy"] and enemy._charge_dodged:
+					station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
+					sound.cue("station_dodge")
 			if station_poses[i] == "charge" and enemy.pose == "idle" and enemy._charge_dodged and not enemy._charge_hit:
 				station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
 				sound.cue("station_dodge")
@@ -186,7 +191,7 @@ func _physics_process(dt: float) -> void:
 			if not hit_shown:
 				_hit(targets[i], "hit")
 				hit_shown = true
-			if stage == 0 and targets[i].hp == 0:
+			if targets[i].pose == "defeated":
 				station_view.defeat(targets[i].pos, targets[i].kind, game.hero.facing)
 				sound.cue("station_defeat")
 	if game.hero.hp < hp:
@@ -250,16 +255,17 @@ func _shake() -> float:
 func _draw_scenery() -> void:
 	if game.station != null:
 		var left := roundf(camera_x) - _shake()
-		station_view.street(scenery, left, elapsed)
+		station_view.street(scenery, left, elapsed, game.stage)
 		if game.station.active:
 			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
 		for enemy: Combat.Fighter in game.enemies:
 			if enemy.pose == "warn":
-				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind == Station.CART_KIND, elapsed)
+				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy._style,
+					Combat.STATION_ROLES.get(enemy._style, {}), elapsed)
 		return
 	if game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
-		scenery.draw_texture_rect(BACKGROUNDS[game.stage - 1], rect, false)
+		scenery.draw_texture_rect(RIVER if game.stage == 2 else MARKET, rect, false)
 	else:
 		var index := game.stage - 4
 		var sheet: Texture2D = DISTRICTS[index / 4]
@@ -289,9 +295,9 @@ func _draw() -> void:
 	actors.append(game.hero)
 	actors.sort_custom(func(a: Combat.Fighter, b: Combat.Fighter) -> bool: return a.pos.y < b.pos.y)
 	for fighter: Combat.Fighter in actors:
-		if fighter.kind == Station.CART_KIND:
+		if fighter.kind >= Station.CART_KIND:
 			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
-			station_view.cart(self, feet, fighter.facing, fighter.pose, elapsed)
+			station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed)
 			var bar := feet + Vector2(-39, -159)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
@@ -452,15 +458,16 @@ func _hud() -> void:
 
 func _draw_station_progress() -> void:
 	var progress := game.station
-	var current := mini(progress.cleared + 1, Station.WAVES.size())
+	var total: int = progress.waves.size()
+	var current := mini(progress.cleared + 1, total)
 	draw_rect(Rect2(442, 19, 396, 74), Color("10152be8"))
-	_center("WAVE %d / %d" % [current, Station.WAVES.size()], 43, 22, GOLD)
-	for i in Station.WAVES.size():
+	_center("WAVE %d / %d" % [current, total], 43, 22, GOLD)
+	for i in total:
 		var x := 456 + 93 * i
 		var active := progress.active and i == progress.cleared
 		var color := MINT if i < progress.cleared else (GOLD if active else Color("b3bfca"))
 		draw_rect(Rect2(x, 53, 83, 4), color if active or i < progress.cleared else Color("546173"))
-		_label(Station.WAVES[i].landmark, Vector2(x, 80), 16, color)
+		_label(progress.waves[i].landmark, Vector2(x, 80), 16, color)
 	var exit_color := MINT if game.state == "clear" else Color("b3bfca")
 	draw_rect(Rect2(735, 53, 89, 4), exit_color if game.state == "clear" else Color("546173"))
 	_label("出口  →", Vector2(746, 80), 16, exit_color)
@@ -469,8 +476,13 @@ func _draw_station_progress() -> void:
 		for i in range(9):
 			var x := 448 + i * 47
 			draw_rect(Rect2(x, 96 + int(i % 3) * 3, 10, 3), Color(MINT, alpha))
-	if progress.active and current == 2:
-		_center("暴走行李車", 215, 24, GOLD)
+	if progress.active:
+		var intro: String = progress.waves[progress.cleared].get("intro", "")
+		if not intro.is_empty() and game.enemies.size() == 1:
+			_center(intro, 215, 24, GOLD)
+	if progress.rear_pending:
+		station_view.rear_arrow(self, 548.0, elapsed)
+		_label("背後增援", Vector2(22, 506), 22, GOLD)
 	if game.state == "clear":
 		var x := 1020.0 + roundf(sin(elapsed * 9.0) * 8)
 		var lit := Color.WHITE if int(elapsed * 6) % 2 == 0 else GOLD

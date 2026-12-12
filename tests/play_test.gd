@@ -79,13 +79,8 @@ func _play(main: Node) -> bool:
 			break
 	_key(KEY_RIGHT, false)
 	_expect(game.stage == 1, "right arrow enters plaza")
-	_key(KEY_J, true)
-	for i in 900:
-		await physics_frame
-		if game.state == "clear":
-			break
-	_expect(game.state == "clear", "punch clears plaza")
-	_key(KEY_J, false)
+	await _fight(game, false)
+	_expect(game.state == "clear", "advancing and fighting clear the three plaza waves")
 	await _right_until(game, 2)
 	await _tap(KEY_E)
 	_expect(not main.shopping, "river interaction requires proximity")
@@ -171,11 +166,11 @@ func _play(main: Node) -> bool:
 
 func _fight(game: RefCounted, boss: bool) -> void:
 	var held: Array[Key] = []
-	for i in 1800:
+	for i in 3600:
 		if game.state != "fight":
 			break
 		if game.enemies.is_empty():
-			if game.stage != 0:
+			if game.station == null:
 				break
 			for key in held:
 				_key(key, false)
@@ -254,7 +249,7 @@ func _campaign(main: Node) -> bool:
 			await _tap(KEY_E)
 			_expect(not main.shopping, "E closes shop at %s" % label)
 		else:
-			if not _expect(game.state == "fight" and (game.enemies.is_empty() if stage == 0 else not game.enemies.is_empty()), "%s opens its encounter" % label):
+			if not _expect(game.state == "fight" and (game.enemies.is_empty() if game.station != null else not game.enemies.is_empty()), "%s opens its encounter" % label):
 				return false
 			await _fight(game, stop.type == "boss")
 			var expected := "won" if stage == Route.STOPS.size() - 1 else "clear"

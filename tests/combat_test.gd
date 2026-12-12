@@ -247,7 +247,7 @@ func _test_campaign() -> bool:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 		if game.stage == 1:
 			break
-	_expect(game.stage == 1 and game.state == "fight" and game.enemies.size() == 3, "right exit reaches the harder plaza encounter")
+	_expect(game.stage == 1 and game.state == "fight" and game.enemies.is_empty(), "plaza starts with room to approach the first landmark")
 	_expect(x_before_exit > 2214.0 and x_before_exit < 2220.0, "the station exit is 1920 pixels from the entrance")
 	_fight_encounter(game)
 	_expect(game.stage == 1 and game.state == "clear" and game.cash == 650 and game.enemies.is_empty(), "defeating the plaza encounter awards its cash and opens the exit")
@@ -427,7 +427,7 @@ func _test_full_campaign() -> bool:
 		else:
 			var boss: bool = stage in boss_stages
 			var expected_count: bool
-			if stage == 0:
+			if game.station != null:
 				expected_count = game.enemies.is_empty()
 			else:
 				expected_count = game.enemies.size() == 1 and game.enemies[0].kind == 3 if boss else game.enemies.size() >= 2
@@ -487,11 +487,11 @@ func _walk_to_exit(game: Combat) -> void:
 
 
 func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false) -> void:
-	for frame in range(1200):
+	for frame in range(3600):
 		if game.state != "fight":
 			return
 		if game.enemies.is_empty():
-			if game.stage == 0:
+			if game.station != null:
 				game.step(FRAME, Vector2.RIGHT, false, false, false)
 				continue
 			return
