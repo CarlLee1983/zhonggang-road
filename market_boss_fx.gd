@@ -46,18 +46,11 @@ static func draw_floor(canvas: CanvasItem, battle: MarketBoss, offset: Vector2) 
 			var wind_x := fposmod(index * 149.0 + battle.time * 970.0, zone.size.x - 68.0)
 			var position := zone.position + Vector2(wind_x, 8.0 + fposmod(index * 23.0, zone.size.y - 16.0))
 			canvas.draw_line(_snap(position), _snap(position + Vector2(60.0, -4.0)), Color(LIT, 0.66), 3.0)
-	var pulse := 0.73 + 0.24 * sin(battle.time * 23.0)
-	var sign_x: int = battle.direction
-	if tornado:
-		sign_x = 0
-	for x in range(ceili(zone.position.x + 18), floori(zone.end.x - 18), 36):
-		var center := Vector2(x, zone.get_center().y)
-		var tint := Color(LIT if live else GOLD, pulse)
-		if tornado:
-			_guidance(canvas, center + Vector2(0, -15), Vector2.UP, tint)
-			_guidance(canvas, center + Vector2(0, 15), Vector2.DOWN, tint)
-		else:
-			_guidance(canvas, center, Vector2(sign_x, 0), tint)
+	if not tornado:
+		for index in range(ceili(zone.size.x / 32.0)):
+			var travel := fposmod(index * 32.0 + battle.time * battle.direction * 155.0, zone.size.x)
+			var dash := Rect2(zone.position.x + travel, zone.get_center().y - 2, 13, 4).intersection(zone)
+			canvas.draw_rect(dash, Color(LIT if live else GOLD, 0.68))
 
 
 static func draw_chief(canvas: CanvasItem, battle: MarketBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
@@ -121,19 +114,13 @@ static func draw_effects(canvas: CanvasItem, battle: MarketBoss, boss, hero, off
 	match battle.phase:
 		"warn":
 			var pulse := 0.78 + sin(battle.time * 20.0) * 0.20
-			var aim := feet + Vector2(sign_x * 42.0, -225)
 			match battle.move:
 				"palms":
-					for index in 2:
-						_guidance(canvas, aim + Vector2(sign_x * index * 17.0, index * 7.0), Vector2(sign_x, 0), Color(LIT, pulse))
+					_particles(canvas, feet + Vector2(sign_x * 45.0, -115), battle.time, LIT, 7)
 				"roundhouse":
 					_arc(canvas, feet + Vector2(0, -75), sign_x, 96, battle.time * 3.0, Color(GOLD, pulse), 4.0)
-					for index in 3:
-						_guidance(canvas, aim + Vector2(sign_x * index * 18.0, 0), Vector2(sign_x, 0), Color(LIT, pulse))
 				"sidekick":
 					_particles(canvas, feet - Vector2(sign_x * 28.0, 8), battle.time, EMBER, 9)
-					_guidance(canvas, aim, Vector2(sign_x, 0), LIT)
-					_guidance(canvas, aim + Vector2(sign_x * 24, 0), Vector2(sign_x, 0), GOLD)
 				"tornado":
 					_spiral(canvas, feet, battle.time, pulse)
 		"active":
@@ -193,16 +180,6 @@ static func _sprite(canvas: CanvasItem, feet: Vector2, column: int, sign_x: int,
 	var frame: Rect2 = FRAMES[column]
 	canvas.draw_texture_rect_region(BOSS, Rect2(Vector2(-PIVOTS[column], -510) * 0.43, frame.size * 0.43), frame, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
-
-
-static func _guidance(canvas: CanvasItem, center: Vector2, toward: Vector2, color: Color) -> void:
-	var side := toward.orthogonal()
-	var points := PackedVector2Array([
-		_snap(center - toward * 5.0 + side * 7.0), _snap(center + toward * 5.0),
-		_snap(center - toward * 5.0 - side * 7.0),
-	])
-	canvas.draw_polyline(points, COAL, 7.0)
-	canvas.draw_polyline(points, color, 3.0)
 
 
 static func _arc(canvas: CanvasItem, center: Vector2, sign_x: int, radius: float, angle: float, color: Color, width: float, span := 1.92) -> void:

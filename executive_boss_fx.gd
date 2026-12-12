@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Props = preload("res://boss_props.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const ATLAS = preload("res://assets/chiefs0.png")
 const FIGHTERS = preload("res://assets/fighters.png")
@@ -46,11 +47,14 @@ static func _lane(canvas: CanvasItem, mark: Rect2, facing: int, color: Color, ti
 		var width := minf(11.0, mark.end.x - x)
 		canvas.draw_rect(Rect2(x, mark.position.y, width, 2), Color(color, 0.86))
 		canvas.draw_rect(Rect2(x, mark.end.y - 2, width, 2), Color(color, 0.86))
-	var step := 32 if slam else 27
-	for x in range(ceili(mark.position.x + 12), floori(mark.end.x - 12), step):
-		var y := mark.get_center().y
-		var opacity := 0.5 + 0.34 * sin(time * 16.0 - x * 0.044 * facing)
-		_chevron(canvas, Vector2(x, y), Vector2.DOWN if slam else Vector2(facing, 0), Color(color, opacity))
+	if slam:
+		var pulse := 0.34 + 0.23 * sin(time * 16.0)
+		canvas.draw_rect(mark.grow(-minf(9.0, mark.size.y / 4.0)), Color(color, pulse))
+	else:
+		for index in range(ceili(mark.size.x / 31.0)):
+			var travel := fposmod(index * 31.0 + time * 165.0 * facing, mark.size.x)
+			var dash := Rect2(mark.position.x + travel, mark.get_center().y - 2, 12, 4).intersection(mark)
+			canvas.draw_rect(dash, Color(color, 0.62))
 
 
 static func _banknote_floor(canvas: CanvasItem, battle: ExecutiveBoss, mark: Rect2, safe: Rect2) -> void:
@@ -64,9 +68,6 @@ static func _banknote_floor(canvas: CanvasItem, battle: ExecutiveBoss, mark: Rec
 	canvas.draw_rect(safe, Color(MINT, 0.21))
 	var boundary_y := safe.end.y - 3.0 if safe.get_center().y < mark.get_center().y else safe.position.y
 	canvas.draw_rect(Rect2(safe.position.x, boundary_y, safe.size.x, 3), MINT)
-	for x in range(ceili(safe.position.x + 12), floori(safe.end.x - 12), 36):
-		var toward := Vector2.UP if safe.get_center().y < mark.get_center().y else Vector2.DOWN
-		_chevron(canvas, Vector2(x, safe.get_center().y), toward, MINT)
 	for y in range(ceili(mark.position.y + 12), floori(mark.end.y - 6), 21):
 		for x in range(ceili(mark.position.x + 10), floori(mark.end.x - 12), 27):
 			var shade := 0.24 + 0.38 * absf(sin(battle.time * 6 + x * 0.019 + y))
@@ -106,6 +107,10 @@ static func draw_chief(canvas: CanvasItem, battle: ExecutiveBoss, boss, offset: 
 				"briefcase":
 					frame = 2
 					tilt = -0.13 if battle.time > ExecutiveBoss.CASE_SWING and battle.time < ExecutiveBoss.CASE_SLAM else 0.18
+					if battle.time >= ExecutiveBoss.CASE_SLAM:
+						var impact := smoothstep(0.0, 0.10, battle.time - ExecutiveBoss.CASE_SLAM)
+						feet.y += 18.0 * (1.0 - impact)
+						tilt += 0.34 * (1.0 - impact)
 				"cards":
 					frame = 2 if weight < 0.54 else 0
 				"banknotes":
@@ -122,6 +127,32 @@ static func draw_chief(canvas: CanvasItem, battle: ExecutiveBoss, boss, offset: 
 	if hit:
 		tint = Color(1.42, 0.68, 0.6)
 	_sprite(canvas, feet, frame, boss.facing, tilt, tint)
+	_draw_case(canvas, battle, feet, frame, boss.facing, tilt, tint)
+
+
+static func _draw_case(canvas: CanvasItem, battle: ExecutiveBoss, feet: Vector2, frame: int,
+		facing: int, tilt: float, tint: Color) -> void:
+	var hands := [Vector2(42, -112), Vector2(41, -111), Vector2(88, -122), Vector2(56, -135)]
+	var grip: Vector2 = hands[frame]
+	var angle := 0.06
+	if battle.move == "briefcase":
+		match battle.phase:
+			"warn":
+				angle = lerpf(0.06, -2.36, smoothstep(0.0, 1.0, _progress(battle)))
+			"active":
+				if battle.time < ExecutiveBoss.CASE_SWING:
+					var sweep := battle.time / ExecutiveBoss.CASE_SWING
+					angle = lerpf(-2.36, -0.63, sweep)
+				elif battle.time < ExecutiveBoss.CASE_SLAM:
+					var lift := smoothstep(ExecutiveBoss.CASE_SWING, ExecutiveBoss.CASE_SLAM, battle.time)
+					angle = lerpf(-0.63, -2.72, lift)
+				else:
+					var slam := smoothstep(ExecutiveBoss.CASE_SLAM, ExecutiveBoss.CASE_SLAM + 0.07, battle.time)
+					angle = lerpf(-2.72, -0.22, slam)
+			"recover":
+				angle = lerpf(-0.22, 0.06, _progress(battle))
+	var attached := _pixel(feet) + (grip * Vector2(facing, 1)).rotated(tilt * facing)
+	Props.briefcase(canvas, attached, (angle + tilt) * facing, facing, tint)
 
 
 static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, offset: Vector2) -> void:
@@ -130,11 +161,6 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 	var weight := _progress(battle)
 	var before_strike := battle.phase == "warn"
 	var striking := battle.phase == "active"
-	if before_strike:
-		var aim := Vector2.DOWN if battle.move == "banknotes" else Vector2(direction, 0)
-		var center := feet + Vector2(59 * direction, -229)
-		for index in 3:
-			_chevron(canvas, center + aim * (index * 17 + 5 * weight), aim, PEARL if index == int(weight * 6.0) % 3 else GOLD)
 	if before_strike or striking:
 		match battle.move:
 			"shoe":
@@ -145,7 +171,7 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 					_slash(canvas, feet + Vector2(0, -38), direction, 125.0, weight, GOLD)
 					_chips(canvas, feet + Vector2(52 * direction, -31), battle.time, GOLD, 12)
 			"briefcase":
-				_case_move(canvas, battle, feet, offset, direction, before_strike)
+				_case_impact(canvas, battle, offset, direction)
 			"cards":
 				if before_strike:
 					for index in 3:
@@ -160,7 +186,6 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 			var angle := battle.time * 5.1 + index * TAU / 3.0
 			_spark(canvas, feet + Vector2(cos(angle) * 36, -223 + sin(angle) * 10), 7 + 3 * sin(angle), PEARL)
 		if battle.move in ["briefcase", "banknotes"]:
-			_case(canvas, feet + Vector2(39 * direction, -41), 0.18 * direction)
 			for index in 3:
 				var rise := fmod(battle.time * 31 + index * 8, 29.0)
 				_block(canvas, feet + Vector2((22 + index * 10) * direction, -150 - rise), Vector2(6, 4), Color(PEARL, 1.0 - rise / 29.0))
@@ -173,26 +198,17 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 	_feedback(canvas, battle, hero, offset)
 
 
-static func _case_move(canvas: CanvasItem, battle: ExecutiveBoss, feet: Vector2, offset: Vector2, direction: float, warning: bool) -> void:
-	var weight := _progress(battle)
-	if warning:
-		var lift := smoothstep(0.0, 1.0, weight)
-		var center := feet + Vector2((47 - 56 * lift) * direction, -80 - 122 * lift)
-		_case(canvas, center, direction * (-0.22 - lift * 0.69))
-		_spark(canvas, center + Vector2(17 * direction, -8), 5 + lift * 7, PEARL)
-	elif battle.time < ExecutiveBoss.CASE_SWING:
-		var swing := battle.time / ExecutiveBoss.CASE_SWING
-		_case(canvas, feet + Vector2((64 + 13 * swing) * direction, -122 + 39 * swing), direction * (-0.3 + swing))
-		_slash(canvas, battle.origin - offset + Vector2(0, -72), direction, 211, swing, GOLD)
-	elif battle.time < ExecutiveBoss.CASE_SLAM:
-		var lift := smoothstep(ExecutiveBoss.CASE_SWING, ExecutiveBoss.CASE_SLAM, battle.time)
-		_case(canvas, feet + Vector2((50 - 25 * lift) * direction, -84 - 130 * lift), -0.34 * direction)
-	else:
+static func _case_impact(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2, direction: float) -> void:
+	if battle.phase != "active":
+		return
+	if battle.time < ExecutiveBoss.CASE_SWING:
+		var sweep := battle.time / ExecutiveBoss.CASE_SWING
+		_slash(canvas, battle.origin - offset + Vector2(0, -72), direction, 211, sweep, GOLD)
+	elif battle.time >= ExecutiveBoss.CASE_SLAM:
 		var age := battle.time - ExecutiveBoss.CASE_SLAM
 		var mark := battle.danger_zones()[1]
 		var center := _local(mark, offset).get_center() + Vector2(31 * direction, 0)
-		_case(canvas, feet + Vector2(75 * direction, -26), 0.7 * direction)
-		_spark(canvas, center, 43 * (1.0 - age / 0.24), PEARL)
+		_spark(canvas, center, 43 * maxf(0.0, 1.0 - age / 0.24), PEARL)
 		_chips(canvas, center, age, ROSE, 22)
 
 
@@ -260,21 +276,6 @@ static func _sprite(canvas: CanvasItem, feet: Vector2, frame: int, facing: int, 
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func _case(canvas: CanvasItem, center: Vector2, rotation: float) -> void:
-	canvas.draw_set_transform(_pixel(center), rotation)
-	canvas.draw_rect(Rect2(-13, -29, 26, 14), INK)
-	canvas.draw_rect(Rect2(-9, -26, 18, 3), GOLD)
-	canvas.draw_rect(Rect2(-35, -20, 70, 42), INK)
-	canvas.draw_rect(Rect2(-31, -17, 62, 35), Color("75435c"))
-	canvas.draw_rect(Rect2(-31, -17, 60, 8), Color("bd7381"))
-	canvas.draw_rect(Rect2(-28, -4, 57, 3), Color("3d283f"))
-	canvas.draw_rect(Rect2(-27, 13, 53, 3), Color("3d283f"))
-	for latch in [-21, 17]:
-		canvas.draw_rect(Rect2(latch, -8, 6, 11), GOLD)
-		canvas.draw_rect(Rect2(latch, -8, 3, 5), PEARL)
-	canvas.draw_set_transform(Vector2.ZERO)
-
-
 static func _card(canvas: CanvasItem, center: Vector2, angle: float, color: Color, opacity: float) -> void:
 	canvas.draw_set_transform(_pixel(center), angle)
 	canvas.draw_rect(Rect2(-14, -8, 28, 16), Color(INK, opacity))
@@ -294,15 +295,6 @@ static func _slash(canvas: CanvasItem, center: Vector2, direction: float, radius
 			arc.append(_pixel(center + Vector2(direction * cos(angle) * r, sin(angle) * r * 0.46)))
 		var tint := PEARL if layer == 1 else color
 		canvas.draw_polyline(arc, Color(tint, (1.0 - weight * 0.78) * (1.0 - layer * 0.16)), 9.0 - layer * 2.0)
-
-
-static func _chevron(canvas: CanvasItem, point: Vector2, direction: Vector2, color: Color) -> void:
-	var cross := direction.orthogonal()
-	var a := _pixel(point - direction * 4 + cross * 5)
-	var b := _pixel(point + direction * 3)
-	var c := _pixel(point - direction * 4 - cross * 5)
-	canvas.draw_polyline(PackedVector2Array([a, b, c]), Color(INK, color.a), 6)
-	canvas.draw_polyline(PackedVector2Array([a, b, c]), color, 3)
 
 
 static func _spark(canvas: CanvasItem, point: Vector2, radius: float, color: Color) -> void:

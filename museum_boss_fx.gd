@@ -23,7 +23,6 @@ static func draw_floor(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) 
 
 	var zone := Rect2(battle.zone.position - offset, battle.zone.size)
 	var live := battle.phase == "active"
-	var toward := Vector2(battle.direction, 0)
 	if not live or battle.move != "stomp":
 		canvas.draw_rect(zone, Color(INK, 0.53 if not live else 0.31))
 		for x in range(ceili(zone.position.x), ceili(zone.end.x), 22):
@@ -33,9 +32,11 @@ static func draw_floor(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) 
 		for x: float in [zone.position.x, zone.end.x - 3.0]:
 			canvas.draw_rect(Rect2(x, zone.position.y, 3, zone.size.y), Color(GOLD, 0.86))
 	if not live:
-		var pulse := 0.6 + 0.35 * sin(battle.time * 18)
-		for x in range(ceili(zone.position.x + 20), floori(zone.end.x - 20), 36):
-			_chevron(canvas, Vector2(x, zone.get_center().y), toward, Color(BONE, pulse))
+		var distance := fposmod(battle.time * 210.0, zone.size.x)
+		if battle.direction < 0:
+			distance = zone.size.x - distance
+		var front := Rect2(zone.position.x + distance - 18, zone.position.y, 36, zone.size.y)
+		canvas.draw_rect(front.intersection(zone), Color(GOLD, 0.23))
 		return
 
 	match battle.move:
@@ -170,11 +171,6 @@ static func draw_effects(canvas: CanvasItem, battle: MuseumBoss, boss, hero, off
 	var progress := clampf(battle.time / maxf(battle.duration(), 0.001), 0, 1)
 	match battle.phase:
 		"warn":
-			var arrow_direction := Vector2.DOWN if battle.move in ["stomp", "meteors"] else Vector2(sign_x, 0)
-			var marker := feet + Vector2(sign_x * 83.0, -294.0)
-			for index in 3:
-				_chevron(canvas, marker + arrow_direction * (index * 16 + 5 * progress), arrow_direction,
-					BONE if index == int(battle.time * 11) % 3 else GOLD)
 			if battle.move == "meteors":
 				_fragments(canvas, feet - Vector2(0, 156), battle.time, BONE, 20)
 		"active":
@@ -309,17 +305,6 @@ static func _arc(canvas: CanvasItem, center: Vector2, facing: float, radius: flo
 		var theta := -1.4 + angle + index * 2.2 / 15.0
 		points.append(_pixel(center + Vector2(facing * radius * cos(theta), radius * 0.36 * sin(theta))))
 	canvas.draw_polyline(points, Color(EARTH, tint.a), 9)
-	canvas.draw_polyline(points, tint, 4)
-
-
-static func _chevron(canvas: CanvasItem, point: Vector2, direction: Vector2, tint: Color) -> void:
-	var side := direction.orthogonal() * 10.0
-	var points := PackedVector2Array([
-		_pixel(point - direction * 7.0 + side),
-		_pixel(point + direction * 7.0),
-		_pixel(point - direction * 7.0 - side),
-	])
-	canvas.draw_polyline(points, INK, 10)
 	canvas.draw_polyline(points, tint, 4)
 
 

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
+const MobPixelArt = preload("res://mob_pixel_art.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
 const STREET = preload("res://assets/station-street.png")
@@ -35,8 +36,8 @@ func evade(feet: Vector2, direction: int) -> void:
 	_evade_time = 0.24
 
 
-func defeat(feet: Vector2, kind: int, direction: int) -> void:
-	bursts.append({"feet": feet, "kind": kind, "direction": direction, "age": 0.0})
+func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool) -> void:
+	bursts.append({"feet": feet, "kind": kind, "direction": direction, "style": style, "elite": elite, "age": 0.0})
 
 
 func tick(dt: float) -> void:
@@ -125,13 +126,6 @@ func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, 
 	for x in range(-int(rear), int(front) - 8, 17):
 		for y in [-lane, lane - 3]:
 			canvas.draw_rect(Rect2(x, y, 10, 3), SMOKE)
-	var travel := fposmod(time * 48, 24)
-	for x in range(5, int(front) - 36, 42):
-		var base := Vector2(x + travel, 0).round()
-		for pixel in range(4):
-			var corner := base + Vector2((3 - pixel) * 4, pixel * 3)
-			canvas.draw_rect(Rect2(corner, Vector2(5, 3)), GOLD)
-			canvas.draw_rect(Rect2(corner.x, -corner.y, 5, 3), GOLD)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
@@ -145,10 +139,6 @@ func _cargo_warning(canvas: CanvasItem, feet: Vector2, facing: int, time: float)
 		var color := GOLD if int(time * 16.0) % 4 == x % 4 else SMOKE
 		canvas.draw_rect(Rect2(x, -lane, 12, 3), color)
 		canvas.draw_rect(Rect2(x, lane - 3, 12, 3), color)
-	for i in range(5):
-		var x := start + 21 + i * 56 + fposmod(time * 65.0, 36.0)
-		canvas.draw_line(Vector2(x, -9), Vector2(x + 10, 0), GOLD, 4)
-		canvas.draw_line(Vector2(x + 10, 0), Vector2(x, 9), GOLD, 4)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
@@ -256,11 +246,15 @@ func _loader(canvas: CanvasItem, feet: Vector2, elite: bool, facing: int, pose: 
 		lift = 10.0 * roundf(sin(progress * PI))
 	var bob := roundf(absf(sin(time * 18.0)) * 4.0) if pose == "walk" else 0.0
 	var tilt := -0.11 if tell else (0.14 if pose in ["throw", "punch"] else 0.0)
+	if pose == "hurt":
+		tilt = -0.18
 	canvas.draw_set_transform(feet.round() - Vector2(0, bob), tilt * facing, Vector2(facing, 1))
 	var tint := Color("ffc0aa") if pose == "hurt" else Color.WHITE
-	_loader_body(canvas, elite, tint, lift)
+	var piston := 9 if pose == "punch" and forks else (5 if pose == "throw" else 0)
+	var tread := int(time * 22.0) % 5 if pose == "walk" else 0
+	MobPixelArt.loader(canvas, elite, lift, piston, tread, not tell or int(time * 16.0) % 2 == 0, tint)
 	if tell and not forks:
-		_cardboard(canvas, Vector2(81, -69 - lift).round())
+		_cardboard(canvas, Vector2(81, -46 - lift).round())
 	elif pose == "throw":
 		for i in range(4):
 			canvas.draw_rect(Rect2(82 + i * 12, -42 - i * 4, 10, 3), SMOKE)
@@ -272,56 +266,12 @@ func _loader(canvas: CanvasItem, feet: Vector2, elite: bool, facing: int, pose: 
 		heavy_debris(canvas, feet, lift / 33.0)
 
 
-func _loader_body(canvas: CanvasItem, elite: bool, tint: Color, lift := 0.0) -> void:
-	var base := (Color("903c6b") if elite else Color("a67539")) * tint
-	var plate := (Color("db634f") if elite else Color("e4b94d")) * tint
-	var lit := (Color("ffcb89") if elite else Color("fff0a0")) * tint
-	var steel := Color("6e7893") * tint
-	var hub := Color("26233c") * tint
-	canvas.draw_rect(Rect2(-60, -32, 126, 33), INK * tint)
-	canvas.draw_rect(Rect2(-54, -28, 113, 24), hub)
-	for x in range(-48, 58, 13):
-		canvas.draw_rect(Rect2(x, -23, 8, 12), steel)
-	canvas.draw_colored_polygon(PackedVector2Array([
-		Vector2(-62, -30), Vector2(-62, -79), Vector2(-46, -94), Vector2(32, -94),
-		Vector2(55, -72), Vector2(55, -26), Vector2(-45, -26),
-	]), INK * tint)
-	canvas.draw_colored_polygon(PackedVector2Array([
-		Vector2(-55, -35), Vector2(-55, -76), Vector2(-42, -87), Vector2(29, -87),
-		Vector2(48, -68), Vector2(48, -33), Vector2(-41, -33),
-	]), base)
-	canvas.draw_rect(Rect2(-46, -74, 83, 12), plate)
-	canvas.draw_rect(Rect2(-42, -80, 67, 6), lit)
-	canvas.draw_rect(Rect2(-33, -58, 65, 13), hub)
-	for i in range(5):
-		canvas.draw_rect(Rect2(-27 + i * 11, -56, 7, 8), lit if i % 2 == 0 else plate)
-	canvas.draw_rect(Rect2(-12, -126, 52, 50), INK * tint)
-	canvas.draw_rect(Rect2(-5, -120, 36, 33), steel)
-	canvas.draw_rect(Rect2(0, -115, 28, 22), hub)
-	canvas.draw_rect(Rect2(6, -111, 8, 13), lit)
-	canvas.draw_rect(Rect2(20, -111, 8, 13), lit)
-	canvas.draw_rect(Rect2(42, -103, 17, 73), INK * tint)
-	canvas.draw_rect(Rect2(47, -99, 7, 65), steel)
-	for y in [-47.0, -31.0]:
-		canvas.draw_rect(Rect2(50, y - lift, 58, 11), INK * tint)
-		canvas.draw_rect(Rect2(54, y - lift + 2, 53, 4), lit)
-	if elite:
-		canvas.draw_colored_polygon(PackedVector2Array([
-			Vector2(-58, -82), Vector2(-81, -87), Vector2(-73, -52), Vector2(-49, -44),
-		]), INK * tint)
-		canvas.draw_rect(Rect2(-73, -79, 19, 9), plate)
-		canvas.draw_rect(Rect2(-63, -68, 15, 7), lit)
-		canvas.draw_rect(Rect2(-18, -137, 34, 11), INK * tint)
-		canvas.draw_rect(Rect2(-13, -134, 24, 6), lit)
-		canvas.draw_rect(Rect2(18, -137, 17, 10), plate)
-
-
-func _draw_local_texture(canvas: CanvasItem, kind: int, tint: Color) -> void:
+func _draw_local_texture(canvas: CanvasItem, kind: int, tint: Color, elite := false) -> void:
 	if kind >= Station.PATROL_KIND:
-		StreetEnemiesView.texture(canvas, kind, tint)
+		StreetEnemiesView.texture(canvas, kind, tint, elite)
 		return
 	if kind in [Station.LOADER_KIND, Station.ELITE_KIND]:
-		_loader_body(canvas, kind == Station.ELITE_KIND, tint)
+		MobPixelArt.loader(canvas, kind == Station.ELITE_KIND, 0.0, 0, 0, true, tint)
 		return
 	var texture: Texture2D = CART if kind == Station.CART_KIND else (SPEAKER if kind == Station.SPEAKER_KIND else STALL)
 	var width := 159.0 if kind == Station.SPEAKER_KIND else 173.0
@@ -370,9 +320,9 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 		canvas.draw_set_transform(origin.round(), direction * age * 1.9, Vector2(-direction, 1))
 		var tint := Color(1.0, 0.83, 0.70, 1.0 - age)
 		if burst.kind >= Station.CART_KIND:
-			_draw_local_texture(canvas, burst.kind, tint)
+			_draw_local_texture(canvas, burst.kind, tint, burst.elite)
 		else:
-			canvas.draw_texture_rect_region(FIGHTERS, Rect2(-90, -166, 180, 180), Rect2(0, burst.kind * 362, 362, 362), tint)
+			StreetEnemiesView.human_texture(canvas, burst.kind, burst.style, 0, age, tint)
 		canvas.draw_set_transform(Vector2.ZERO)
 		for i in 9:
 			var ray := Vector2.RIGHT.rotated(i * TAU / 9.0)

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Props = preload("res://boss_props.gd")
 const Battle = preload("res://chapter_boss.gd")
 const SHEETS := [preload("res://assets/chiefs0.png"), preload("res://assets/chiefs1.png")]
 const FIGHTERS = preload("res://assets/fighters.png")
@@ -25,42 +26,35 @@ static func draw_floor(canvas: CanvasItem, battle: Battle, offset: Vector2) -> v
 		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.37))
 		var refuge := _local(battle.safe_lane, offset)
 		canvas.draw_rect(refuge, Color(MINT, 0.22))
-		for x in range(ceili(refuge.position.x + 20), floori(refuge.end.x - 12), 32):
-			var toward := 1.0 if refuge.get_center().y > 600.0 else -1.0
-			_arrow(canvas, Vector2(x, refuge.get_center().y), Vector2(0, toward), MINT)
+		_floor_edge(canvas, refuge, MINT, 0.94)
 	for part: Dictionary in battle.strike_tells():
 		var zone := _local(part.mark, offset)
 		var hue := color if part.group == 0 else WHITE
-		_floor_pattern(canvas, zone, part, battle, hue, live)
+		_floor_pattern(canvas, zone, part, battle, offset, hue, live)
 		var area := _local(battle.strike_area(part), offset)
 		if area.has_area():
 			canvas.draw_rect(area, Color(hue, 0.38 if part.damage > 0 else 0.13))
 			_floor_edge(canvas, area, hue, 0.92)
 
 
-static func _floor_pattern(canvas: CanvasItem, zone: Rect2, part: Dictionary, battle: Battle, color: Color, live: bool) -> void:
+static func _floor_pattern(canvas: CanvasItem, zone: Rect2, part: Dictionary, battle: Battle,
+		offset: Vector2, color: Color, live: bool) -> void:
 	canvas.draw_rect(zone, Color(INK, 0.24 if live else 0.41))
 	_floor_edge(canvas, zone, color, 0.47 if live else 0.88)
-	var drop: bool = part.effect in ["box", "geyser", "collapse", "slam"]
-	var drift: Vector2 = (part.to - part.from).normalized()
-	var direction := Vector2.DOWN if drop else (drift if drift != Vector2.ZERO else Vector2(battle.direction, 0))
-	if part.effect == "vortex":
-		direction = Vector2.ZERO
-	var center := zone.get_center()
 	var travel: Vector2 = part.to - part.from
-	var slanted := absf(travel.x) > 1.0 and absf(travel.y) > 1.0
-	for x in range(ceili(zone.position.x + 14), floori(zone.end.x - 12), 32):
-		var alpha := (0.42 if live else 0.82) * (0.73 + 0.27 * sin(battle.time * 13 - x * 0.025))
-		if direction == Vector2.ZERO:
-			_arrow(canvas, Vector2(x, center.y), Vector2(signf(center.x - x), 0), Color(color, alpha))
-		else:
-			var y: float = center.y
-			if slanted:
-				var edge := inverse_lerp(zone.position.x, zone.end.x, float(x)) - 0.5
-				y += edge * travel.y * signf(travel.x)
-			_arrow(canvas, Vector2(x, y), direction, Color(color, alpha))
-		if drop and zone.size.y > 48.0:
-			_block(canvas, Vector2(x, zone.position.y + 12), Vector2(5, 4), Color(color, alpha))
+	if not live and travel.length_squared() > 1.0:
+		# A translucent footprint travels along the actual strike path, including diagonal passes.
+		var lead := fposmod(battle.time * 1.8, 1.0)
+		for echo in range(2, -1, -1):
+			var fraction := maxf(0.0, lead - 0.09 * echo)
+			var center: Vector2 = part.from + travel * fraction - offset
+			var sweep := Rect2(center - part.size * 0.5, part.size).intersection(zone)
+			if sweep.has_area():
+				canvas.draw_rect(sweep, Color(color, (0.18 - 0.035 * echo) * sin(lead * PI)))
+	if part.effect in ["box", "geyser", "collapse", "slam", "vortex"]:
+		var pulse := 0.35 + 0.28 * sin(battle.time * 14.0)
+		for x in range(ceili(zone.position.x + 12), floori(zone.end.x - 8), 24):
+			_block(canvas, Vector2(x, zone.get_center().y), Vector2(7, 3), Color(color, pulse))
 
 
 static func _floor_edge(canvas: CanvasItem, zone: Rect2, color: Color, alpha: float) -> void:
@@ -119,6 +113,7 @@ static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2
 	if hit:
 		tint = Color(1.4, 0.69, 0.61)
 	_sprite(canvas, battle.chapter, feet, frame, boss.facing, tilt, tint)
+	_draw_equipment(canvas, battle, feet, frame, boss.facing, tilt, weight, offset)
 
 
 static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset: Vector2) -> void:
@@ -130,8 +125,6 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 	match battle.phase:
 		"warn":
 			_charge(canvas, battle, feet, weight, color, light)
-		"active":
-			_tool(canvas, battle, feet, weight, light)
 		"recover":
 			var top := feet - Vector2(0, 225)
 			for index in 3:
@@ -141,7 +134,6 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 				for index in 4:
 					var drift := fposmod(battle.time * 25 + index * 7, 29.0)
 					_block(canvas, feet + Vector2((index - 1.5) * 15, -133 - drift), Vector2(5, 4), Color(light, 1.0 - drift / 29.0))
-			_tool(canvas, battle, feet, 1.0 - weight, color)
 		"enrage":
 			_phase_change(canvas, battle, feet, weight, color, light)
 	if battle.phase in ["warn", "active"]:
@@ -166,7 +158,6 @@ static func _phase_change(canvas: CanvasItem, battle: Battle, feet: Vector2, wei
 				var splash := feet + Vector2((index - 2) * (17 + 26 * weight), 7)
 				_water(canvas, splash, power * (52 + (index % 2) * 22), Color(color, power), Color(light, power))
 		8:
-			_tool(canvas, battle, feet, power, color)
 			for index in range(battle.tier):
 				_spark(canvas, feet + Vector2((index - 1) * 47, -154 + index * 19), power * (15 + index * 4), light)
 	var rings := 5 if battle.chapter == 6 else 3
@@ -179,7 +170,6 @@ static func _phase_change(canvas: CanvasItem, battle: Battle, feet: Vector2, wei
 
 static func _charge(canvas: CanvasItem, battle: Battle, feet: Vector2, weight: float, color: Color, light: Color) -> void:
 	var facing := battle.direction
-	_tool(canvas, battle, feet, weight, light)
 	if battle.move == "counter":
 		var front := feet + Vector2(facing * 54, -110)
 		for index in 3:
@@ -194,45 +184,109 @@ static func _charge(canvas: CanvasItem, battle: Battle, feet: Vector2, weight: f
 		for index in 4:
 			_arc(canvas, feet - Vector2(0, index * 25), 37 + weight * 37 + index * 11,
 				weight * 5.0 + index * 0.8, 2.8, 0.28, Color(color, 0.5 + weight * 0.38), 4)
-	for index in 3:
-		var point := feet + Vector2(facing * (39 + index * 17), -211 - (index % 2) * 6)
-		_arrow(canvas, point, Vector2(facing, 0), WHITE if index == int(weight * 8) % 3 else light)
 
 
-static func _tool(canvas: CanvasItem, battle: Battle, feet: Vector2, weight: float, color: Color) -> void:
-	var facing := float(battle.direction)
+static func _draw_equipment(canvas: CanvasItem, battle: Battle, feet: Vector2, frame: int, facing: int,
+		tilt: float, weight: float, offset: Vector2) -> void:
 	var winding := battle.phase == "warn"
+	var striking := battle.phase == "active"
+	var recovering := battle.phase == "recover"
+	var angle := 1.03
 	match battle.chapter:
-		4, 7:
-			var wrench := battle.chapter == 4
-			var lift := weight if winding else 1.0 - weight
-			var angle := facing * (-1.06 - lift * 0.88 if winding else 0.56 - lift * 1.18)
-			if battle.move == "wrench_spin" and not winding:
-				angle = facing * weight * TAU
-			var handle := feet + Vector2((55 - 18 * lift) * facing, -97 - 40 * lift)
-			canvas.draw_set_transform(_pixel(handle), angle, Vector2(facing, 1))
-			canvas.draw_rect(Rect2(-15, -6, 95 if wrench else 134, 13), INK)
-			canvas.draw_rect(Rect2(-12, -3, 88 if wrench else 128, 6), Color("adc4d1") if wrench else Color("c2874e"))
-			if wrench:
-				canvas.draw_rect(Rect2(57, -16, 19, 32), color)
-				canvas.draw_rect(Rect2(74, -16, 16, 10), color)
-				canvas.draw_rect(Rect2(74, 6, 16, 10), color)
-			else:
-				canvas.draw_rect(Rect2(82, -14, 42, 28), INK)
-				canvas.draw_rect(Rect2(85, -10, 35, 19), color)
-				canvas.draw_rect(Rect2(86, -10, 30, 3), WHITE)
-			canvas.draw_set_transform(Vector2.ZERO)
+		4:
+			var hands := [Vector2(53, -120), Vector2(47, -132), Vector2(93, -141), Vector2(57, -154)]
+			var grip := _socket(feet, hands[frame], facing, tilt, 0.95)
+			if battle.move == "tire" and (winding or striking):
+				if winding or not _released(battle, "tire"):
+					Props.tire(canvas, grip + Vector2(23 * facing, -15 * weight), weight * facing, facing)
+				return
+			if winding:
+				angle = lerpf(1.03, -1.90, weight)
+			elif striking:
+				match battle.move:
+					"wrench_spin":
+						angle = -1.90 + TAU * weight
+					"machine_combo":
+						angle = 0.26 - 1.8 * sin(weight * TAU) * sin(weight * TAU)
+					_:
+						angle = lerpf(-0.52, 0.72, smoothstep(0, 0.36, weight))
+			elif recovering:
+				angle = lerpf(0.72, 1.03, weight)
+			Props.wrench(canvas, grip, (tilt + angle) * facing, facing, 0.95)
+		6:
+			if winding and battle.move in ["wind_blade", "gust"]:
+				var hands := [Vector2(53, -117), Vector2(50, -111), Vector2(97, -124), Vector2(62, -141)]
+				var grip := _socket(feet, hands[frame], facing, tilt, 0.95)
+				_wind_edge(canvas, grip + Vector2(16 * facing, 0), facing, 22.0 + 30.0 * weight, 0.72 + 0.28 * weight)
+		7:
+			var hands := [Vector2(54, -123), Vector2(51, -116), Vector2(92, -135), Vector2(59, -153)]
+			var grip := _socket(feet, hands[frame], facing, tilt, 0.95)
+			if battle.move == "anchor" and (winding or striking):
+				if not striking or not _released(battle, "anchor"):
+					Props.anchor(canvas, grip, (-0.15 - 0.95 * weight if winding else 0.0) * facing, facing, false)
+				else:
+					_draw_tether(canvas, battle, grip, offset, "anchor")
+				return
+			if winding:
+				angle = lerpf(1.03, -1.32, weight)
+			elif striking:
+				angle = lerpf(-0.44, 0.72, weight)
+			elif recovering:
+				angle = lerpf(0.72, 1.03, weight)
+			Props.oar(canvas, grip, (tilt + angle) * facing, facing, 0.95)
 		8:
-			var shoulder := feet + Vector2(facing * 33, -151)
-			var reach := shoulder + Vector2(facing * (33 + 48 * weight), -18 - 53 * weight)
-			canvas.draw_line(_pixel(shoulder), _pixel(reach), INK, 17)
-			canvas.draw_line(_pixel(shoulder), _pixel(reach), color, 10)
-			_block(canvas, reach, Vector2(14, 14), WHITE)
-			canvas.draw_line(_pixel(reach), _pixel(reach + Vector2(0, 31 + 12 * weight)), WHITE, 2)
-			_arc(canvas, reach + Vector2(3, 28 + 12 * weight), 10, 0.0, PI, 1.0, color, 4)
-		_:
-			if battle.is_ultimate():
-				_spark(canvas, feet + Vector2(facing * 63, -125), 12 + weight * 14, color)
+			if not (winding or striking or recovering or battle.phase == "enrage"):
+				return
+			var boom_joints := [Vector2(-60, -187), Vector2(-42, -184), Vector2(-48, -186), Vector2(-31, -194)]
+			var joint := _socket(feet, boom_joints[frame], facing, tilt, 1.10)
+			var load := weight if winding else (1.0 - weight if recovering else 1.0)
+			var reach := lerpf(81, 154, load)
+			var aim := lerpf(-1.32, -0.52, load)
+			if striking and battle.move == "arm_sweep":
+				aim = lerpf(-0.70, 0.40, weight)
+			var eye := Props.boom(canvas, joint, aim * facing, facing, reach, 8.0 + load * 14.0)
+			if battle.move != "hook" or not striking or not _released(battle, "hook"):
+				Props.anchor(canvas, eye, sin(weight * PI) * -0.28 * facing, facing, true)
+			else:
+				_draw_tether(canvas, battle, eye, offset, "hook")
+
+
+static func _released(battle: Battle, effect: String) -> bool:
+	var release := INF
+	var end := 0.0
+	for part: Dictionary in battle.strike_tells():
+		if part.effect == effect:
+			release = minf(release, part.at)
+			end = maxf(end, part.at + part.length)
+	return battle.time >= release and battle.time < end
+
+
+static func _draw_tether(canvas: CanvasItem, battle: Battle, socket: Vector2, offset: Vector2, effect: String) -> void:
+	var rest := socket
+	var color: Color = PALETTES[battle.chapter][0]
+	for part: Dictionary in battle.strike_tells():
+		if part.effect != effect:
+			continue
+		var head := _local(battle.strike_area(part), offset)
+		if head.has_area():
+			_chain(canvas, socket, head.get_center() - Vector2(0, 52), color)
+			return
+		if battle.time >= part.at + part.length:
+			rest = part.to - offset - Vector2(0, 52)
+	if rest != socket:
+		_chain(canvas, socket, rest, color)
+		Props.anchor(canvas, rest, -0.5 * battle.direction, battle.direction, effect == "hook")
+
+
+static func _socket(feet: Vector2, local: Vector2, facing: int, tilt: float, factor: float) -> Vector2:
+	return _pixel(feet) + (local * Vector2(facing, 1) * factor).rotated(tilt * facing)
+
+
+static func _wind_edge(canvas: CanvasItem, center: Vector2, facing: int, radius: float, power: float) -> void:
+	var angle := -1.28 if facing > 0 else 1.86
+	_arc(canvas, center, radius, angle, 2.65, 1.57, Color("24666b", power), 12)
+	_arc(canvas, center, radius, angle, 2.65, 1.57, Color("81e4c3", power), 6)
+	_arc(canvas, center, radius - 6, angle + 0.13, 1.95, 1.57, Color("eaffd0", power), 3)
 
 
 static func _draw_strikes(canvas: CanvasItem, battle: Battle, offset: Vector2, color: Color, light: Color) -> void:
@@ -253,12 +307,10 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, offset: Vector2, c
 			"box", "collapse":
 				_chips(canvas, center, due, color, 18)
 			"tire":
-				_tire(canvas, front, progress * TAU * 3.0, light)
+				Props.tire(canvas, front, progress * TAU * 3.0 * facing, facing)
 			"anchor", "hook":
-				var head := front - Vector2(0, 13)
-				var base := battle.origin - offset - Vector2(0, 109)
-				_chain(canvas, base, head, color)
-				_anchor(canvas, head, light, part.effect == "hook")
+				var head := front - Vector2(0, 24)
+				Props.anchor(canvas, head, -0.5 * facing, facing, part.effect == "hook")
 			"geyser":
 				_water(canvas, center, 100.0 * sin(progress * PI), color, light)
 			"wave":
@@ -268,6 +320,9 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, offset: Vector2, c
 				_crate(canvas, front, Vector2(75, 53), color)
 				for index in 4:
 					_block(canvas, center - Vector2(facing * index * 19, -12), Vector2(9, 4), light)
+			"wind":
+				_wind_edge(canvas, front, facing, minf(live.size.x * 0.44, 58.0), 1.0 - progress * 0.36)
+				_chips(canvas, center, due, light, 7)
 			"vortex":
 				var count := 7 if battle.is_ultimate() else 1
 				for column in count:
@@ -340,31 +395,13 @@ static func _fist(canvas: CanvasItem, point: Vector2, facing: int, color: Color)
 		_block(canvas, point + Vector2(10 * facing, -6 + index * 6), Vector2(7, 4), Color(WHITE, color.a))
 
 
-static func _tire(canvas: CanvasItem, pos: Vector2, angle: float, light: Color) -> void:
-	canvas.draw_set_transform(_pixel(pos), angle)
-	var outline := PackedVector2Array([Vector2(-21, -11), Vector2(-11, -21), Vector2(11, -21), Vector2(21, -11),
-		Vector2(21, 11), Vector2(11, 21), Vector2(-11, 21), Vector2(-21, 11), Vector2(-21, -11)])
-	canvas.draw_polyline(outline, INK, 13)
-	canvas.draw_polyline(outline, Color("757889"), 5)
-	canvas.draw_line(Vector2(-16, 0), Vector2(16, 0), light, 4)
-	canvas.draw_line(Vector2(0, -16), Vector2(0, 16), light, 4)
-	canvas.draw_set_transform(Vector2.ZERO)
-
-
 static func _chain(canvas: CanvasItem, from: Vector2, to: Vector2, color: Color) -> void:
-	for index in 14:
-		var point := from.lerp(to, index / 14.0)
-		point.y += sin(PI * index / 14.0) * 18
-		_block(canvas, point, Vector2(8 if index % 2 else 5, 5), color)
-
-
-static func _anchor(canvas: CanvasItem, pos: Vector2, color: Color, hook: bool) -> void:
-	_block(canvas, pos, Vector2(10, 43), INK)
-	_block(canvas, pos, Vector2(5, 39), WHITE)
-	_block(canvas, pos + Vector2(0, -12), Vector2(24, 5), color)
-	_arc(canvas, pos + Vector2(0, 12), 21, 0.0, PI if not hook else 2.45, 0.53, color, 6)
-	for side in ([-1] if hook else [-1, 1]):
-		_arrow(canvas, pos + Vector2(side * 21, 4), Vector2.UP, WHITE)
+	var links := maxi(1, ceili(from.distance_to(to) / 10.0))
+	for index in range(links + 1):
+		var fraction := float(index) / links
+		var point := from.lerp(to, fraction) + Vector2(0, 15.0 * sin(fraction * PI))
+		_block(canvas, point, Vector2(9, 6), INK)
+		_block(canvas, point, Vector2(6, 3 if index % 2 else 2), color)
 
 
 static func _water(canvas: CanvasItem, point: Vector2, height: float, color: Color, light: Color) -> void:
@@ -390,15 +427,22 @@ static func _cracks(canvas: CanvasItem, area: Rect2, age: float, light: Color) -
 
 
 static func _crate(canvas: CanvasItem, pos: Vector2, size: Vector2, color: Color) -> void:
-	_block(canvas, pos, size, Color(INK, color.a))
-	_block(canvas, pos, size - Vector2(8, 8), color)
-	var ribs := int(size.x / 13)
-	for index in ribs:
-		var x := pos.x - size.x * 0.5 + 10 + index * 12
-		_block(canvas, Vector2(x, pos.y), Vector2(3, size.y - 13), Color(INK, color.a * 0.46))
-	for x in [-1, 1]:
-		for y in [-1, 1]:
-			_block(canvas, pos + (size * 0.5 - Vector2(8, 8)) * Vector2(x, y), Vector2(7, 6), Color(WHITE, color.a))
+	var corner := _pixel(pos - size * 0.5)
+	var opacity := color.a
+	canvas.draw_rect(Rect2(corner, size), Color(INK, opacity))
+	canvas.draw_rect(Rect2(corner + Vector2(4, 4), size - Vector2(8, 8)), Color(color.darkened(0.26), opacity))
+	canvas.draw_rect(Rect2(corner + Vector2(5, 5), Vector2(size.x - 10, 7)), Color(color, opacity))
+	canvas.draw_rect(Rect2(corner + Vector2(5, size.y - 11), Vector2(size.x - 10, 6)), Color(INK, opacity * 0.72))
+	for x in range(11, floori(size.x - 8), 12):
+		canvas.draw_rect(Rect2(corner + Vector2(x, 12), Vector2(6, size.y - 24)), Color(color, opacity))
+		canvas.draw_rect(Rect2(corner + Vector2(x + 5, 12), Vector2(2, size.y - 24)), Color(INK, opacity * 0.62))
+	var plate := corner + Vector2(14, 16)
+	canvas.draw_rect(Rect2(plate, Vector2(15, 8)), Color(INK, opacity))
+	canvas.draw_rect(Rect2(plate + Vector2(2, 2), Vector2(11, 4)), Color(WHITE, opacity))
+	for x: float in [5.0, size.x - 12.0]:
+		for y: float in [5.0, size.y - 11.0]:
+			canvas.draw_rect(Rect2(corner + Vector2(x, y), Vector2(7, 6)), Color(WHITE, opacity))
+			canvas.draw_rect(Rect2(corner + Vector2(x + 2, y + 2), Vector2(3, 2)), Color(INK, opacity))
 
 
 static func _feedback(canvas: CanvasItem, battle: Battle, hero, offset: Vector2) -> void:
@@ -440,14 +484,6 @@ static func _arc(canvas: CanvasItem, point: Vector2, radius: float, angle: float
 		var sweep := angle + index * spread / 12.0
 		arc.append(_pixel(point + Vector2(cos(sweep), sin(sweep) * depth) * radius))
 	canvas.draw_polyline(arc, color, width)
-
-
-static func _arrow(canvas: CanvasItem, point: Vector2, aim: Vector2, color: Color) -> void:
-	var cross := aim.orthogonal() * 5
-	var back := point - aim * 4
-	var tip := _pixel(point + aim * 5)
-	canvas.draw_line(_pixel(back + cross), tip, color, 3)
-	canvas.draw_line(tip, _pixel(back - cross), color, 3)
 
 
 static func _chips(canvas: CanvasItem, point: Vector2, age: float, color: Color, count: int) -> void:

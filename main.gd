@@ -17,6 +17,7 @@ const MuseumFx = preload("res://museum_boss_fx.gd")
 const ExecutiveFx = preload("res://executive_boss_fx.gd")
 const ChapterBossFx = preload("res://chapter_boss_fx.gd")
 const STALL_X := 930.0
+const HeroView = preload("res://hero_view.gd")
 const SHEET = preload("res://assets/fighters.png")
 const VOLUME_LABELS := ["主音量", "背景音樂", "戰鬥音效", "環境音效"]
 const INK = Color("151831")
@@ -59,6 +60,7 @@ var spark := Vector2.ZERO
 var transition := 0.0
 var wait_for_release := false
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
+var _attack_tap := ""
 
 func _ready() -> void:
 	add_child(sound)
@@ -115,7 +117,16 @@ func _set_scene_music(retry: bool = false) -> void:
 	sound.set_scene(stop.chapter, mode, retry)
 
 
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("punch"):
+		_attack_tap = "punch"
+	elif event.is_action_pressed("kick"):
+		_attack_tap = "kick"
+
+
 func _physics_process(dt: float) -> void:
+	var attack_tap := _attack_tap
+	_attack_tap = ""
 	queue_redraw()
 	scenery.queue_redraw()
 	chief.queue_redraw()
@@ -194,13 +205,22 @@ func _physics_process(dt: float) -> void:
 		sound.set_shop_open(true)
 		sound.cue("rest")
 		return
-	# Retain a short tap through impact freeze and the current action's recovery.
-	for key: String in buffered:
-		buffered[key] = maxf(0, buffered[key] - dt)
-		if Input.is_action_just_pressed(key):
-			buffered[key] = 0.28
 	# Cleared street space remains traversable during the final hit effect.
-	if impact > 0.115 and (game.station == null or game.station.active):
+	var frozen := impact > 0.115 and (game.station == null or game.station.active)
+	# Attack recovery and queued attacks pause together during hit-stop.
+	for key: String in buffered:
+		if not frozen or key == "hop":
+			buffered[key] = maxf(0, buffered[key] - dt)
+	match attack_tap:
+		"punch":
+			buffered.punch = 0.28
+			buffered.kick = 0.0
+		"kick":
+			buffered.kick = 0.28
+			buffered.punch = 0.0
+	if Input.is_action_just_pressed("hop"):
+		buffered.hop = 0.28
+	if frozen:
 		if game.station != null:
 			game.station.tick(dt, game.hero.pos.x, game.hero.pos.x)
 		return
@@ -291,7 +311,7 @@ func _physics_process(dt: float) -> void:
 				_hit(targets[i], "kick" if game.hero.pose == "kick" else "punch")
 				hit_shown = true
 			if targets[i].pose == "defeated":
-				station_view.defeat(targets[i].pos, targets[i].kind, game.hero.facing)
+				station_view.defeat(targets[i].pos, targets[i].kind, game.hero.facing, targets[i]._style, targets[i].elite)
 				sound.cue("station_defeat")
 	if game.hero.hp < hp:
 		_hit(game.hero, "hurt")
@@ -424,6 +444,12 @@ func _adjust_volume() -> void:
 func _hit(target: Combat.Fighter, cue: String) -> void:
 	spark = target.pos + Vector2(target.facing * 38, -92)
 	impact = 0.16
+	if cue == "punch":
+		var step := game.hero.punch_step
+		# Give the three contacts one, two, and three frozen frames at 60 Hz.
+		impact += (step - 1) / 60.0
+		if step == 2:
+			spark.y -= 16.0
 	sound.cue(cue)
 
 func _shake() -> float:
@@ -515,11 +541,18 @@ func _draw() -> void:
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
 			if fighter.pose == "entry":
 				_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
-		elif fighter.kind != 3:
-			var offset := Vector2(roundf(camera_x) - shake, 0)
-			_draw_actor(fighter, offset)
+		elif fighter == game.hero:
+			_draw_hero(fighter, Vector2(roundf(camera_x) - shake, 0))
+		elif fighter.kind in [1, 2]:
+			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
+			StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
 			if fighter.has_armor():
-				station_view.armor_sparks(self, fighter.pos - offset, fighter.facing, elapsed)
+				station_view.armor_sparks(self, feet, fighter.facing, elapsed)
+			var bar := feet + Vector2(-38, -187)
+			draw_rect(Rect2(bar, Vector2(76, 11)), INK)
+			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * fighter.hp / fighter.max_hp, 7)), Color("ff644b"))
+			if fighter.pose == "warn":
+				_label("!", bar + Vector2(31, -5), 36, GOLD)
 		elif game.market != null:
 			MarketFx.draw_effects(self, game.market, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0), elapsed)
 		elif game.museum != null:
@@ -529,48 +562,22 @@ func _draw() -> void:
 		elif game.chapter_boss != null:
 			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
 	if impact > 0:
-		var center := spark - Vector2(camera_x, 0)
+		var center := spark - Vector2(roundf(camera_x) - shake, 0)
+		var strength := clampf(impact / 0.18, 0.0, 1.0)
+		var inner_radius := lerpf(49.0, 20.0, strength)
+		var outer_radius := lerpf(56.0, 53.0, strength)
+		var width := lerpf(1.0, 3.0, strength)
 		for i in 9:
 			var ray := Vector2.RIGHT.rotated(i * TAU / 9.0)
-			draw_line(center + ray * (48 - impact * 260), center + ray * (70 - 140 * impact), GOLD if i % 2 else Color.WHITE, ceilf(impact * 50))
+			var color := Color(GOLD if i % 2 else Color.WHITE, sqrt(strength))
+			draw_line(center + ray * inner_radius, center + ray * outer_radius, color, width, true)
 	_hud()
 	if transition > 0:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
 
-func _draw_actor(f: Combat.Fighter, offset: Vector2) -> void:
-	var feet := f.pos.round() - offset
-	var stride := sin(elapsed * 19 + f.kind)
-	var col := 0
-	var bob := roundf(sin(elapsed * 5 + f.kind) * 2)
-	var tilt := 0.0
-	match f.pose:
-		"walk", "jump":
-			col = 1 if stride > -0.45 or f.height > 0 else 0
-			bob = absf(stride) * 5
-		"kick": col = 3
-		"punch": col = 2
-		"warn": tilt = -0.16
-		"hurt": tilt = -0.32
-		"knocked_down":
-			tilt = -1.17
-			bob = -35
-	var origin := feet - Vector2(0, f.height + bob)
-	draw_set_transform(feet, 0, Vector2(1, 0.17))
-	draw_circle(Vector2.ZERO, 62 - f.height * 0.24, Color("15112699"))
-	draw_set_transform(origin, tilt * f.facing, Vector2(f.facing, 1))
-	var tint := Color.WHITE
-	if f.pose == "hurt" or (f.invuln > 0 and int(elapsed * 14) % 2 == 0):
-		tint = Color(1.5, 0.62, 0.62, 0.8)
-	var frame := Rect2(col * 362, f.kind * 362, 362, 362)
-	var anchor: float = [90, 90, 79, 61][col]
-	draw_texture_rect_region(SHEET, Rect2(-anchor, -166, 180, 180), frame, tint)
-	draw_set_transform(Vector2.ZERO)
-	if f.kind in [1, 2]:
-		var bar := origin + Vector2(-38, -187)
-		draw_rect(Rect2(bar, Vector2(76, 11)), INK)
-		draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * f.hp / f.max_hp, 7)), Color("ff644b"))
-		if f.pose == "warn":
-			_label("!", bar + Vector2(31, -5), 36, GOLD)
+func _draw_hero(f: Combat.Fighter, offset: Vector2) -> void:
+	HeroView.draw_hero(self, f.pos.round() - offset, f, elapsed)
+
 
 func _draw_chief() -> void:
 	if game.enemies.is_empty() or game.enemies[0].kind != 3:

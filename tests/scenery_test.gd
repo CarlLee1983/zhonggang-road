@@ -68,8 +68,26 @@ func _run() -> void:
 			_left = 76
 			_expect(_covered(await _image()), "%s covers the fixed arena with hit shake" % stop_name)
 	await _check_elite_entry()
+	_canvas.draw.disconnect(_draw_scenery)
+	_canvas.draw.connect(_draw_warnings)
+	var warnings := await _image()
+	for y in [200, 400, 600]:
+		var interior := warnings.get_region(Rect2i(372, y - 13, 60, 26))
+		var quiet := true
+		for x in 60:
+			for row in 26:
+				var opacity := interior.get_pixel(x, row).a
+				if opacity < 0.2 or opacity > 0.6:
+					quiet = false
+		_expect(quiet, "warning lane at %d has a clear interior without arrows" % y)
 	print("Scenery: 18 stops, 6 continuous streets with backtracking and elite entry, %d failures" % _failures)
 	quit(int(_failures > 0))
+
+
+func _draw_warnings() -> void:
+	_street.warning(_canvas, Vector2(340, 200), 0, 1, 1, "melee", {}, 0)
+	_street.warning(_canvas, Vector2(340, 400), 0, 1, Combat.Station.CART_KIND, "dash", {}, 0)
+	_street.warning(_canvas, Vector2(340, 600), 0, 1, Combat.Station.LOADER_KIND, "loader", {}, 0)
 
 
 func _check_elite_entry() -> void:

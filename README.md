@@ -21,6 +21,8 @@
 | 接受援助 | 同場連敗三次後可按 E 滿血重試，該場受到傷害降低 15% |
 | 從車站重新開始 | R，清除本輪進度 |
 
+連按或長按 J，命中後依序打出左拳、右拳、上勾拳。揮空、被擋、受擊、改用重踢或停頓太久，下次會從左拳開始。敵人出招前，留意身體動作與地面的範圍邊線。
+
 八章共有 28 站，包括 10 場街戰、9 個補給點與 9 位頭目。前兩章每站街戰三波，第三至第五章四波，第六至第八章五波。往右走到地標會觸發增援，交戰時仍可退回已清場的路段。看到 GO → 後持續往右即可過關。背後出現方向箭頭時，留意即將進場的敵人。
 
 每波清場立即得 $60、回復最多 5 HP。街戰通關額外得 $120、回復最多 10 HP，擊敗菁英另有 $50。街戰失敗後重回本站第一波，保留同一輪敵人編排，還原進站時的金錢、能力與補給效果，生命至少回復至上限的 70%。
@@ -58,18 +60,23 @@
 
 ## 驗證
 
-從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。街景測試需要圖形視窗，會檢查第三至八章的 18 站畫面與街道折返。全程鍵盤測試分別採用不購物、選擇性購物、買齊永久升級三種玩法。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
+從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。主角、小怪、頭目與街景的畫面測試需要圖形視窗。街景測試會檢查第三至八章的 18 站畫面與街道折返。全程鍵盤測試分別採用不購物、選擇性購物、買齊永久升級三種玩法。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
 
 ```sh
 godot --headless --import
 godot --headless --script tests/camera_test.gd
 godot --headless --script tests/route_test.gd
 godot --headless --script tests/combat_test.gd
+godot --headless --script tests/combo_test.gd
+godot --headless --fixed-fps 60 --script tests/combo_input_test.gd
 godot --headless --script tests/music_test.gd
 godot --headless --script tests/font_test.gd
 godot --headless --script tests/chapter_boss_test.gd
 godot --headless --fixed-fps 60 --script tests/ending_test.gd
 godot --mute-audio --script tests/scenery_test.gd
+godot --mute-audio --script tests/hero_visual_test.gd
+godot --mute-audio --script tests/mob_visual_test.gd
+godot --mute-audio --script tests/boss_visual_test.gd
 godot --headless --fixed-fps 60 --script tests/play_test.gd
 godot --path .
 ```
