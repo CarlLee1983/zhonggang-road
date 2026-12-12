@@ -26,31 +26,17 @@ static func draw_floor(canvas: CanvasItem, battle: MarketBoss, offset: Vector2) 
 	var live := battle.is_live()
 	var swept := live and battle.move == "sidekick"
 	canvas.draw_rect(zone, Color(COAL, 0.52 if live and not swept else 0.44))
-	var margin := 4.0
-	var stripe := LIT if live and not swept else Color(GOLD, 0.87)
-	# Broken, inset edges keep the exact lane readable through feet and particles.
-	for x in range(ceili(zone.position.x), ceili(zone.end.x), 20):
-		var width := minf(12.0, zone.end.x - x)
-		canvas.draw_rect(Rect2(x, zone.position.y, width, margin), stripe)
-		canvas.draw_rect(Rect2(x, zone.end.y - margin, width, margin), stripe)
-	if not tornado:
-		for x: float in [zone.position.x, zone.end.x - margin]:
-			canvas.draw_rect(Rect2(x, zone.position.y, margin, zone.size.y), stripe)
+	var edge := LIT if live and not swept else Color(GOLD, 0.87)
+	var outline := zone.grow(-1.0)
+	if outline.has_area():
+		canvas.draw_rect(outline, edge, false, 2.0)
 	if swept:
 		var sweep := Rect2(battle.live_zone().position - offset, battle.live_zone().size)
-		canvas.draw_rect(sweep, Color(GOLD, 0.33))
-		var front_x := sweep.end.x - margin if battle.direction > 0 else sweep.position.x
-		canvas.draw_rect(Rect2(front_x, sweep.position.y, margin, sweep.size.y), LIT)
-	if tornado and live:
-		for index in 17:
-			var wind_x := fposmod(index * 149.0 + battle.time * 970.0, zone.size.x - 68.0)
-			var position := zone.position + Vector2(wind_x, 8.0 + fposmod(index * 23.0, zone.size.y - 16.0))
-			canvas.draw_line(_snap(position), _snap(position + Vector2(60.0, -4.0)), Color(LIT, 0.66), 3.0)
-	if not tornado:
-		for index in range(ceili(zone.size.x / 32.0)):
-			var travel := fposmod(index * 32.0 + battle.time * battle.direction * 155.0, zone.size.x)
-			var dash := Rect2(zone.position.x + travel, zone.get_center().y - 2, 13, 4).intersection(zone)
-			canvas.draw_rect(dash, Color(LIT if live else GOLD, 0.68))
+		if sweep.has_area():
+			canvas.draw_rect(sweep, Color(GOLD, 0.33))
+			var sweep_outline := sweep.grow(-1.0)
+			if sweep_outline.has_area():
+				canvas.draw_rect(sweep_outline, LIT, false, 2.0)
 
 
 static func draw_chief(canvas: CanvasItem, battle: MarketBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:

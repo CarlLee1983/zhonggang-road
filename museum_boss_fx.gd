@@ -26,25 +26,17 @@ static func draw_floor(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) 
 	var live := battle.phase == "active"
 	if not live or battle.move != "stomp":
 		canvas.draw_rect(zone, Color(INK, 0.53 if not live else 0.31))
-		for x in range(ceili(zone.position.x), ceili(zone.end.x), 22):
-			var width := minf(15.0, zone.end.x - x)
-			for y: float in [zone.position.y, zone.end.y - 3.0]:
-				canvas.draw_rect(Rect2(x, y, width, 3), Color(GOLD, 0.8))
-		for x: float in [zone.position.x, zone.end.x - 3.0]:
-			canvas.draw_rect(Rect2(x, zone.position.y, 3, zone.size.y), Color(GOLD, 0.86))
+		var outline := zone.grow(-1.0)
+		if outline.has_area():
+			canvas.draw_rect(outline, Color(GOLD, 0.86), false, 2.0)
 	if not live:
-		var distance := fposmod(battle.time * 210.0, zone.size.x)
-		if battle.direction < 0:
-			distance = zone.size.x - distance
-		var front := Rect2(zone.position.x + distance - 18, zone.position.y, 36, zone.size.y)
-		canvas.draw_rect(front.intersection(zone), Color(GOLD, 0.23))
 		return
 
 	match battle.move:
 		"tail":
 			canvas.draw_rect(zone, Color(GOLD, 0.20))
 		"pounce":
-			_live_front(canvas, battle.pounce_front(), offset, battle.direction)
+			_live_front(canvas, battle.pounce_front(), offset)
 			var feet := battle.pounce_position() - offset
 			var lift := 78.0 * sin(battle.time / battle.duration() * PI)
 			for index in range(4, 0, -1):
@@ -52,17 +44,18 @@ static func draw_floor(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) 
 				_sprite(canvas, feet - Vector2(battle.direction * trail, lift - 5.0 * index), 3,
 					battle.direction, 0.14, Color(GOLD, (5 - index) * 0.09))
 		"stomp":
-			_live_front(canvas, battle.wave_front(), offset, battle.direction)
+			_live_front(canvas, battle.wave_front(), offset)
 			_draw_cracks(canvas, battle, offset)
 
 
-static func _live_front(canvas: CanvasItem, front: Rect2, offset: Vector2, direction: int) -> void:
+static func _live_front(canvas: CanvasItem, front: Rect2, offset: Vector2) -> void:
 	if not front.has_area():
 		return
 	var rect := Rect2(front.position - offset, front.size)
-	var edge := rect.position.x if direction < 0 else rect.end.x - 4.0
 	canvas.draw_rect(rect, Color(EARTH, 0.53))
-	canvas.draw_rect(Rect2(edge, rect.position.y, 4, rect.size.y), BONE)
+	var outline := rect.grow(-1.0)
+	if outline.has_area():
+		canvas.draw_rect(outline, BONE, false, 2.0)
 
 
 static func _draw_cracks(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) -> void:

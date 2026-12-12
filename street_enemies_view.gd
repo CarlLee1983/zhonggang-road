@@ -170,7 +170,10 @@ static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float, sta
 		canvas.draw_set_transform(feet, 0, Vector2(1, Station.BROADCAST_RADII.y / Station.BROADCAST_RADII.x))
 		canvas.draw_circle(Vector2.ZERO, Station.BROADCAST_RADII.x, Color(INK, 0.44))
 		canvas.draw_set_transform(Vector2.ZERO)
-		_ring(canvas, feet, Station.BROADCAST_RADII, IVORY, time, 48)
+		var edge := PackedVector2Array()
+		for i in 49:
+			edge.append(feet + Vector2.RIGHT.rotated(TAU * i / 48.0) * Station.BROADCAST_RADII)
+		canvas.draw_polyline(edge, IVORY, 3.0)
 		return
 	var strike := Combat.street_attack(foe.street_move)
 	var travel := Combat.charge_speed(foe) * Combat.charge_time(foe)
@@ -196,11 +199,6 @@ static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float, sta
 		_lane(canvas, feet + Vector2(turn * foe.facing, rise), foe.facing, 0, reach - turn, lane, 0.0)
 	else:
 		_lane(canvas, feet, foe.facing, -back, reach, lane, 0.0)
-	if foe.street_move == "container":
-		for i in 8:
-			var x := fposmod(i * 35.0 + time * 89.0, reach) * foe.facing
-			var y := sin(i * 2.3) * (lane - 7.0)
-			canvas.draw_rect(Rect2((feet + Vector2(x, y - 7.0)).round(), Vector2(5, 5)), GOLD)
 
 
 static func quake(canvas: CanvasItem, feet: Vector2, direction: int, time: float) -> void:
@@ -224,8 +222,9 @@ static func _lane(canvas: CanvasItem, feet: Vector2, direction: int, start: floa
 	canvas.draw_colored_polygon(PackedVector2Array([
 		Vector2(start, -lane), Vector2(end, rise - lane), Vector2(end, rise + lane), Vector2(start, lane),
 	]), Color(INK, 0.40))
-	for x in range(ceili(start), floori(end) - 4, 14):
-		var y := roundf(rise * (x - start) / maxf(1.0, end - start))
-		canvas.draw_rect(Rect2(x, y - lane, 8, 3), IVORY)
-		canvas.draw_rect(Rect2(x, y + lane - 3, 8, 3), IVORY)
+	for edge: float in [-lane, lane - 3.0]:
+		canvas.draw_colored_polygon(PackedVector2Array([
+			Vector2(start, edge), Vector2(end, rise + edge),
+			Vector2(end, rise + edge + 3.0), Vector2(start, edge + 3.0),
+		]), IVORY)
 	canvas.draw_set_transform(Vector2.ZERO)

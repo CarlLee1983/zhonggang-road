@@ -72,8 +72,12 @@ func _run() -> void:
 	await _check_elite_entry()
 	_canvas.draw.disconnect(_draw_scenery)
 	_canvas.draw.connect(_draw_warnings)
+	_elapsed = 0.0
 	var warnings := await _image()
-	for y in [200, 400, 600]:
+	_elapsed = 0.2
+	var later := await _image()
+	_expect(warnings.get_data() == later.get_data(), "street warning bands stay fixed through wind-up")
+	for y in [200, 350, 470, 600]:
 		var interior := warnings.get_region(Rect2i(372, y - 13, 60, 26))
 		var quiet := true
 		for x in 60:
@@ -82,6 +86,13 @@ func _run() -> void:
 				if opacity < 0.2 or opacity > 0.6:
 					quiet = false
 		_expect(quiet, "warning lane at %d has a clear interior without arrows" % y)
+	for row in [Vector2i(350, int(Combat.Station.CART_LANE)), Vector2i(470, int(Combat.Station.CART_LANE)),
+			Vector2i(600, int(Combat.Station.BOX_LANE))]:
+		for y in [row.x - row.y + 1, row.x + row.y - 2]:
+			var continuous := true
+			for x in range(372, 432):
+				continuous = continuous and warnings.get_pixel(x, y).a > 0.82
+			_expect(continuous, "street warning edge is continuous at %d" % y)
 	print("Scenery: original city hall, 18 other stops, 6 continuous streets with backtracking and elite entry, %d failures" % _failures)
 	quit(int(_failures > 0))
 
@@ -108,9 +119,10 @@ func _draw_original_hall() -> void:
 
 
 func _draw_warnings() -> void:
-	_street.warning(_canvas, Vector2(340, 200), 0, 1, 1, "melee", {}, 0)
-	_street.warning(_canvas, Vector2(340, 400), 0, 1, Combat.Station.CART_KIND, "dash", {}, 0)
-	_street.warning(_canvas, Vector2(340, 600), 0, 1, Combat.Station.LOADER_KIND, "loader", {}, 0)
+	_street.warning(_canvas, Vector2(340, 200), 0, 1, 1, "melee", {})
+	_street.warning(_canvas, Vector2(340, 350), 0, 1, Combat.Station.CART_KIND, "dash", {})
+	_street.warning(_canvas, Vector2(340, 470), 0, 1, 1, "dash", {})
+	_street.warning(_canvas, Vector2(340, 600), 0, 1, Combat.Station.LOADER_KIND, "loader", {})
 
 
 func _check_elite_entry() -> void:

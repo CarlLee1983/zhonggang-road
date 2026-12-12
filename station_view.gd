@@ -84,17 +84,6 @@ func _sign_lights(canvas: CanvasItem, at: Vector2, tint: Color, time: float) -> 
 		canvas.draw_rect(Rect2(at + Vector2(i * 13, 0), Vector2(4, 4)), Color(tint, flicker))
 
 
-func rear_arrow(canvas: CanvasItem, y: float, time: float) -> void:
-	var intensity := 0.62 + 0.38 * sin(time * 31)
-	canvas.draw_rect(Rect2(14, y - 29, 68, 60), Color(INK, 0.93))
-	for i in 7:
-		var x := 22 + i * 4
-		var rise := i * 3
-		canvas.draw_rect(Rect2(x, y - rise, 5, 4), Color(GOLD, intensity))
-		canvas.draw_rect(Rect2(x, y + rise, 5, 4), Color(GOLD, intensity))
-	canvas.draw_rect(Rect2(47, y, 16, 4), Color(GOLD, intensity))
-
-
 func gate(canvas: CanvasItem, x: float, time: float) -> void:
 	var opacity := 0.36 + sin(time * 8) * 0.10
 	for y in range(523, 680, 17):
@@ -102,19 +91,19 @@ func gate(canvas: CanvasItem, x: float, time: float) -> void:
 		canvas.draw_rect(Rect2(x, y, 9, 4), Color(GOLD, opacity))
 
 
-func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, kind: int, role: String, strike: Dictionary, time: float, right := Station.ENEMY_RIGHT, enemy_left := Station.START_X) -> void:
+func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, kind: int, role: String, strike: Dictionary, right := Station.ENEMY_RIGHT, enemy_left := Station.START_X) -> void:
 	var feet := world_feet - Vector2(left, 0)
 	if kind == Station.SPEAKER_KIND:
 		canvas.draw_set_transform(feet, 0, Vector2(1, Station.PULSE_RADII.y / Station.PULSE_RADII.x))
 		canvas.draw_circle(Vector2.ZERO, Station.PULSE_RADII.x, Color(INK, 0.44))
 		canvas.draw_set_transform(Vector2.ZERO)
-		for i in 60:
-			var point := (feet + Vector2.RIGHT.rotated(TAU * i / 60.0) * Station.PULSE_RADII).round()
-			var bright := int(time * 18) % 6 == i % 6
-			canvas.draw_rect(Rect2(point - Vector2(3, 2), Vector2(6, 4)), MINT if bright else Color("b3abc0"))
+		var edge := PackedVector2Array()
+		for i in 61:
+			edge.append(feet + Vector2.RIGHT.rotated(TAU * i / 60.0) * Station.PULSE_RADII)
+		canvas.draw_polyline(edge, MINT, 3.0)
 		return
 	if role == "loader":
-		_cargo_warning(canvas, feet, facing, time)
+		_cargo_warning(canvas, feet, facing)
 		return
 	var is_cart := kind == Station.CART_KIND
 	var charging := is_cart or role == "dash"
@@ -123,22 +112,19 @@ func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, 
 	var lane := Station.CART_LANE if charging else float(strike.get("lane", Station.MELEE_LANE))
 	canvas.draw_set_transform(feet.round(), 0, Vector2(facing, 1))
 	canvas.draw_rect(Rect2(-rear, -lane, front + rear, lane * 2), Color(0.07, 0.09, 0.18, 0.35))
-	for x in range(-int(rear), int(front) - 8, 17):
-		for y in [-lane, lane - 3]:
-			canvas.draw_rect(Rect2(x, y, 10, 3), SMOKE)
+	for y: float in [-lane, lane - 3]:
+		canvas.draw_rect(Rect2(-rear, y, front + rear, 3), SMOKE)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-func _cargo_warning(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
+func _cargo_warning(canvas: CanvasItem, feet: Vector2, facing: int) -> void:
 	var start := Station.BOX_OFFSET - Station.BOX_HALF_WIDTH
 	var length := Station.BOX_RANGE + Station.BOX_HALF_WIDTH * 2.0
 	var lane := Station.BOX_LANE
 	canvas.draw_set_transform(feet.round(), 0, Vector2(facing, 1))
 	canvas.draw_rect(Rect2(start, -lane, length, lane * 2), Color(INK, 0.42))
-	for x in range(int(start), int(start + length) - 12, 18):
-		var color := GOLD if int(time * 16.0) % 4 == x % 4 else SMOKE
-		canvas.draw_rect(Rect2(x, -lane, 12, 3), color)
-		canvas.draw_rect(Rect2(x, lane - 3, 12, 3), color)
+	for y: float in [-lane, lane - 3]:
+		canvas.draw_rect(Rect2(start, y, length, 3), SMOKE)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

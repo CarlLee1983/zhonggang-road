@@ -26,44 +26,44 @@ static func draw_floor(canvas: CanvasItem, battle: Battle, offset: Vector2) -> v
 		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.37))
 		var refuge := _local(battle.safe_lane, offset)
 		canvas.draw_rect(refuge, Color(MINT, 0.22))
-		_floor_edge(canvas, refuge, MINT, 0.94)
+		_floor_edge(canvas, refuge, Color(MINT, 0.94))
 	for part: Dictionary in battle.strike_tells():
 		var zone := _local(part.mark, offset)
 		var hue := color if part.group == 0 else WHITE
-		_floor_pattern(canvas, zone, part, battle, offset, hue, live)
+		var fill := Color(INK, 0.24 if live else 0.41)
+		var edge := Color(hue, 0.47 if live else 0.88)
+		if part.from.y != part.to.y and part.from.x != part.to.x:
+			_diagonal_lane(canvas, part, offset, zone, fill, edge)
+		elif zone.has_area():
+			canvas.draw_rect(zone, fill)
+			_floor_edge(canvas, zone, edge)
 		var area := _local(battle.strike_area(part), offset)
 		if area.has_area():
 			canvas.draw_rect(area, Color(hue, 0.38 if part.damage > 0 else 0.13))
-			_floor_edge(canvas, area, hue, 0.92)
+			_floor_edge(canvas, area, Color(hue, 0.92))
 
 
-static func _floor_pattern(canvas: CanvasItem, zone: Rect2, part: Dictionary, battle: Battle,
-		offset: Vector2, color: Color, live: bool) -> void:
-	canvas.draw_rect(zone, Color(INK, 0.24 if live else 0.41))
-	_floor_edge(canvas, zone, color, 0.47 if live else 0.88)
-	var travel: Vector2 = part.to - part.from
-	if not live and travel.length_squared() > 1.0:
-		# A translucent footprint travels along the actual strike path, including diagonal passes.
-		var lead := fposmod(battle.time * 1.8, 1.0)
-		for echo in range(2, -1, -1):
-			var fraction := maxf(0.0, lead - 0.09 * echo)
-			var center: Vector2 = part.from + travel * fraction - offset
-			var sweep := Rect2(center - part.size * 0.5, part.size).intersection(zone)
-			if sweep.has_area():
-				canvas.draw_rect(sweep, Color(color, (0.18 - 0.035 * echo) * sin(lead * PI)))
-	if part.effect in ["box", "geyser", "collapse", "slam", "vortex"]:
-		var pulse := 0.35 + 0.28 * sin(battle.time * 14.0)
-		for x in range(ceili(zone.position.x + 12), floori(zone.end.x - 8), 24):
-			_block(canvas, Vector2(x, zone.get_center().y), Vector2(7, 3), Color(color, pulse))
+static func _diagonal_lane(canvas: CanvasItem, part: Dictionary, offset: Vector2, zone: Rect2,
+		fill: Color, edge: Color) -> void:
+	# A sliding hitbox sweeps the convex hull of its two endpoints, not the whole bounding box.
+	var corners := PackedVector2Array()
+	var clip := PackedVector2Array()
+	for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
+		var delta: Vector2 = (corner - Vector2(0.5, 0.5)) * part.size
+		corners.append(part.from + delta - offset)
+		corners.append(part.to + delta - offset)
+		clip.append(zone.position + corner * zone.size)
+	var hull := Geometry2D.convex_hull(corners)
+	for polygon in Geometry2D.intersect_polygons(hull, clip):
+		canvas.draw_colored_polygon(polygon, fill)
+		polygon.append(polygon[0])
+		canvas.draw_polyline(polygon, edge, 2.0)
 
 
-static func _floor_edge(canvas: CanvasItem, zone: Rect2, color: Color, alpha: float) -> void:
-	for x in range(ceili(zone.position.x), ceili(zone.end.x), 17):
-		var width := minf(10.0, zone.end.x - x)
-		if width <= 0:
-			continue
-		canvas.draw_rect(Rect2(x, zone.position.y, width, 2), Color(color, alpha))
-		canvas.draw_rect(Rect2(x, zone.end.y - 2, width, 2), Color(color, alpha))
+static func _floor_edge(canvas: CanvasItem, zone: Rect2, color: Color) -> void:
+	var outline := zone.grow(-1.0)
+	if outline.has_area():
+		canvas.draw_rect(outline, color, false, 2.0)
 
 
 static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
@@ -176,11 +176,7 @@ static func _charge(canvas: CanvasItem, battle: Battle, feet: Vector2, weight: f
 			_arc(canvas, front, 24 + weight * 9 + index * 8, -1.45 if facing > 0 else 1.69, 2.7, 1.70,
 				Color(light, 0.9 - index * 0.18), 3)
 		return
-	if battle.chapter in [3, 5]:
-		for index in 4:
-			var skid := feet + Vector2(-facing * (25 + index * 19), -index * 10)
-			_block(canvas, skid, Vector2(12 + index * 4, 4), Color(color, weight * (1.0 - index * 0.16)))
-	elif battle.chapter == 6:
+	if battle.chapter == 6:
 		for index in 4:
 			_arc(canvas, feet - Vector2(0, index * 25), 37 + weight * 37 + index * 11,
 				weight * 5.0 + index * 0.8, 2.8, 0.28, Color(color, 0.5 + weight * 0.38), 4)

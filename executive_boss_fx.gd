@@ -28,33 +28,24 @@ static func draw_floor(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector
 		match battle.move:
 			"briefcase":
 				var strike := battle.time < ExecutiveBoss.CASE_SWING if index == 0 else battle.time >= ExecutiveBoss.CASE_SLAM
-				_lane(canvas, mark, battle.direction, color, battle.time, live and strike, index == 1)
+				_lane(canvas, mark, color, live and strike)
 			"cards":
-				_lane(canvas, mark, battle.direction, color, battle.time, false, false)
+				_lane(canvas, mark, color, false)
 				if live:
 					var front := _local(battle.card_front(index), offset)
 					if front.has_area():
 						canvas.draw_rect(front, Color(color, 0.73))
 			_:
-				_lane(canvas, mark, battle.direction, color, battle.time, live, false)
+				_lane(canvas, mark, color, live)
 
 
-static func _lane(canvas: CanvasItem, mark: Rect2, facing: int, color: Color, time: float, lit: bool, slam: bool) -> void:
+static func _lane(canvas: CanvasItem, mark: Rect2, color: Color, lit: bool) -> void:
 	canvas.draw_rect(mark, Color(INK, 0.55 if lit else 0.37))
 	if lit:
 		canvas.draw_rect(mark, Color(color, 0.29))
-	for x in range(ceili(mark.position.x), ceili(mark.end.x), 18):
-		var width := minf(11.0, mark.end.x - x)
-		canvas.draw_rect(Rect2(x, mark.position.y, width, 2), Color(color, 0.86))
-		canvas.draw_rect(Rect2(x, mark.end.y - 2, width, 2), Color(color, 0.86))
-	if slam:
-		var pulse := 0.34 + 0.23 * sin(time * 16.0)
-		canvas.draw_rect(mark.grow(-minf(9.0, mark.size.y / 4.0)), Color(color, pulse))
-	else:
-		for index in range(ceili(mark.size.x / 31.0)):
-			var travel := fposmod(index * 31.0 + time * 165.0 * facing, mark.size.x)
-			var dash := Rect2(mark.position.x + travel, mark.get_center().y - 2, 12, 4).intersection(mark)
-			canvas.draw_rect(dash, Color(color, 0.62))
+	var outline := mark.grow(-1.0)
+	if outline.has_area():
+		canvas.draw_rect(outline, Color(color, 0.86), false, 2.0)
 
 
 static func _banknote_floor(canvas: CanvasItem, battle: ExecutiveBoss, mark: Rect2, safe: Rect2) -> void:
@@ -68,10 +59,6 @@ static func _banknote_floor(canvas: CanvasItem, battle: ExecutiveBoss, mark: Rec
 	canvas.draw_rect(safe, Color(MINT, 0.21))
 	var boundary_y := safe.end.y - 3.0 if safe.get_center().y < mark.get_center().y else safe.position.y
 	canvas.draw_rect(Rect2(safe.position.x, boundary_y, safe.size.x, 3), MINT)
-	for y in range(ceili(mark.position.y + 12), floori(mark.end.y - 6), 21):
-		for x in range(ceili(mark.position.x + 10), floori(mark.end.x - 12), 27):
-			var shade := 0.24 + 0.38 * absf(sin(battle.time * 6 + x * 0.019 + y))
-			canvas.draw_rect(Rect2(x + (y % 2) * 7, y, 12, 4), Color(PEARL if burst else ROSE, shade))
 
 
 static func draw_chief(canvas: CanvasItem, battle: ExecutiveBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:

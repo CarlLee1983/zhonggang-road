@@ -73,6 +73,8 @@ func _run() -> void:
 		var moves: Array = MOVES.get(stage, Chapter.MOVES.get(Chapter.STAGES.get(stage, 0), []))
 		for move: String in moves:
 			_prepare(move, 1)
+			if move != "meteors":
+				await _check_floor(move)
 			var last := 0
 			for pose in [["warn", 0.75], ["active", 0.34], ["recover", 0.38]]:
 				_pose(pose[0], pose[1])
@@ -93,6 +95,35 @@ func _run() -> void:
 			await _save_preview(preview_dir, stage)
 	print("Boss visuals: %d poses across 9 bosses, %d failures" % [_poses, _failures])
 	quit(int(_failures > 0))
+
+
+func _check_floor(move: String) -> void:
+	# Isolate the lane from charged poses, falling objects and the moving arena.
+	_chief.visible = false
+	_canvas.visible = false
+	_pose("warn", 0.21)
+	var first := await _capture()
+	_pose("warn", 0.73)
+	var later := await _capture()
+	_expect(first.get_data() == later.get_data(), move + " has no scrolling direction markers")
+	if move == "zigzag":
+		_expect(first.get_pixel(640, 625).a == 0.0 and first.get_pixel(980, 640).a == 0.0,
+			"skater diagonal leaves both safe corners clear")
+		_expect(first.get_pixel(814, 631).a > 0.3, "skater diagonal marks the crossing")
+	var zones: Array = [_battle.zone] if _battle is Market or _battle is Museum else _battle.danger_zones()
+	for zone: Rect2 in zones:
+		if not zone.has_area():
+			continue
+		var center := Vector2i(zone.get_center())
+		_expect(first.get_pixelv(center).a > 0.10, move + " retains its attack area")
+		if zones.size() == 1 and zone.size.x > 32 and zone.size.y > 20:
+			var inside := Rect2i(zone.grow(-7)).intersection(Rect2i(Vector2i.ZERO, VIEW))
+			var middle := first.get_region(inside)
+			var flat := Image.create_empty(middle.get_width(), middle.get_height(), false, middle.get_format())
+			flat.fill(first.get_pixelv(center))
+			_expect(middle.get_data() == flat.get_data(), move + " has a plain lane interior")
+	_chief.visible = true
+	_canvas.visible = true
 
 
 func _check_straight() -> void:

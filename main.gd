@@ -491,7 +491,7 @@ func _draw_scenery() -> void:
 				StreetEnemiesView.draw_floor(scenery, enemy, left, game.station, elapsed)
 			elif enemy.pose == "warn":
 				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy.street_move,
-					Combat.street_attack(enemy.street_move), elapsed, game.station.enemy_right,
+					Combat.street_attack(enemy.street_move), game.station.enemy_right,
 					game.station.enemy_left)
 				if enemy._style == "heavy":
 					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
@@ -751,7 +751,7 @@ func _draw_station_progress() -> void:
 	var exit_color := MINT if game.state == "clear" else Color("b3bfca")
 	var exit_x := start_x + 14 + 93 * total
 	draw_rect(Rect2(exit_x, 53, 83, 4), exit_color if game.state == "clear" else Color("546173"))
-	_label("出口  →", Vector2(exit_x + 10, 80), 16, exit_color)
+	_label("出口", Vector2(exit_x + 25, 80), 16, exit_color)
 	if progress.flash > 0.0:
 		var alpha := minf(0.8, progress.flash * 2.0)
 		for i in range(9):
@@ -762,8 +762,9 @@ func _draw_station_progress() -> void:
 		if not intro.is_empty() and game.enemies.size() == 1:
 			_center(intro, 215, 24, GOLD)
 	if progress.rear_pending:
-		station_view.rear_arrow(self, 548.0, elapsed)
-		_label("背後增援", Vector2(22, 506), 22, GOLD)
+		draw_rect(Rect2(24, 181, 126, 40), Color("10152be8"))
+		draw_rect(Rect2(24, 181, 5, 40), GOLD)
+		_label("背後增援", Vector2(40, 209), 23, GOLD)
 	if game.state == "clear":
 		var x := 1020.0 + roundf(sin(elapsed * 9.0) * 8)
 		var lit := Color.WHITE if int(elapsed * 6) % 2 == 0 else GOLD

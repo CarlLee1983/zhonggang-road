@@ -246,18 +246,35 @@ func _check_machine_facing() -> void:
 
 
 func _check_charge_lane() -> void:
-	_lane_foe = Combat.Fighter.new(Vector2(120, 100), 100, Station.TOW_KIND, 1, "tow")
-	_lane_foe.pose = "warn"
-	_lane_foe.street_move = "tow"
-	_time = 0.0
-	var first := await _image()
-	_time = 0.18
-	var later := await _image()
-	_expect(absf(first.get_pixel(160, 100).a - 0.4) < 0.02,
-		"charge warning still shades the lane")
-	_expect(first.get_pixel(158, 75).a > 0.9, "charge warning still marks the lane edge")
-	_expect(hash(first.get_data()) == hash(later.get_data()), "charge warning has no traveling arrow")
-
+	for sample in [
+		[Station.TOW_KIND, "tow", 25, false], [Station.TOW_KIND, "tow", 25, true],
+		[Station.GURNEY_KIND, "gurney", 25, false], [Station.COURIER_KIND, "courier", 25, false],
+		[Station.CONTAINER_KIND, "container", 64, false],
+	]:
+		var return_pass: bool = sample[3]
+		var label: String = sample[1] + (" return" if return_pass else "")
+		_lane_foe = Combat.Fighter.new(Vector2(120, 100), 100, sample[0], 1, sample[1])
+		_lane_foe.pose = "warn"
+		_lane_foe.street_move = sample[1]
+		_lane_foe.rush_return = return_pass
+		_lane_foe._rush_lane = 145.0
+		var lane: int = sample[2]
+		_time = 0.0
+		var first := await _image()
+		_time = 0.18
+		var later := await _image()
+		_expect(first.get_data() == later.get_data(), label + " warning is static")
+		var uniform := true
+		var continuous := true
+		for x in range(135, 229):
+			var rise := roundi((x - 120) * Station.TOW_TURN_SPEED / Combat.charge_speed(_lane_foe)) if return_pass else 0
+			var center_y := 100 + rise
+			for y in range(center_y - lane + 4, center_y + lane - 4):
+				uniform = uniform and absf(first.get_pixel(x, y).a - 0.4) < 0.02
+			continuous = continuous and first.get_pixel(x, center_y - lane + 1).a > 0.82 \
+				and first.get_pixel(x, center_y + lane - 2).a > 0.82
+		_expect(uniform, label + " floor warning has a clear shaded interior")
+		_expect(continuous, label + " floor warning has continuous edges")
 
 func _draw_mobs() -> void:
 	if _lane_foe != null:
