@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Route = preload("res://route.gd")
+const MarketBoss = preload("res://market_boss.gd")
 
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
@@ -58,7 +59,6 @@ const STREET_ATTACKS := {
 	"guard": {"speed": 119.0, "trigger": 72.0, "lane": 34.0, "reach": 111.0, "warn": 0.53, "rest": 0.95, "damage": 13},
 }
 const BOSSES := {
-	3:  {"hp": 220, "opening": "roundhouse", "enraged": "roundhouse"},
 	6:  {"hp": 246, "opening": "slam", "enraged": "charge"},
 	9:  {"hp": 256, "opening": "jab", "enraged": "sweep"},
 	12: {"hp": 276, "opening": "charge", "enraged": "jab"},
@@ -69,7 +69,6 @@ const BOSSES := {
 	27: {"hp": 384, "opening": "slam", "enraged": "rush"},
 }
 const BOSS_ATTACKS := {
-	"roundhouse": {"pose": "kick",  "speed": 175.0, "trigger": 132.0, "lane": 33.0, "reach": 174.0, "warn": 0.56, "rest": 1.48, "damage": 18, "dash": 0.0},
 	"slam":       {"pose": "punch", "speed": 142.0, "trigger": 128.0, "lane": 54.0, "reach": 164.0, "warn": 0.57, "rest": 1.66, "damage": 21, "dash": 0.0},
 	"jab":        {"pose": "punch", "speed": 188.0, "trigger": 111.0, "lane": 25.0, "reach": 138.0, "warn": 0.38, "rest": 1.21, "damage": 15, "dash": 0.0},
 	"sweep":      {"pose": "kick",  "speed": 158.0, "trigger": 144.0, "lane": 56.0, "reach": 190.0, "warn": 0.52, "rest": 1.55, "damage": 18, "dash": 0.0},
@@ -98,6 +97,7 @@ class Fighter extends RefCounted:
 		facing = direction
 		_style = style
 
+var market: MarketBoss
 var hero: Fighter
 var enemies: Array[Fighter] = []
 var stage: int
@@ -135,6 +135,7 @@ func _load_encounter() -> void:
 	var stop: Dictionary = Route.STOPS[stage]
 	state = "rest" if stop.type == "rest" else "fight"
 	enemies.clear()
+	market = null
 	hero.pos = Vector2(300.0, 600.0)
 	hero.facing = 1
 	hero.pose = "idle"
@@ -148,6 +149,9 @@ func _load_encounter() -> void:
 		for spawn: Array in WAVES[stage]:
 			var direction := 1 if spawn[0].x < hero.pos.x else -1
 			enemies.append(Fighter.new(spawn[0], spawn[1], spawn[2], direction, spawn[3]))
+	elif stop.type == "boss" and stage == 3:
+		market = MarketBoss.new()
+		enemies.append(Fighter.new(Vector2(1035, 600), 300, 3, -1))
 	elif stop.type == "boss":
 		enemies.append(Fighter.new(Vector2(1035, 600), BOSSES[stage].hp, 3, -1))
 
@@ -288,7 +292,8 @@ func _hero_attack(kick: bool) -> void:
 			continue
 		if enemy.kind == 3:
 			# Keep the announced strike active even when the boss takes damage.
-			enemy.hp = maxi(0, enemy.hp - damage)
+			var dealt := market.damage_taken(damage) if market != null else damage
+			enemy.hp = maxi(0, enemy.hp - dealt)
 		else:
 			_receive_hit(enemy, damage, 29.0 if kick else 18.0, hero.facing, 0.0)
 		if enemy.hp == 0:
@@ -304,6 +309,11 @@ func _step_enemy(enemy: Fighter, dt: float) -> void:
 	if enemy._pose_time > 0.0:
 		return
 	if enemy.kind == 3:
+		if market != null:
+			var damage := market.step(enemy, hero, dt)
+			if damage > 0:
+				_receive_hit(hero, damage, 24.0, market.direction, 0.75)
+			return
 		_step_boss(enemy, dt)
 		return
 

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Combat = preload("res://combat.gd")
+const MarketCases = preload("res://tests/market_boss_cases.gd")
 const FRAME := 1.0 / 60.0
 
 var passed: int = 0
@@ -164,42 +165,16 @@ func _test_river_purchases() -> bool:
 	return true
 
 
-func _test_market_boss() -> bool:
+func _enter_market() -> Combat:
 	var game := Combat.new()
 	_reach_river(game)
-	game.buy(1)
-	game.buy(2)
 	_walk_to_exit(game)
-	var boss: Combat.Fighter = game.enemies[0]
-	game.hero.pos = boss.pos - Vector2(130.0, 0.0)
-	game.step(FRAME, Vector2.ZERO, false, false, false)
-	_expect(boss.pose == "warn", "the boss warns before a longer-range kick")
-	game.step(FRAME, Vector2.ZERO, false, true, false)
-	_expect(boss.pose == "warn" and boss.hp == 186, "the upgraded kick lands without interrupting the warning")
-	var frames_until_kick := _wait_for_boss_kick(game, boss)
-	_expect(frames_until_kick >= 30 and boss.pose == "kick" and game.hero.hp == 107, "the boss's slow kick deals 18 HP at longer range")
-	game.hero.pos = boss.pos - Vector2(130.0, 0.0)
-	for frame in range(120):
-		game.step(FRAME, Vector2.ZERO, false, false, false)
-		if boss.pose == "warn":
-			break
-	game.step(FRAME, Vector2.ZERO, false, false, true)
-	_wait_for_boss_kick(game, boss)
-	_expect(boss.pose == "kick" and game.hero.hp == 107, "jumping on the warning dodges the next boss kick")
+	return game
 
-	game = Combat.new()
-	_reach_river(game)
-	game.buy(1)
-	game.buy(2)
-	_walk_to_exit(game)
-	boss = game.enemies[0]
-	boss.hp = 109
-	game.hero.pos = boss.pos - Vector2(130.0, 0.0)
-	game.step(FRAME, Vector2.ZERO, false, false, false)
-	var enraged_frames := _wait_for_boss_kick(game, boss)
-	_expect(enraged_frames < frames_until_kick and game.hero.hp == 102, "below half HP the boss kicks sooner and hits harder")
 
-	game = Combat.new()
+func _test_market_boss() -> bool:
+	MarketCases.new().run(_enter_market, _expect)
+	var game := Combat.new()
 	_reach_river(game)
 	game.buy(1)
 	game.buy(2)
@@ -222,7 +197,7 @@ func _test_market_retry() -> bool:
 	_expect(game.cash == 90 and game.hero.max_hp == 125, "retry during rest preserves upgrades and wallet")
 	for attempt in range(2):
 		_walk_to_exit(game)
-		_expect(game.stage == 3 and game.enemies[0].hp == 220, "entering the market starts a fresh boss fight")
+		_expect(game.stage == 3 and game.enemies[0].hp == 300, "entering the market starts a fresh boss fight")
 		game.retry_river()
 		_expect(game.state == "fight" and game.stage == 3, "retry during combat leaves the encounter active")
 		_wait_for_loss(game)

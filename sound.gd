@@ -46,6 +46,8 @@ var _tracks: Dictionary[String, AudioStreamWAV] = {}
 var _scene_key: String = ""
 var _quiet: bool = false
 var _paused: bool = false
+var _market_enraged := false
+var _market_duck_db := 0.0
 
 
 func _ready() -> void:
@@ -63,6 +65,10 @@ func _ready() -> void:
 	_register("rest", [Vector3(587, 587, 0.1), Vector3(880, 880, 0.24)])
 	_register("paid", [Vector3(880, 880, 0.08), Vector3(1319, 1319, 0.17)])
 	_register("declined", [Vector3(196, 135, 0.13)])
+	_register("market_roundhouse", [Vector3(295, 420, 0.10), Vector3(330, 540, 0.17)])
+	_register("market_tornado", [Vector3(123, 180, 0.26), Vector3(210, 311, 0.22), Vector3(262, 524, 0.43)])
+	_register("market_enrage", [Vector3(101, 68, 0.19), Vector3(131, 392, 0.35)])
+	_register("market_dodge", [Vector3(490, 850, 0.08)])
 	_register("boss", [Vector3(147, 147, 0.18), Vector3(110, 73, 0.4)])
 	_register("won", [Vector3(523, 523, 0.10), Vector3(659, 659, 0.10), Vector3(784, 784, 0.10), Vector3(1047, 1047, 0.24)])
 
@@ -80,6 +86,9 @@ func set_scene(chapter: int, mode: String) -> void:
 	if key == _scene_key:
 		return
 	_scene_key = key
+	_market_enraged = false
+	_market_duck_db = 0.0
+	_apply_music_volume()
 	_music.stop()
 	if mode == "lost":
 		_music.stream = null
@@ -89,6 +98,22 @@ func set_scene(chapter: int, mode: String) -> void:
 	_music.stream = _tracks[key]
 	_music.play()
 	_music.stream_paused = _paused
+
+
+# The alternate arrangement uses the same tempo and loop length, preserving the phrase during the switch.
+func set_market_mix(enraged: bool, ultimate_warning: bool, dt: float) -> void:
+	if _scene_key != "1/boss":
+		return
+	if enraged != _market_enraged:
+		_market_enraged = enraged
+		var position := _music.get_playback_position()
+		if not _tracks.has("market_enraged"):
+			_tracks["market_enraged"] = _make_track(1, "market_enraged")
+		_music.stream = _tracks["market_enraged" if enraged else _scene_key]
+		_music.play(position)
+		_music.stream_paused = _paused
+	_market_duck_db = -5.0 if ultimate_warning else move_toward(_market_duck_db, 0.0, dt * 12.5)
+	_apply_music_volume()
 
 
 func set_quiet(quiet: bool) -> void:
@@ -105,7 +130,7 @@ func set_paused(paused: bool) -> void:
 
 
 func _apply_music_volume() -> void:
-	_music.volume_linear = 0.0 if _quiet else db_to_linear(MUSIC_VOLUME_DB)
+	_music.volume_linear = 0.0 if _quiet else db_to_linear(MUSIC_VOLUME_DB + _market_duck_db)
 
 
 func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
@@ -117,7 +142,7 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 	match mode:
 		"rest":
 			bpm = 84
-		"boss":
+		"boss", "market_enraged":
 			lead = BOSS_LEAD
 			bass = [0, 0, 3, 7]
 			tonic -= 12
@@ -130,7 +155,7 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 
 	var samples := PackedByteArray()
 	var frames: int = roundi(MUSIC_RATE * 30.0 / bpm)
-	var beat_samples: Dictionary[Vector2i, PackedByteArray] = {}
+	var beat_samples: Dictionary[Vector3i, PackedByteArray] = {}
 	for step in range(lead.size()):
 		var melody: int = tonic + int(lead[step]) if lead[step] >= 0 else -1
 		@warning_ignore("integer_division")
@@ -139,19 +164,24 @@ func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 			"rest":
 				if step % 4 != 0:
 					low = -1
-			"boss":
+			"boss", "market_enraged":
 				low += 12 if step % 4 != 2 else 18
 			_:
 				if step % 4 == 2:
 					low += 7
-		var note_pair := Vector2i(melody, low)
-		if not beat_samples.has(note_pair):
-			beat_samples[note_pair] = _render_beat(note_pair, frames, mode)
-		samples.append_array(beat_samples[note_pair])
+		var drum := 0
+		if mode == "market_enraged":
+			drum = 2 if step % 4 == 2 else 1 if step % 4 == 0 else 3
+			if melody >= 0 and step % 4 == 3:
+				melody += 12
+		var beat := Vector3i(melody, low, drum)
+		if not beat_samples.has(beat):
+			beat_samples[beat] = _render_beat(beat, frames, mode)
+		samples.append_array(beat_samples[beat])
 	return _wave(samples, MUSIC_RATE, mode != "won")
 
 
-func _render_beat(notes: Vector2i, frames: int, mode: String) -> PackedByteArray:
+func _render_beat(notes: Vector3i, frames: int, mode: String) -> PackedByteArray:
 	var samples := PackedByteArray()
 	samples.resize(frames * 2)
 	var lead_delta: float = _pitch(notes.x) / MUSIC_RATE if notes.x >= 0 else 0.0
@@ -167,13 +197,24 @@ func _render_beat(notes: Vector2i, frames: int, mode: String) -> PackedByteArray
 		lead_gain = 0.30
 		bass_gain = 0.36
 		pulse_mix = 0.58
+	elif mode == "market_enraged":
+		lead_gain = 0.29
+		bass_gain = 0.40
+		pulse_mix = 0.74
 
 	for frame in range(frames):
 		var lead: float = sin(TAU * lead_delta * frame)
 		lead = lead_gain * lerpf(lead, signf(lead), pulse_mix)
 		var bass: float = bass_gain * (1.0 - 4.0 * absf(0.5 - fposmod(bass_delta * frame + 0.25, 1.0)))
 		var envelope: float = minf(1.0, minf(frame / 72.0, (frames - 1 - frame) / 500.0))
-		samples.encode_s16(frame * 2, roundi((lead + bass) * envelope * 32767.0))
+		var drum := 0.0
+		if notes.z != 0:
+			var age := float(frame) / MUSIC_RATE
+			match notes.z:
+				1: drum = 0.22 * sin(TAU * (79.0 * age + 1.6 * (1.0 - exp(-44.0 * age)))) * exp(-31.0 * age)
+				2: drum = 0.14 * sin(frame * frame * 0.278) * exp(-37.0 * age)
+				3: drum = 0.07 * sin(frame * frame * 0.319) * exp(-115.0 * age)
+		samples.encode_s16(frame * 2, roundi((lead + bass + drum) * envelope * 32767.0))
 	return samples
 
 
