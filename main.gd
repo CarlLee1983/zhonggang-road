@@ -37,6 +37,8 @@ var chief := Node2D.new()
 var game := Combat.new()
 var sound := Sound.new()
 var station_view := StationView.new()
+var street_reward := ""
+var street_reward_time := 0.0
 var font := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
 var paused := false
 var quiet := false
@@ -83,13 +85,16 @@ func _physics_process(dt: float) -> void:
 	if Input.is_action_just_pressed("mute"):
 		quiet = not quiet
 		sound.set_quiet(quiet)
-	var retry := Input.is_action_just_pressed("checkpoint") and game.state == "lost" and (game.checkpoint_stage > 0 or game.station != null)
+	var assisted_retry := game.can_accept_street_assistance() and Input.is_action_just_pressed("interact")
+	var retry := assisted_retry or (Input.is_action_just_pressed("checkpoint") and game.state == "lost"
+		and (game.checkpoint_stage > 0 or game.station != null))
 	if Input.is_action_just_pressed("retry") or retry:
 		if retry:
-			game.retry_checkpoint()
+			game.retry_checkpoint(assisted_retry)
 		else:
 			game.reset()
 		station_view.reset()
+		street_reward_time = 0.0
 		shopping = false
 		wait_for_release = true
 		for key: String in buffered:
@@ -116,6 +121,7 @@ func _physics_process(dt: float) -> void:
 		return
 	elapsed += dt
 	station_view.tick(dt)
+	street_reward_time = maxf(0.0, street_reward_time - dt)
 	if game.started:
 		visit_time += dt
 	transition = maxf(0, transition - dt)
@@ -145,6 +151,7 @@ func _physics_process(dt: float) -> void:
 	var previous := game.state
 	var stage := game.stage
 	var hp := game.hero.hp
+	var cash := game.cash
 	var height := game.hero.height
 	var targets := game.enemies.duplicate()
 	var health: Array[int] = []
@@ -176,8 +183,14 @@ func _physics_process(dt: float) -> void:
 			if station_poses[i] == "charge" and enemy.pose == "idle" and enemy._charge_dodged and not enemy._charge_hit:
 				station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
 				sound.cue("station_dodge")
-		if game.station.cleared > station_clears and game.state != "clear":
-			sound.cue("clear")
+		if game.station.cleared > station_clears:
+			var milestone := "本站通關" if game.state == "clear" else "波次清場"
+			street_reward = "%s  +$%d" % [milestone, game.cash - cash]
+			if game.hero.hp > hp:
+				street_reward += "  +%d HP" % (game.hero.hp - hp)
+			street_reward_time = 2.0
+			if game.state != "clear":
+				sound.cue("clear")
 	if game.attack_count != attack_count:
 		buffered.punch = 0.0
 		buffered.kick = 0.0
@@ -469,6 +482,11 @@ func _hud() -> void:
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
 	if game.station != null:
 		_draw_station_progress()
+		if game.station.assisted:
+			_label("援助中  減傷 15%", Vector2(110, 136), 18, MINT)
+	if street_reward_time > 0.0:
+		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
+		_center(street_reward, 119, 19, MINT)
 	if not game.started:
 		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍     P  暫停     M  靜音", 696, 22)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
@@ -546,7 +564,10 @@ func _overlay(stop: Dictionary) -> void:
 		_center("再來一場！", 346, 56, GOLD)
 		var hint := "R  從車站開始"
 		if game.station != null:
-			hint = "C  重試本站     " + hint
+			var retry_label := "C  援助重試" if game.station.assisted else "C  重試本站"
+			hint = retry_label + "     " + hint
 		elif game.checkpoint_stage > 0:
 			hint = "C  回%s重新補給     " % Route.STOPS[game.checkpoint_stage].name + hint
 		_center(hint, 408, 26)
+		if game.can_accept_street_assistance():
+			_center("E  接受援助   /   滿血重試、本站減傷 15%", 461, 23, MINT)
