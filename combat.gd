@@ -3,6 +3,7 @@ extends RefCounted
 const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
 const MarketBoss = preload("res://market_boss.gd")
+const MuseumBoss = preload("res://museum_boss.gd")
 
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
@@ -21,14 +22,6 @@ const MENU := [
 
 # Each wave lists starting feet, HP, sprite kind, and attack style.
 const WAVES := {
-	1: [
-		[Vector2(675, 572), 48, 2, "classic"], [Vector2(875, 627), 58, 1, "classic"],
-		[Vector2(1070, 593), 66, 2, "classic"],
-	],
-	4: [
-		[Vector2(795, 575), 58, 1, "dart"], [Vector2(970, 635), 70, 2, "sweep"],
-		[Vector2(1135, 612), 55, 1, "dart"],
-	],
 	7: [
 		[Vector2(680, 660), 73, 2, "guard"], [Vector2(815, 550), 65, 1, "dart"],
 		[Vector2(1080, 600), 80, 2, "sweep"],
@@ -64,8 +57,13 @@ const STREET_ATTACKS := {
 	"sweep": {"speed": 148.0, "trigger": 99.0, "lane": 47.0, "reach": 143.0, "warn": 0.49, "rest": 1.04, "damage": 10},
 	"guard": {"speed": 119.0, "trigger": 72.0, "lane": 34.0, "reach": 111.0, "warn": 0.53, "rest": 0.95, "damage": 13},
 }
+const STATION_ROLES := {
+	"dash": {"speed": 236.0, "trigger": 145.0, "lane": 24.0, "reach": 203.0, "warn": 0.6, "rest": 1.25, "damage": 10},
+	"heavy": {"speed": 112.0, "trigger": 89.0, "lane": 39.0, "reach": 129.0, "warn": 0.9, "rest": 1.45, "damage": 14},
+	"pulse": {"speed": 160.0, "trigger": 156.0, "lane": 39.0, "reach": 0.0, "warn": 1.0, "rest": 1.45, "damage": 13},
+	"stall": {"speed": 142.0, "trigger": 103.0, "lane": 28.0, "reach": Station.STALL_REACH, "warn": 0.9, "rest": 1.10, "damage": 15},
+}
 const BOSSES := {
-	6:  {"hp": 246, "opening": "slam", "enraged": "charge"},
 	9:  {"hp": 256, "opening": "jab", "enraged": "sweep"},
 	12: {"hp": 276, "opening": "charge", "enraged": "jab"},
 	15: {"hp": 294, "opening": "sweep", "enraged": "slam"},
@@ -108,11 +106,13 @@ class Fighter extends RefCounted:
 		_style = style
 
 var market: MarketBoss
+var museum: MuseumBoss
 var hero: Fighter
 var enemies: Array[Fighter] = []
 var stage: int
 var station: Station
 var _station_entry: Dictionary = {}
+var _street_roll: int
 var cash: int
 var state: String
 var started: bool
@@ -147,6 +147,7 @@ func reset() -> void:
 	_boss_entry.clear()
 	_boss_failures = 0
 	boss_assisted = false
+	_street_roll = randi()
 	_meal_chapter = 0
 	_snack_chapter = 0
 	hero = Fighter.new(Vector2(300.0, 600.0), HERO_BASE_HP, 0, 1)
@@ -158,6 +159,7 @@ func _load_encounter(street_retry := false) -> void:
 	state = "rest" if stop.type == "rest" else "fight"
 	enemies.clear()
 	market = null
+	museum = null
 	hero.pos = Vector2(300.0, 600.0)
 	hero.facing = 1
 	hero.pose = "idle"
@@ -172,8 +174,8 @@ func _load_encounter(street_retry := false) -> void:
 		return
 	station = null
 	_station_entry.clear()
-	if stage == 0:
-		station = Station.new()
+	if Station.is_street(stage):
+		station = Station.new(stage, _street_roll >> stage)
 	elif stop.type == "fight":
 		for spawn: Array in WAVES[stage]:
 			var direction := 1 if spawn[0].x < hero.pos.x else -1
@@ -181,6 +183,9 @@ func _load_encounter(street_retry := false) -> void:
 	elif stop.type == "boss" and stage == 3:
 		market = MarketBoss.new()
 		enemies.append(Fighter.new(Vector2(1035, 600), 300, 3, -1))
+	elif stop.type == "boss" and stage == 6:
+		museum = MuseumBoss.new()
+		enemies.append(Fighter.new(Vector2(1035, 600), 570, 3, -1))
 	elif stop.type == "boss":
 		enemies.append(Fighter.new(Vector2(1035, 600), BOSSES[stage].hp, 3, -1))
 
@@ -210,9 +215,6 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 			if station != null:
 				station.finish("exit")
 			var leaving_boss: bool = Route.STOPS[stage].type == "boss"
-			if state == "clear":
-				supply_attack_scale = 1.0
-				supply_damage_scale = 1.0
 			stage += 1
 			if leaving_boss:
 				_boss_entry.clear()
@@ -234,8 +236,8 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 			cash += 300
 			hero.hp = mini(hero.max_hp, hero.hp + 30)
 			boss_assisted = false
-			supply_attack_scale = 1.0
-			supply_damage_scale = 1.0
+		supply_attack_scale = 1.0
+		supply_damage_scale = 1.0
 		state = "won" if stage == Route.STOPS.size() - 1 else "clear"
 		return
 
@@ -385,7 +387,15 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -
 		hero.facing = 1 if move.x > 0.0 else -1
 	var speed: float = HERO_SPEED if hero._pose_time == 0.0 else HERO_SPEED * 0.55
 	var travel := Vector2(move.x, move.y * 0.55) * speed * dt
-	hero.pos = _bounds(hero.pos + travel)
+	var next := _bounds(hero.pos + travel)
+	if station != null:
+		for enemy: Fighter in enemies:
+			if enemy.pose != "canopy" or absf(next.y - enemy.pos.y) > Station.STALL_LANE:
+				continue
+			var barrier := enemy.pos.x + enemy.facing * 42.0
+			if (hero.pos.x - barrier) * enemy.facing >= 0.0 and (next.x - barrier) * enemy.facing < 0.0:
+				next.x = barrier
+	hero.pos = next
 	if station != null:
 		hero.pos.x = minf(hero.pos.x, station.forward_limit())
 
@@ -413,10 +423,18 @@ func _hero_attack(kick: bool) -> void:
 		if enemy.kind == 3:
 			# Keep the announced strike active even when the boss takes damage.
 			var dealt := market.damage_taken(damage) if market != null else damage
+			if museum != null:
+				dealt = museum.damage_taken(damage)
 			enemy.hp = maxi(0, enemy.hp - dealt)
 		else:
+			if enemy.kind == Station.STALL_KIND and enemy.pose in ["warn", "canopy"] \
+					and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0:
+				continue
 			var knockback := (62.0 if kick else 10.0) if station != null else (29.0 if kick else 18.0)
-			_receive_hit(enemy, damage, knockback, hero.facing, 0.0)
+			if station != null and enemy._style == "heavy" and enemy.pose == "punch":
+				enemy.hp = maxi(0, enemy.hp - damage)
+			else:
+				_receive_hit(enemy, damage, knockback, hero.facing, 0.0)
 		if enemy.hp == 0:
 			if station != null:
 				enemy.pose = "defeated"
@@ -427,25 +445,37 @@ func _hero_attack(kick: bool) -> void:
 
 func _step_station(dt: float, visible_left: float) -> void:
 	if station.arrive(hero.pos.x):
-		for spawn: Array in Station.WAVES[station.cleared].foes:
-			enemies.append(Fighter.new(spawn[0], spawn[1], spawn[2], -1))
+		for spawn: Array in station.waves[station.cleared].foes:
+			var style: String = spawn[3] if spawn.size() > 3 else ""
+			enemies.append(Fighter.new(spawn[0], spawn[1], spawn[2], -1, style))
 		return
 	if not station.active:
 		return
-	if enemies.is_empty():
+	if station.rear_pending:
+		station.rear_notice = maxf(0.0, station.rear_notice - dt)
+		# The default camera approximately centers the hero. At the unscrolled
+		# entrance, use a distant world position instead of materializing nearby.
+		var rear_x := maxf(Station.START_X, visible_left - 60.0)
+		if station.rear_notice == 0.0 and hero.pos.x - rear_x >= 215.0 and enemies.size() < Station.ENEMY_LIMIT:
+			var spawn: Array = station.waves[station.cleared].rear
+			enemies.append(Fighter.new(Vector2(rear_x, spawn[0].y), spawn[1], spawn[2], 1, spawn[3]))
+			station.rear_pending = false
+	if enemies.is_empty() and not station.rear_pending:
 		station.clear_wave()
 		cash += WAVE_CASH
 		hero.hp = mini(hero.max_hp, hero.hp + WAVE_HEAL)
-		if station.cleared == Station.WAVES.size():
+		if station.cleared == station.waves.size():
 			cash += STREET_CLEAR_CASH
 			hero.hp = mini(hero.max_hp, hero.hp + STREET_CLEAR_HEAL)
 			station.assisted = false
+			supply_attack_scale = 1.0
+			supply_damage_scale = 1.0
 			state = "clear"
 		return
 
 	var attack_slots := Station.ATTACK_LIMIT
 	for enemy: Fighter in enemies:
-		if enemy.pose in ["warn", "punch", "charge"]:
+		if enemy.pose in ["warn", "punch", "charge", "pulse", "canopy"]:
 			attack_slots -= 1
 	for enemy: Fighter in enemies:
 		if _step_station_enemy(enemy, dt, visible_left, attack_slots > 0):
@@ -463,8 +493,10 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	enemy._visible_time = enemy._visible_time + dt if in_view else 0.0
 	enemy._offscreen_time = 0.0 if in_view else enemy._offscreen_time + dt
 	var cart := enemy.kind == Station.CART_KIND
+	var strike: Dictionary = STATION_ROLES.get(enemy._style, {})
+	var dash := enemy._style == "dash"
 	if enemy.pose == "charge":
-		_step_cart_charge(enemy, minf(dt, pose_remaining))
+		_step_station_charge(enemy, minf(dt, pose_remaining))
 		return false
 	if enemy._pose_time > 0.0:
 		return false
@@ -473,22 +505,26 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		if not in_view:
 			enemy.pose = "walk"
 			return false
-		if cart:
+		if cart or dash:
 			enemy.pose = "charge"
-			enemy._pose_time = Station.CART_CHARGE_TIME
+			enemy._pose_time = Station.CART_CHARGE_TIME if cart else Station.DASH_TIME
 			enemy._charge_hit = false
 			enemy._charge_dodged = false
 		else:
-			enemy.pose = "punch"
-			enemy._pose_time = 0.22
-			enemy._recovery = 0.95
-			if hero.invuln == 0.0 and hero.height < 28.0 and _in_reach(enemy, hero, Station.MELEE_REACH, Station.MELEE_LANE):
-				_station_hit(8 if enemy.kind == 1 else 11, enemy.facing, false)
+			_station_strike(enemy, strike)
+		return false
+	if enemy.pose in ["pulse", "canopy"]:
+		enemy.pose = "idle"
+		enemy._recovery = strike.rest
 		return false
 
 	if enemy._offscreen_time >= 5.0:
-		var edge := minf(left + Station.VIEW_WIDTH - 80.0, Station.ENEMY_RIGHT)
-		if edge - hero.pos.x >= 180.0:
+		var left_edge := maxf(left + 96.0, Station.START_X)
+		var right_edge := minf(left + Station.VIEW_WIDTH - 96.0, Station.ENEMY_RIGHT)
+		var edge := left_edge if enemy.pos.x < left else right_edge
+		if absf(edge - hero.pos.x) < 180.0:
+			edge = right_edge if edge == left_edge else left_edge
+		if edge >= left + 54.0 and edge <= left + Station.VIEW_WIDTH - 54.0 and absf(edge - hero.pos.x) >= 180.0:
 			enemy.pos = Vector2(edge, enemy.pos.y)
 			enemy._offscreen_time = 0.0
 			enemy._visible_time = 0.0
@@ -498,19 +534,24 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	var offset := hero.pos - enemy.pos
 	if absf(offset.x) > 4.0:
 		enemy.facing = 1 if offset.x > 0.0 else -1
-	var trigger_x := 195.0 if cart else 80.0
-	var trigger_y := Station.CART_LANE if cart else 29.0
-	if absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
+	var trigger_x := 195.0 if cart else float(strike.get("trigger", 80.0))
+	var vendor := enemy.kind == Station.STALL_KIND
+	var trigger_y := Station.CART_LANE if cart else (28.0 if vendor else float(strike.get("lane", 29.0)))
+	var canopy_margin := station.forward_limit() - 62.0
+	var can_deploy := not vendor or enemy.pos.x <= canopy_margin
+	if can_deploy and absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
 		enemy.pose = "idle"
 		if may_attack and enemy._visible_time >= Station.ENTRY_PROTECTION and enemy._recovery == 0.0:
 			enemy.pose = "warn"
-			enemy._pose_time = Station.CART_WARN if cart else Station.MELEE_WARN
+			enemy._pose_time = Station.CART_WARN if cart else float(strike.get("warn", Station.MELEE_WARN))
 			return true
 		return false
 
-	var distance := 152.0 if cart else 61.0
+	var distance := 152.0 if cart else (minf(trigger_x - 12.0, 108.0) if not strike.is_empty() else 61.0)
 	var target := Vector2(hero.pos.x - enemy.facing * distance, hero.pos.y)
-	var speed := 206.0 if cart else (154.0 if enemy.kind == 1 else 169.0)
+	if vendor:
+		target.x = minf(target.x, canopy_margin)
+	var speed := 206.0 if cart else float(strike.get("speed", 154.0 if enemy.kind == 1 else 169.0))
 	if enemy._offscreen_time >= 3.0:
 		# The street has no navigation obstacles. Drop lane positioning and take
 		# the direct route back to the visible combat space.
@@ -521,9 +562,26 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	return false
 
 
-func _step_cart_charge(enemy: Fighter, dt: float) -> void:
+func _station_strike(enemy: Fighter, strike: Dictionary) -> void:
+	var pulse := enemy.kind == Station.SPEAKER_KIND
+	var canopy := enemy.kind == Station.STALL_KIND
+	enemy.pose = "pulse" if pulse else ("canopy" if canopy else "punch")
+	enemy._pose_time = 0.38 if pulse else (0.84 if canopy else 0.22)
+	enemy._recovery = float(strike.get("rest", 0.95))
+	var offset := hero.pos - enemy.pos
+	var within := (offset / Station.PULSE_RADII).length_squared() <= 1.0 if pulse else _in_reach(
+		enemy, hero, float(strike.get("reach", Station.MELEE_REACH)), float(strike.get("lane", Station.MELEE_LANE)))
+	if within and hero.invuln == 0.0 and (pulse or hero.height < 28.0):
+		var direction := (1 if offset.x >= 0 else -1) if pulse else enemy.facing
+		_station_hit(int(strike.get("damage", 8 if enemy.kind == 1 else 11)), direction, false, 92.0 if pulse else 26.0)
+		enemy._charge_dodged = false
+	else:
+		enemy._charge_dodged = not within
+
+
+func _step_station_charge(enemy: Fighter, dt: float) -> void:
 	var before_x := enemy.pos.x
-	enemy.pos = _bounds(enemy.pos + Vector2(enemy.facing * Station.CART_CHARGE_SPEED * dt, 0))
+	enemy.pos = _bounds(enemy.pos + Vector2(enemy.facing * (Station.CART_CHARGE_SPEED if enemy.kind == Station.CART_KIND else Station.DASH_SPEED) * dt, 0))
 	var min_x := minf(before_x, enemy.pos.x) - Station.CART_HALF_WIDTH
 	var max_x := maxf(before_x, enemy.pos.x) + Station.CART_HALF_WIDTH
 	if not enemy._charge_hit and hero.pos.x >= min_x and hero.pos.x <= max_x:
@@ -531,14 +589,15 @@ func _step_cart_charge(enemy: Fighter, dt: float) -> void:
 			enemy._charge_dodged = true
 		elif hero.invuln == 0.0:
 			enemy._charge_hit = true
-			_station_hit(18, enemy.facing, true)
+			var cart := enemy.kind == Station.CART_KIND
+			_station_hit(18 if cart else 10, enemy.facing, cart)
 	if enemy._pose_time == 0.0:
 		enemy.pose = "idle"
 		enemy._recovery = 1.1
 
 
-func _station_hit(damage: int, direction: int, heavy: bool) -> void:
-	_receive_hit(hero, damage, 48.0 if heavy else 26.0, direction, 1.68 if heavy else 0.75)
+func _station_hit(damage: int, direction: int, heavy: bool, push: float = 26.0) -> void:
+	_receive_hit(hero, damage, 48.0 if heavy else push, direction, 1.68 if heavy else 0.75)
 	hero.pos.x = minf(hero.pos.x, station.forward_limit())
 	if heavy:
 		hero.pose = "knocked_down"
@@ -554,6 +613,11 @@ func _step_enemy(enemy: Fighter, dt: float) -> void:
 			var damage := market.step(enemy, hero, dt)
 			if damage > 0:
 				_receive_hit(hero, damage, 24.0, market.direction, 0.75)
+			return
+		if museum != null:
+			var damage := museum.step(enemy, hero, dt)
+			if damage > 0:
+				_receive_hit(hero, damage, 24.0, museum.direction, 0.75)
 			return
 		_step_boss(enemy, dt)
 		return

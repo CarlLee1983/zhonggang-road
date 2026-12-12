@@ -1,5 +1,7 @@
 extends SceneTree
 
+const MuseumTactics = preload("res://tests/museum_tactics.gd")
+
 const Route = preload("res://route.gd")
 const FIGHT_KEYS := [KEY_A, KEY_D, KEY_W, KEY_S, KEY_K, KEY_SPACE]
 
@@ -79,13 +81,8 @@ func _play(main: Node) -> bool:
 			break
 	_key(KEY_RIGHT, false)
 	_expect(game.stage == 1, "right arrow enters plaza")
-	_key(KEY_J, true)
-	for i in 900:
-		await physics_frame
-		if game.state == "clear":
-			break
-	_expect(game.state == "clear", "punch clears plaza")
-	_key(KEY_J, false)
+	await _fight(game, false)
+	_expect(game.state == "clear", "advancing and fighting clear the three plaza waves")
 	await _right_until(game, 2)
 	await _tap(KEY_E)
 	_expect(not main.shopping, "river interaction requires proximity")
@@ -105,9 +102,9 @@ func _play(main: Node) -> bool:
 	_expect(game.hero.pos == river_pos, "shop blocks movement")
 	await _tap(KEY_2)
 	await _tap(KEY_3)
-	_expect(game.cash == 140 and game.attack_bonus == 3 and game.hero.max_hp == 115, "buy two upgrades")
+	_expect(game.cash == 40 and game.attack_bonus == 3 and game.hero.max_hp == 115, "buy two upgrades")
 	await _tap(KEY_3)
-	_expect(game.cash == 140 and game.attack_bonus == 3, "repeat purchase rejected")
+	_expect(game.cash == 40 and game.attack_bonus == 3, "repeat purchase rejected")
 	await _tap(KEY_ESCAPE)
 	_expect(not main.shopping and not main.paused, "escape closes shop")
 	await _right_until(game, 3)
@@ -117,7 +114,7 @@ func _play(main: Node) -> bool:
 			break
 	_expect(game.state == "lost", "boss punishes idle hero")
 	await _tap(KEY_C)
-	if not _expect(game.state == "fight" and game.stage == 3 and game.cash == 140
+	if not _expect(game.state == "fight" and game.stage == 3 and game.cash == 40
 			and game.attack_bonus == 3 and game.hero.hp == 115 and game.enemies[0].hp == 300,
 			"C immediately restarts the market with purchases intact"):
 		return false
@@ -126,7 +123,7 @@ func _play(main: Node) -> bool:
 		if game.state == "lost":
 			break
 	await _tap(KEY_B)
-	_expect(game.state == "rest" and game.cash == 700 and game.attack_bonus == 0, "B returns to the river and restores the pre-purchase wallet")
+	_expect(game.state == "rest" and game.cash == 600 and game.attack_bonus == 0, "B returns to the river and restores the pre-purchase wallet")
 	await _walk_to_stall(game)
 	await _tap(KEY_E)
 	await _tap(KEY_2)
@@ -239,11 +236,11 @@ func _street_assistance(main: Node) -> void:
 
 func _fight(game: RefCounted, boss: bool) -> void:
 	var held: Array[Key] = []
-	for i in 1800:
+	for i in (6000 if game.museum != null else (3600 if game.station != null else 1800)):
 		if game.state != "fight":
 			break
 		if game.enemies.is_empty():
-			if game.stage != 0:
+			if game.station == null:
 				break
 			for key in held:
 				_key(key, false)
@@ -266,7 +263,11 @@ func _fight(game: RefCounted, boss: bool) -> void:
 			offset.y < -30, offset.y > 30,
 			not dodge and not approach and absf(offset.y) < 48, dodge,
 		]
-		if game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
+		if game.museum != null:
+			var inputs := MuseumTactics.inputs(game)
+			var movement: Vector2 = inputs[0]
+			buttons = [movement.x < 0, movement.x > 0, movement.y < 0, movement.y > 0, inputs[1], inputs[2]]
+		elif game.station != null and target.kind == 4 and target.pose in ["warn", "charge"]:
 			buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
 		for index in FIGHT_KEYS.size():
 			var key: Key = FIGHT_KEYS[index]
@@ -338,7 +339,7 @@ func _campaign(main: Node, strategy: String) -> bool:
 			await _tap(KEY_E)
 			_expect(not main.shopping, "E closes shop at %s" % label)
 		else:
-			if not _expect(game.state == "fight" and (game.enemies.is_empty() if stage == 0 else not game.enemies.is_empty()), "%s opens its encounter" % label):
+			if not _expect(game.state == "fight" and (game.enemies.is_empty() if game.station != null else not game.enemies.is_empty()), "%s opens its encounter" % label):
 				return false
 			await _fight(game, stop.type == "boss")
 			var expected := "won" if stage == Route.STOPS.size() - 1 else "clear"

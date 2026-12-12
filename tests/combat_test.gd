@@ -2,6 +2,8 @@ extends SceneTree
 
 const Combat = preload("res://combat.gd")
 const MarketCases = preload("res://tests/market_boss_cases.gd")
+const MuseumCases = preload("res://tests/museum_boss_cases.gd")
+const MuseumTactics = preload("res://tests/museum_tactics.gd")
 const FRAME := 1.0 / 60.0
 
 var passed: int = 0
@@ -13,8 +15,9 @@ func _initialize() -> void:
 		_test_station_first_wave, _test_station_exploration, _test_station_retry_health,
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
+		_test_plaza_pulse, _test_plaza_retry, _test_night_street,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
-		_test_boss_rewards, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
+		_test_boss_rewards, _test_museum_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_full_campaign,
 	]
 	for test: Callable in tests:
 		if test.call() != true:
@@ -302,6 +305,143 @@ func _test_loss_and_reset() -> bool:
 	return true
 
 
+func _test_plaza_pulse() -> bool:
+	for retreat: bool in [false, true]:
+		var game := Combat.new()
+		_fight_encounter(game)
+		_walk_to_exit(game)
+		_enter_station_wave(game)
+		_expect(game.stage == 1 and game.station.elapsed >= 1.0 and game.station.elapsed <= 2.0,
+			"plaza triggers after 1–2 seconds of forward movement")
+		if game.enemies.size() != 1:
+			return false
+		var machine: Combat.Fighter = game.enemies[0]
+		_expect(machine.kind == Combat.Station.SPEAKER_KIND and machine.pos.x > game.hero.pos.x,
+			"the plaza introduces its speaker alone from the front")
+		for frame in 240:
+			game.step(FRAME, Vector2.RIGHT, false, false, false)
+			if machine.pose == "warn":
+				break
+		if machine.pose != "warn":
+			return false
+		var hp := game.hero.hp
+		var start_x := game.hero.pos.x
+		var elapsed := 0.0
+		while machine.pose == "warn" and elapsed < 1.2:
+			game.step(FRAME, Vector2.LEFT if retreat else Vector2.ZERO, false, false, false)
+			elapsed += FRAME
+		_expect(elapsed >= 0.98 and machine.pose == "pulse", "the speaker gives a one-second area tell")
+		if retreat:
+			_expect(game.hero.hp == hp, "retreating beyond the pulse radius avoids damage")
+		else:
+			_expect(game.hero.hp == hp - 13 and game.hero.pos.x < start_x - 80.0,
+				"the pulse damages and knocks back a hero who stays in range")
+	return true
+
+
+func _test_plaza_retry() -> bool:
+	var game := Combat.new()
+	_fight_encounter(game)
+	game.hero.hp = 25
+	_walk_to_exit(game)
+	_expect(game.stage == 1 and game.cash == 300 and game.hero.hp == 25, "the plaza starts with the station winnings and current HP")
+	_fight_encounter(game, false, false, 1)
+	_enter_station_wave(game)
+	var opening: Array[int] = []
+	for enemy: Combat.Fighter in game.enemies:
+		opening.append(enemy.max_hp)
+	_expect(opening.size() == 3 and game.cash == 360, "clearing the speaker pays once and reveals the mixed wave")
+	_wait_for_loss(game)
+	if game.state != "lost":
+		return false
+	game.retry_checkpoint()
+	_expect(game.cash == 300 and game.hero.hp == 70 and game.station.cleared == 0 and game.hero.pos.x == 300.0,
+		"plaza retry rolls back the wave bonus and restores at least 70 percent HP")
+	_fight_encounter(game, false, false, 1)
+	_enter_station_wave(game)
+	var replay: Array[int] = []
+	for enemy: Combat.Fighter in game.enemies:
+		replay.append(enemy.max_hp)
+	_expect(replay == opening, "the plaza preserves its mixed wave across a retry")
+	_fight_encounter(game)
+	_walk_to_exit(game)
+	_expect(game.stage == 2 and game.cash == 600, "two street clears bring exactly $600 to Green River")
+	return true
+
+
+func _test_night_street() -> bool:
+	var game := Combat.new()
+	_reach_river(game)
+	game.buy(1)
+	game.buy(2)
+	_walk_to_exit(game)
+	_fight_encounter(game, true)
+	_walk_to_exit(game)
+	_enter_station_wave(game)
+	if game.stage != 4 or game.enemies.size() != 1:
+		return false
+	var stall: Combat.Fighter = game.enemies[0]
+	_expect(stall.kind == Combat.Station.STALL_KIND, "the night market introduces the stall cart alone")
+	for frame in 240:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if stall.pose == "warn":
+			break
+	_expect(stall.pose == "warn" and stall.pos.x < game.station.forward_limit() - 32,
+		"the stall deploys with room to slip around its rear before the wave boundary")
+	if stall.pose != "warn":
+		return false
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(stall.hp == stall.max_hp, "the rising canopy blocks a frontal kick")
+	var facing := stall.facing
+	var approach_hp := game.hero.hp
+	var lateral := Vector2.DOWN if stall.pos.y < 600.0 else Vector2.UP
+	for frame in 26:
+		game.step(FRAME, lateral, false, false, false)
+	for frame in 24:
+		game.step(FRAME, Vector2(-facing, 0), false, false, false)
+	for frame in 30:
+		var move := -lateral if absf(game.hero.pos.y - stall.pos.y) >= 40.0 else Vector2.ZERO
+		if move == Vector2.ZERO:
+			_expect(stall.pose == "canopy", "the rear counter lands while the canopy is open")
+			game.step(FRAME, Vector2(facing, 0), false, true, false)
+			break
+		game.step(FRAME, move, false, false, false)
+	_expect(game.hero.hp == approach_hp and stall.hp < stall.max_hp and stall.pose == "hurt",
+		"stepping around the canopy lets the hero strike its unguarded rear during deployment")
+	_fight_encounter(game, false, false, 1)
+	_expect(game.station.cleared == 1, "the cart can be defeated without receiving reinforcements")
+	if game.station.cleared != 1:
+		return false
+	var clear_time := game.station.elapsed
+	_enter_station_wave(game)
+	_expect(game.station.elapsed - clear_time >= 1.5 and game.station.elapsed - clear_time <= 3.0,
+		"the night market leaves 1.5–3 seconds of forward travel between its first waves")
+	_expect(game.station.rear_notice == 1.0 and game.enemies.size() == 2, "the rear cue precedes the ambush and only the front pair enters")
+	var front := game.enemies.duplicate()
+	for frame in 59:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+	_expect(game.enemies.size() == front.size(), "the left reinforcement waits a full second")
+	var elapsed := 59.0 * FRAME
+	while game.enemies.size() == front.size() and elapsed < 1.2:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		elapsed += FRAME
+	if game.enemies.size() != 3:
+		return false
+	var rear: Combat.Fighter = game.enemies[2]
+	_expect(elapsed >= 1.0 - 0.0001 and rear.pos.x < game.hero.pos.x - 215.0 and rear.facing == 1,
+		"the delayed enemy approaches from a safe distance behind the hero")
+	var within_limits := true
+	for frame in 240:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		var attacking := 0
+		for enemy: Combat.Fighter in game.enemies:
+			if enemy.pose in ["warn", "punch", "charge", "pulse", "canopy"]:
+				attacking += 1
+		within_limits = within_limits and attacking <= 2 and game.enemies.size() <= 4
+	_expect(within_limits, "the night ambush respects the two attackers and four active enemies limits")
+	return true
+
+
 func _test_campaign() -> bool:
 	var game := Combat.new()
 	_fight_encounter(game)
@@ -317,13 +457,15 @@ func _test_campaign() -> bool:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 		if game.stage == 1:
 			break
-	_expect(game.stage == 1 and game.state == "fight" and game.enemies.size() == 3, "right exit reaches the harder plaza encounter")
+	_expect(game.stage == 1 and game.state == "fight" and game.enemies.is_empty(), "plaza starts with room to approach the first landmark")
 	_expect(game.hero.hp == hp_on_clear, "the street exit adds no further recovery")
 	_expect(x_before_exit > 2214.0 and x_before_exit < 2220.0, "the station exit is 1920 pixels from the entrance")
 	_fight_encounter(game)
-	_expect(game.stage == 1 and game.state == "clear" and game.cash == 700 and game.enemies.is_empty(), "defeating the plaza encounter awards its cash and opens the exit")
+	_expect(game.stage == 1 and game.state == "clear" and game.cash == 600 and game.enemies.is_empty(), "defeating the plaza encounter awards its cash and opens the exit")
+	game.hero.hp = 13
 	_walk_to_exit(game)
-	_expect(game.stage == 2 and game.state == "rest" and game.cash == 700 and game.enemies.is_empty(), "plaza exit reaches the river with the earned cash and no enemies")
+	_expect(game.stage == 2 and game.state == "rest" and game.cash == 600 and game.enemies.is_empty(), "plaza exit reaches the river with the earned cash and no enemies")
+	_expect(game.hero.hp == 70, "the river raises health to the 70 percent minimum on arrival")
 	var river_start: Vector2 = game.hero.pos
 	var attack_count: int = game.attack_count
 	for frame in range(90):
@@ -345,16 +487,19 @@ func _test_river_purchases() -> bool:
 	game.hero.hp = 20
 	for index in [-1, 5]:
 		var invalid_message: String = game.buy(index)
-		_expect(not invalid_message.is_empty() and game.cash == 700 and game.hero.hp == 20, "invalid menu selection leaves wallet and health intact")
+		_expect(not invalid_message.is_empty() and game.cash == 600 and game.hero.hp == 20, "invalid menu selection leaves wallet and health intact")
 	var heal_message: String = game.buy(0)
-	_expect(not heal_message.is_empty() and game.cash == 610 and game.hero.hp == 60, "tea heals 40 HP and costs NT$90")
+	_expect(not heal_message.is_empty() and game.cash == 510 and game.hero.hp == 60, "tea heals 40 HP and costs NT$90")
 	game.buy(1)
-	_expect(game.cash == 370 and game.hero.hp == 115 and game.hero.max_hp == 115, "meal increases max HP and fully heals")
+	_expect(game.cash == 270 and game.hero.hp == 115 and game.hero.max_hp == 115, "meal increases max HP and fully heals")
 	game.buy(0)
 	game.buy(1)
-	_expect(game.cash == 370 and game.hero.max_hp == 115, "full health and the max HP cap prevent waste")
+	_expect(game.cash == 270 and game.hero.max_hp == 115, "full health and the max HP cap prevent waste")
 	game.buy(2)
-	_expect(game.cash == 50 and game.attack_bonus == 3, "snack upgrades attacks and deducts its price")
+	_expect(game.cash == 270 and game.attack_bonus == 0, "buying tea and a meal leaves too little for the snack")
+	game.cash = 320
+	game.buy(2)
+	_expect(game.cash == 0 and game.attack_bonus == 3, "the snack can use the exact balance")
 	game.cash = 320
 	game.buy(2)
 	_expect(game.cash == 320 and game.attack_bonus == 3, "repeat attack upgrades do not charge")
@@ -487,6 +632,24 @@ func _test_boss_rewards() -> bool:
 	return true
 
 
+func _enter_museum() -> Combat:
+	var game := _enter_market()
+	_fight_encounter(game, false, true)
+	_walk_to_exit(game)
+	_fight_encounter(game)
+	_walk_to_exit(game)
+	_walk_to_exit(game)
+	return game
+
+
+func _test_museum_boss() -> bool:
+	var game := _enter_museum()
+	if game.stage != 6 or game.enemies.is_empty():
+		return false
+	MuseumCases.new().run(_enter_museum, _expect)
+	return true
+
+
 func _test_checkpoint_retry() -> bool:
 	var game := Combat.new()
 	_reach_river(game)
@@ -569,7 +732,7 @@ func _test_full_campaign() -> bool:
 		else:
 			var boss: bool = stage in boss_stages
 			var expected_count: bool
-			if stage == 0:
+			if game.station != null:
 				expected_count = game.enemies.is_empty()
 			else:
 				expected_count = game.enemies.size() == 1 and game.enemies[0].kind == 3 if boss else game.enemies.size() >= 2
@@ -628,15 +791,19 @@ func _walk_to_exit(game: Combat) -> void:
 			return
 
 
-func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false) -> void:
-	for frame in range(1200):
-		if game.state != "fight":
+func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false, clear_limit: int = 3) -> void:
+	for frame in range(6000 if game.museum != null else (3600 if game.station != null else 1200)):
+		if game.state != "fight" or (game.station != null and game.station.cleared == clear_limit):
 			return
 		if game.enemies.is_empty():
-			if game.stage == 0:
+			if game.station != null:
 				game.step(FRAME, Vector2.RIGHT, false, false, false)
 				continue
 			return
+		if game.museum != null:
+			var inputs := MuseumTactics.inputs(game)
+			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
+			continue
 		var nearest: Combat.Fighter = game.enemies[0]
 		for enemy: Combat.Fighter in game.enemies:
 			if enemy.pos.distance_squared_to(game.hero.pos) < nearest.pos.distance_squared_to(game.hero.pos):

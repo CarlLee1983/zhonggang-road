@@ -104,6 +104,28 @@ func _test_music() -> bool:
 	sound.set_scene(1, "boss")
 	_expect(music.stream == market_music and is_equal_approx(music.volume_db, market_volume), "retrying the market clears rage music and ducking")
 
+	sound.set_scene(1, "museum")
+	var museum_music := music.stream as AudioStreamWAV
+	_expect(museum_music != market_music and museum_music.data != market_music.data,
+		"the museum plays its own battle arrangement")
+	if sound.has_method("set_museum_mix"):
+		await create_timer(0.25).timeout
+		var museum_position := music.get_playback_position()
+		sound.set_museum_mix(true, true, 0.0)
+		var museum_rage := music.stream as AudioStreamWAV
+		await create_timer(0.10).timeout
+		_expect(museum_rage.data != museum_music.data and museum_rage.get_length() == museum_music.get_length()
+			and music.get_playback_position() >= museum_position - 0.04,
+			"museum rage preserves the musical position while changing the arrangement")
+		_expect(is_equal_approx(market_volume - music.volume_db, 5.0), "meteor warning ducks the soundtrack")
+		sound.set_scene(1, "lost")
+		sound.set_scene(1, "rest")
+		sound.set_scene(1, "museum")
+		_expect(music.stream == museum_music and is_equal_approx(music.volume_db, market_volume),
+			"museum retry resets the rage arrangement and ducking")
+	else:
+		_expect(false, "museum has a rage and warning mix")
+
 	sound.set_scene(8, "lost")
 	_expect(not music.playing, "loss stops background music")
 	sound.set_scene(8, "won")
