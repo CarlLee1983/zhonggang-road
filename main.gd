@@ -4,6 +4,7 @@ const Combat = preload("res://combat.gd")
 const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
+const EndingView = preload("res://ending_view.gd")
 const StationView = preload("res://station_view.gd")
 const RIVER = preload("res://assets/river.png")
 const MARKET = preload("res://assets/market.png")
@@ -48,6 +49,8 @@ var quiet := false
 var volume_channel := 0
 var _visibility_callback: JavaScriptObject
 var visit_time := 0.0
+var run_time := 0.0
+var ending_time := 0.0
 var shopping := false
 var receipt := ""
 var elapsed := 0.0
@@ -135,6 +138,8 @@ func _physics_process(dt: float) -> void:
 			game.retry_checkpoint(assisted_retry)
 		else:
 			game.reset()
+			run_time = 0.0
+			ending_time = 0.0
 		station_view.reset()
 		street_reward_time = 0.0
 		shopping = false
@@ -162,6 +167,10 @@ func _physics_process(dt: float) -> void:
 	if paused:
 		_adjust_volume()
 		return
+	if game.state == "won":
+		ending_time += dt
+	elif game.started and game.state != "lost":
+		run_time += dt
 	if shopping:
 		_shop_input()
 		return
@@ -397,6 +406,8 @@ func _shake() -> float:
 	return roundf(sin(impact * 160) * impact * 25)
 
 func _draw_scenery() -> void:
+	if game.state == "won" and ending_time >= EndingView.CUT:
+		return
 	if game.station != null:
 		var left := roundf(camera_x) - _shake()
 		if game.stage == Station.SOGO_STOP:
@@ -440,6 +451,11 @@ func _draw_scenery() -> void:
 		scenery.draw_set_transform(Vector2.ZERO)
 
 func _draw() -> void:
+	if game.state == "won" and ending_time >= EndingView.CUT:
+		EndingView.draw_full(self, font, ending_time, run_time, game.enemies_defeated, game.deaths, game.cash)
+		if paused:
+			_center("P  繼續", 688, 22, MINT)
+		return
 	var shake := _shake()
 	if game.state == "rest":
 		var x := roundf(STALL_X - camera_x)
@@ -654,8 +670,10 @@ func _hud() -> void:
 		_center(line, 156, 22)
 	if shopping and not paused:
 		_draw_shop()
-	if paused or game.state in ["lost", "won"]:
+	if paused or game.state == "lost":
 		_overlay(stop)
+	elif game.state == "won":
+		EndingView.fade_out_battle(self, ending_time)
 
 func _draw_station_progress() -> void:
 	var progress := game.station
@@ -713,12 +731,6 @@ func _overlay(stop: Dictionary) -> void:
 			_label(name, Vector2(x - w / 2, 383), 19, color)
 		_draw_volume_menu()
 		_center("P  繼續      M  %s      R  從車站重玩" % ("解除靜音" if quiet else "靜音"), 635, 22, MINT)
-	elif game.state == "won":
-		_center("八章完結   /   台中港", 236, 27, MINT)
-		_center("中港路，全線突破！", 329, 54, GOLD)
-		_center(stop.line, 394, 27)
-		_center("阿凱：「走啦，回第二市場吃早餐。我請客！」", 444, 23)
-		_center("R  從車站再出發", 554, 22, MINT)
 	else:
 		_center("再來一場！", 346, 56, GOLD)
 		var hint := "R  從車站開始"
