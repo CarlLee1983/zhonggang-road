@@ -89,3 +89,6 @@ Four by four right-facing arcade pixel-art mechanical sprites with crisp shaded 
 
 hero-run.png (transparent, based on hero-actions.png)
 Four by four running study for the original hero. Preserve the teal letter jacket, ivory sleeves, spiky hair and red sneakers. Complete poses showing contact, compression, passing, push-off and flight in opposite strides, with alternating arm swings and lifted knees.
+
+boss-gear.png (transparent)
+Four by four pixel-art prop atlas. Polished arcade shading, heavy dark outlines, side views, transparent gutters. Burgundy executive case, silver mechanic wrench, bound wooden oar, tire, ship anchor, hanging crane hook, striped boom, telescoping rod, freight container, wooden crate, boxing glove, roller boot, gold card, green note, cracked meteor and jade feather. Long items horizontal, handles on the left.

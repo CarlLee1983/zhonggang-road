@@ -1,6 +1,7 @@
 extends RefCounted
 ## Ground marks consume the combat geometry. Dust, fragments and arcs are decorative.
 
+const Props = preload("res://boss_props.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
 const ATLAS = preload("res://assets/chiefs0.png")
 const HeroView = preload("res://hero_view.gd")
@@ -102,11 +103,11 @@ static func _draw_craters(canvas: CanvasItem, battle: MuseumBoss, offset: Vector
 		_outline(canvas, center, radii, BONE if active else Color(GOLD, 0.87))
 		if fall >= -0.67 and fall < -MuseumBoss.EPSILON:
 			var offset_y := -470.0 * pow(clampf(-fall / 0.67, 0, 1), 1.4)
-			var fossil := _pixel(center + Vector2(0, offset_y))
-			_fossil(canvas, fossil, index)
+			var meteor := _pixel(center + Vector2(0, offset_y))
 			for streak in 4:
-				var start := fossil + Vector2((streak - 1.5) * 8.0, -12 - 9 * streak)
+				var start := meteor + Vector2((streak - 1.5) * 8.0, -12 - 9 * streak)
 				canvas.draw_line(_pixel(start), _pixel(start - Vector2(-9, 29)), Color(GOLD, 0.64), 4)
+			Props.item(canvas, Props.Gear.METEOR, meteor, Vector2(45, 43), index * 0.65 + fall)
 		if impact_age >= 0.0 and impact_age < 0.40:
 			var strength := 1.0 - impact_age / 0.40
 			_ellipse(canvas, center, radii * (1.0 - strength * 0.48), Color(EARTH, strength * 0.52))
@@ -272,16 +273,6 @@ static func _fragments(canvas: CanvasItem, point: Vector2, age: float, tint: Col
 		var center := point + ray * (9.0 + t * (27.0 + index % 4 * 8.0))
 		center.y -= sin(t * PI) * (20.0 + index % 4 * 9.0)
 		canvas.draw_rect(Rect2(_pixel(center), Vector2(pixel, pixel)), Color(tint, 1.0 - t))
-
-
-static func _fossil(canvas: CanvasItem, point: Vector2, index: int) -> void:
-	var tint := BONE if index % 2 else DUST
-	for part: Rect2 in [Rect2(-15, -12, 24, 24), Rect2(-9, -18, 24, 33), Rect2(9, -9, 12, 15)]:
-		canvas.draw_rect(Rect2(point + part.position, part.size).grow(3), INK)
-		canvas.draw_rect(Rect2(point + part.position, part.size), tint)
-	for rib in 3:
-		canvas.draw_rect(Rect2(point + Vector2(-6 + 6 * rib, -9 + 3 * rib), Vector2(3, 15)), EARTH)
-	canvas.draw_rect(Rect2(point + Vector2(12, -6), Vector2(6, 3)), INK)
 
 
 static func _ellipse(canvas: CanvasItem, center: Vector2, radii: Vector2, tint: Color) -> void:

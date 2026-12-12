@@ -18,17 +18,15 @@ const MOVES := {
 	6: ["tail", "stomp", "pounce", "meteors"],
 	9: ["shoe", "briefcase", "cards", "banknotes"],
 }
-const PROPS := {
-	9: Color("804861"),
-	15: Color("516376"),
-	24: Color("b77742"),
-	27: Color("f7bd60"),
-}
+const Props = preload("res://boss_props.gd")
+const Gear = Props.Gear
+const PROPS := {9: Gear.BRIEFCASE, 15: Gear.WRENCH, 24: Gear.OAR, 27: Gear.BOOM}
 const PREVIEW := {
 	3: "roundhouse", 6: "tail", 9: "briefcase", 12: "skate_kick", 15: "wrench_slam",
 	18: "straight", 21: "wind_blade", 24: "oar_sweep", 27: "arm_sweep",
 }
 
+var _palettes := {}
 var _viewport := SubViewport.new()
 var _floor := Node2D.new()
 var _chief := Node2D.new()
@@ -68,6 +66,8 @@ func _run() -> void:
 	_chief.draw.connect(_draw_chief)
 	_canvas.draw.connect(_draw_effects)
 	var preview_dir := OS.get_environment("BOSS_VISUAL_PREVIEW")
+	_load_palettes()
+	await _check_boom()
 	for stage: int in PREVIEW:
 		_stage = stage
 		var moves: Array = MOVES.get(stage, Chapter.MOVES.get(Chapter.STAGES.get(stage, 0), []))
@@ -83,12 +83,84 @@ func _run() -> void:
 				_poses += 1
 		if PROPS.has(stage):
 			await _check_grip(stage)
+		if stage in [15, 24, 27]:
+			await _check_release(stage)
+		if stage == 18:
+			await _check_straight()
 		if stage == 9:
 			await _check_case_recovery()
 		if not preview_dir.is_empty():
 			await _save_preview(preview_dir, stage)
 	print("Boss visuals: %d poses across 9 bosses, %d failures" % [_poses, _failures])
 	quit(int(_failures > 0))
+
+
+func _check_straight() -> void:
+	_floor.visible = false
+	_chief.visible = false
+	for facing in [1, -1]:
+		_prepare("straight", facing)
+		_hero.pos.y = 540
+		_battle._begin("straight", _boss, _hero)
+		_pose("active", 0.16)
+		_battle._strike(_boss, _hero, 0.0)
+		var frame := await _capture()
+		var hand := Vector2i(_boss.pos) + Vector2i(114 * facing, -100)
+		var glove := frame.get_region(Rect2i(hand - Vector2i(30, 26), Vector2i(60, 52)))
+		_expect(glove.get_used_rect().size.x >= 25, "diagonal straight keeps its trail on the moving hand")
+	_floor.visible = true
+	_chief.visible = true
+
+
+func _check_release(stage: int) -> void:
+	_with_effects = false
+	var move: String = {15: "tire", 24: "anchor", 27: "hook"}[stage]
+	var prop: int = {15: Gear.TIRE, 24: Gear.ANCHOR, 27: Gear.HOOK}[stage]
+	for facing in [1, -1]:
+		_prepare(move, facing)
+		_pose("warn", 0.75)
+		await _prop_center(prop, move + " held during wind-up")
+		_pose("active", 0.24)
+		_with_effects = true
+		_floor.visible = false
+		_chief.visible = false
+		# Small airborne sprites blend onto transparency without the chief's opaque shader.
+		await _prop_center(prop, move + " after release", 32)
+		_floor.visible = true
+		_chief.visible = true
+		_with_effects = false
+	_with_effects = true
+
+
+func _load_palettes() -> void:
+	# Match the rendered prop to opaque colors from its own artwork.
+	var gear := Props.ATLAS.get_image()
+	for index in PROPS.values() + [Gear.TIRE, Gear.ANCHOR, Gear.HOOK]:
+		var tile := gear.get_region(Rect2i(Props.FRAMES[index]))
+		var palette := {}
+		for y in tile.get_height():
+			for x in tile.get_width():
+				var pixel := tile.get_pixel(x, y)
+				if pixel.a > 0.95 and pixel.v > 0.35:
+					# The chief shader forces opacity, while the effects layer blends onto transparent black.
+					palette[Color(pixel, 1.0).to_rgba32()] = true
+					palette[Color(pixel * pixel.a, pixel.a).to_rgba32()] = true
+					palette[pixel.to_rgba32()] = true
+		_palettes[index] = palette
+
+
+func _check_boom() -> void:
+	# A disconnected piston looks like a second floating object at full reach.
+	var draw_boom := func(): Props.boom(_chief, Vector2(500, 400), 0.0, 1, 154.0, 22.0)
+	_chief.draw.disconnect(_draw_chief)
+	_chief.draw.connect(draw_boom)
+	_with_effects = false
+	var extended := await _capture()
+	for x in range(500, 655):
+		_expect(extended.get_pixel(x, 400).a > 0.5, "continuous boom at x=%d" % x)
+	_chief.draw.disconnect(draw_boom)
+	_chief.draw.connect(_draw_chief)
+	_with_effects = true
 
 
 func _prepare(move: String, facing: int) -> void:
@@ -164,6 +236,8 @@ func _check_grip(stage: int) -> void:
 			_pose(pose[0], pose[1])
 			var label := "stage %d %s prop reads facing %d" % [stage, pose[0], facing]
 			grips.append(await _prop_center(PROPS[stage], label))
+			if stage == 27:
+				await _prop_center(Gear.HOOK, label + " hanging hook")
 		_expect(absf(grips[0].x + grips[1].x - 1279.0) <= 4.0 and absf(grips[0].y - grips[1].y) <= 4.0,
 			"stage %d %s prop follows mirrored grip" % [stage, pose[0]])
 	_with_effects = true
@@ -186,17 +260,20 @@ func _check_case_recovery() -> void:
 	_with_effects = true
 
 
-func _prop_center(color: Color, label: String) -> Vector2:
+func _prop_center(index: int, label: String, min_shades := 80) -> Vector2:
 	var frame := await _capture()
 	var center := Vector2.ZERO
 	var count := 0
-	for y in range(270, 620):
-		for x in range(440, 840):
+	var palette: Dictionary = _palettes[index]
+	var shades := {}
+	for y in range(208, 620):
+		for x in range(388, 892):
 			var pixel := frame.get_pixel(x, y)
-			if pixel.is_equal_approx(color):
+			if pixel.to_rgba32() in palette:
 				center += Vector2(x, y)
+				shades[pixel.to_rgba32()] = true
 				count += 1
-	_expect(count >= 10, label)
+	_expect(shades.size() >= min_shades, "%s (%d artwork shades)" % [label, shades.size()])
 	return center / maxi(1, count)
 
 

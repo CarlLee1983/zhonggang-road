@@ -137,7 +137,7 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 		"enrage":
 			_phase_change(canvas, battle, feet, weight, color, light)
 	if battle.phase in ["warn", "active"]:
-		_draw_strikes(canvas, battle, offset, color, light)
+		_draw_strikes(canvas, battle, feet, offset, color, light)
 	_feedback(canvas, battle, hero, offset)
 
 
@@ -289,12 +289,12 @@ static func _wind_edge(canvas: CanvasItem, center: Vector2, facing: int, radius:
 	_arc(canvas, center, radius - 6, angle + 0.13, 1.95, 1.57, Color("eaffd0", power), 3)
 
 
-static func _draw_strikes(canvas: CanvasItem, battle: Battle, offset: Vector2, color: Color, light: Color) -> void:
+static func _draw_strikes(canvas: CanvasItem, battle: Battle, feet: Vector2, offset: Vector2, color: Color, light: Color) -> void:
 	for part: Dictionary in battle.strike_tells():
 		var due: float = battle.time - part.at if battle.phase == "active" else battle.time - battle.duration() - part.at
 		var live := _local(battle.strike_area(part), offset)
 		if part.effect in ["box", "collapse"]:
-			_falling_cargo(canvas, _local(part.mark, offset), part.effect == "collapse", due, color)
+			_falling_cargo(canvas, _local(part.mark, offset), part.effect == "collapse", due)
 		if not live.has_area():
 			continue
 		var center := live.get_center()
@@ -317,7 +317,7 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, offset: Vector2, c
 				for index in 4:
 					_water(canvas, center + Vector2((index - 1.5) * 28.0, 10 * index), 49.0 + 17.0 * index, color, WHITE)
 			"belt":
-				_crate(canvas, front, Vector2(75, 53), color)
+				Props.item(canvas, Props.Gear.CRATE, front, Vector2(69, 53), 0.0, facing)
 				for index in 4:
 					_block(canvas, center - Vector2(facing * index * 19, -12), Vector2(9, 4), light)
 			"wind":
@@ -338,9 +338,12 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, offset: Vector2, c
 			"slam":
 				_cracks(canvas, live, due, light)
 			"fist", "counter":
+				# The straight travels between lanes. Follow frame 2, not the target lane.
+				var tilt := 0.23 * (1.0 - _progress(battle))
+				var hand := _socket(feet, Vector2(101, -125), facing, tilt, 0.95)
 				var count := 11 if battle.is_ultimate() else 3
 				for index in count:
-					var knuckle := front + Vector2(facing * (17 - index * 12), -13 - index * 15.0)
+					var knuckle := hand + Vector2(facing * (14 - index * 12), 10 - index * 10.0)
 					if battle.is_ultimate():
 						knuckle = Vector2(live.position.x + fposmod(index * 109.0 + progress * 57 * facing, live.size.x),
 							front.y - 14 - (index % 3) * 22)
@@ -364,7 +367,7 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, offset: Vector2, c
 				_chips(canvas, center, due, light, 10)
 
 
-static func _falling_cargo(canvas: CanvasItem, mark: Rect2, many: bool, due: float, color: Color) -> void:
+static func _falling_cargo(canvas: CanvasItem, mark: Rect2, many: bool, due: float) -> void:
 	if due < -0.70 or due >= 0.42:
 		return
 	var count := 7 if many else 1
@@ -379,9 +382,10 @@ static func _falling_cargo(canvas: CanvasItem, mark: Rect2, many: bool, due: flo
 			var height := (1.0 - pow(fall, 2.5)) * 595
 			var shadow := Vector2(size.x * (0.23 + 0.67 * fall), 7 + 6 * fall)
 			_block(canvas, point, shadow, Color(INK, 0.7))
-			_crate(canvas, point - Vector2(0, height + 31), size, color)
+			Props.item(canvas, Props.Gear.CONTAINER, point - Vector2(0, height + 31), size)
 		else:
-			_crate(canvas, point - Vector2(0, 31), size, Color(color, 1.0 - due / 0.42))
+			Props.item(canvas, Props.Gear.CONTAINER, point - Vector2(0, 31), size,
+				0.0, 1, Color(Color.WHITE, 1.0 - due / 0.42))
 			_chips(canvas, point, due, WHITE, 8)
 
 
@@ -389,19 +393,21 @@ static func _fist(canvas: CanvasItem, point: Vector2, facing: int, color: Color)
 	for index in 3:
 		var trail := point - Vector2(facing * (13 + index * 11), index * 5)
 		_block(canvas, trail, Vector2(27 + index * 8, 4), Color(color, color.a * (0.82 - index * 0.22)))
-	_block(canvas, point, Vector2(30, 22), Color(INK, color.a))
-	_block(canvas, point + Vector2(-4 * facing, 0), Vector2(19, 16), color)
-	for index in 3:
-		_block(canvas, point + Vector2(10 * facing, -6 + index * 6), Vector2(7, 4), Color(WHITE, color.a))
+	Props.item(canvas, Props.Gear.GLOVE, point, Vector2(34, 25), 0.0, facing, Color(Color.WHITE, color.a))
 
 
 static func _chain(canvas: CanvasItem, from: Vector2, to: Vector2, color: Color) -> void:
 	var links := maxi(1, ceili(from.distance_to(to) / 10.0))
-	for index in range(links + 1):
+	var previous := from.round()
+	for index in range(1, links + 1):
 		var fraction := float(index) / links
-		var point := from.lerp(to, fraction) + Vector2(0, 15.0 * sin(fraction * PI))
-		_block(canvas, point, Vector2(9, 6), INK)
-		_block(canvas, point, Vector2(6, 3 if index % 2 else 2), color)
+		var point := (from.lerp(to, fraction) + Vector2(0, 15.0 * sin(fraction * PI))).round()
+		var width := 5.0 if index % 2 else 8.0
+		canvas.draw_line(previous, point, INK, width)
+		canvas.draw_line(previous, point, color, width - 3.0)
+		if index % 2 == 0:
+			canvas.draw_line(previous.lerp(point, 0.2), previous.lerp(point, 0.8), INK, 2.0)
+		previous = point
 
 
 static func _water(canvas: CanvasItem, point: Vector2, height: float, color: Color, light: Color) -> void:
@@ -424,25 +430,6 @@ static func _cracks(canvas: CanvasItem, area: Rect2, age: float, light: Color) -
 			canvas.draw_polyline(PackedVector2Array([_pixel(center), _pixel(mid), _pixel(center + ray)]), INK, 5)
 		_spark(canvas, center, 23 * (1.0 - age), light)
 		_chips(canvas, center, age, light, 10)
-
-
-static func _crate(canvas: CanvasItem, pos: Vector2, size: Vector2, color: Color) -> void:
-	var corner := _pixel(pos - size * 0.5)
-	var opacity := color.a
-	canvas.draw_rect(Rect2(corner, size), Color(INK, opacity))
-	canvas.draw_rect(Rect2(corner + Vector2(4, 4), size - Vector2(8, 8)), Color(color.darkened(0.26), opacity))
-	canvas.draw_rect(Rect2(corner + Vector2(5, 5), Vector2(size.x - 10, 7)), Color(color, opacity))
-	canvas.draw_rect(Rect2(corner + Vector2(5, size.y - 11), Vector2(size.x - 10, 6)), Color(INK, opacity * 0.72))
-	for x in range(11, floori(size.x - 8), 12):
-		canvas.draw_rect(Rect2(corner + Vector2(x, 12), Vector2(6, size.y - 24)), Color(color, opacity))
-		canvas.draw_rect(Rect2(corner + Vector2(x + 5, 12), Vector2(2, size.y - 24)), Color(INK, opacity * 0.62))
-	var plate := corner + Vector2(14, 16)
-	canvas.draw_rect(Rect2(plate, Vector2(15, 8)), Color(INK, opacity))
-	canvas.draw_rect(Rect2(plate + Vector2(2, 2), Vector2(11, 4)), Color(WHITE, opacity))
-	for x: float in [5.0, size.x - 12.0]:
-		for y: float in [5.0, size.y - 11.0]:
-			canvas.draw_rect(Rect2(corner + Vector2(x, y), Vector2(7, 6)), Color(WHITE, opacity))
-			canvas.draw_rect(Rect2(corner + Vector2(x + 2, y + 2), Vector2(3, 2)), Color(INK, opacity))
 
 
 static func _feedback(canvas: CanvasItem, battle: Battle, hero, offset: Vector2) -> void:

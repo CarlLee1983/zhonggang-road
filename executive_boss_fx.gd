@@ -176,7 +176,8 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 				if before_strike:
 					for index in 3:
 						var fan := feet + Vector2((54 + 11 * index) * direction, -113 - index * 8)
-						_card(canvas, fan, (index - 1) * 0.32, PEARL, 1.0)
+						Props.item(canvas, Props.Gear.CARD, fan, Vector2(28, 16),
+							(index - 1) * 0.32 * direction, battle.direction)
 				else:
 					_flight(canvas, battle, offset)
 			"banknotes":
@@ -222,7 +223,8 @@ static func _flight(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) 
 		for index_trail in range(3, 0, -1):
 			var trail := center - Vector2(direction * index_trail * 17.0, -index_trail * 2)
 			_block(canvas, trail, Vector2(22, 3), Color(GOLD, 0.68 - index_trail * 0.15))
-		_card(canvas, center, direction * (-0.12 + sin(battle.time * 21.0) * 0.33), PEARL, 1.0)
+		var angle := direction * (-0.12 + sin(battle.time * 21.0) * 0.33)
+		Props.item(canvas, Props.Gear.CARD, center, Vector2(28, 16), angle, battle.direction)
 
 
 static func _rain(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) -> void:
@@ -240,7 +242,8 @@ static func _rain(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) ->
 			var lift := 690.0 * pow(-fall / fall_time, 1.27)
 			var center := shadow - Vector2(lift * 0.10, lift)
 			_block(canvas, shadow, Vector2(13 + 11 * (1.0 + fall), 5), Color(INK, 0.60))
-			_card(canvas, center, sin(index + fall * 13) * 0.67, MINT, 0.91)
+			Props.item(canvas, Props.Gear.BANKNOTE, center, Vector2(28, 16),
+				sin(index + fall * 13) * 0.67, 1, Color(Color.WHITE, 0.91))
 			_block(canvas, center - Vector2(3, 19), Vector2(3, 15), Color(PEARL, 0.38))
 		elif fall >= 0.0 and fall < 0.20:
 			_spark(canvas, shadow, 15.0 * (1.0 - fall / 0.20), PEARL)
@@ -273,16 +276,6 @@ static func _sprite(canvas: CanvasItem, feet: Vector2, frame: int, facing: int, 
 	var pivot: float = [120.0, 120.0, 106.0, 91.0][frame]
 	canvas.draw_set_transform(_pixel(feet), tilt * facing, Vector2(facing, 1))
 	canvas.draw_texture_rect_region(ATLAS, Rect2(-pivot, -225, 240, 240), Rect2(Vector2(frame, 1) * size, size), tint)
-	canvas.draw_set_transform(Vector2.ZERO)
-
-
-static func _card(canvas: CanvasItem, center: Vector2, angle: float, color: Color, opacity: float) -> void:
-	canvas.draw_set_transform(_pixel(center), angle)
-	canvas.draw_rect(Rect2(-14, -8, 28, 16), Color(INK, opacity))
-	canvas.draw_rect(Rect2(-12, -6, 24, 12), Color(color, opacity))
-	canvas.draw_rect(Rect2(-9, -3, 6, 6), Color(INK, opacity * 0.78))
-	canvas.draw_rect(Rect2(1, -3, 8, 2), Color(INK, opacity * 0.52))
-	canvas.draw_rect(Rect2(1, 1, 6, 2), Color(INK, opacity * 0.52))
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
