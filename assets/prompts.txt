@@ -40,3 +40,22 @@ Square transparent PNG 4x4 grid sprite atlas for pixel art brawler. EXACTLY SIXT
 
 chiefs1.png
 Square transparent PNG 4x4 grid sprite atlas for pixel art brawler. EXACTLY SIXTEEN sprites with four different NEW boss characters. Use attached fighter atlas ONLY for art style. 4 perfectly equal rows and 4 columns, each sprite fully visible centered with transparent margin in its square cell, shoes aligned. Retro chibi 16 bit chunky black outlines. Everything faces RIGHT. One distinct boss design per horizontal row, repeated in four poses. Rows top to bottom: masked white hooded purple martial artist; mystical teal mountain wind spirit with white flowing hair and teal cape; stout bearded fishing captain in yellow raincoat navy hat; large futuristic industrial rogue dock mech with striped orange metal armor and bright cyan core. Columns left to right for EVERY ROW: standing ready; running stride; punch extending to right (dinosaur bite); high forward kick (dinosaur tail sweep). Entire sprite inside each cell, no overlap. No writing, background, borders, or shadows.
+
+
+station-street.png
+Using the original station art as a style reference, create one continuous 3:1 pixel-art backdrop with a horizontal curb and empty road in the bottom 40%. From left to right show Taichung's historic red brick rail station, the open forecourt with palms and wayfinding, a teal glass bus shelter, and commercial blocks. Warm sunny arcade palette. No fighters, interfaces, or foreground obstacles.
+
+luggage-cart.png
+Use the original fighter atlas as a style reference. Give an anthropomorphic Taichung rail baggage cart dark teal wheel supports, an expressive warning-light head, a mustard suitcase body, a smaller red suitcase and metal grabs. Side-on facing right, crisp chunky pixels, isolated on a transparent background.
+
+station-traffic.png
+Create a two-cell transparent pixel atlas matching the station backdrop. Left cell shows a teal four-door vintage taxi facing right, with a yellow roof light. Right cell shows a small sidewalk commuter with dark hair, a mustard shirt, indigo trousers and a green tote facing right. Pose a full stride with both legs visible. No text, backdrop, or ground shadow.
+
+plaza-street.png (imagegen, station-street.png as a style reference)
+Ultrawide flat side-view panorama, nostalgic Taichung First Square at dusk. Green-glass mall entrance and scooter parking give way to neon electronics shops and arcade machines, then a blue pedestrian overpass. Keep the curb level and the lower third clear for combat. Crisp pixel art, no HUD or foreground fighters.
+
+night-street.png (imagegen, station-street.png as a style reference)
+Ultrawide flat side-view panorama of 中華路夜市 after dark. Start under the night market entrance sign and red lanterns, then pass a glowing covered market arcade and apartment windows. Keep the curb level and the lower third clear for combat. Crisp pixel art, no HUD or foreground fighters.
+
+neon-speaker.png / runaway-stall.png (imagegen, luggage-cart.png as a style reference)
+Two isolated transparent arcade sprites facing right. A purple anthropomorphic speaker cabinet has cyan subwoofers, angry eyes, a pink equalizer and metal fists. A wheeled orange food cart has a folding striped canopy, angry yellow eyes, a grill and a spatula. Keep the sprite silhouettes distinct and separated.

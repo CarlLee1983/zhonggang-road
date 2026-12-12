@@ -2,10 +2,10 @@ extends Node2D
 
 const Combat = preload("res://combat.gd")
 const Sound = preload("res://sound.gd")
-const BACKGROUNDS = [
-	preload("res://assets/station.png"), preload("res://assets/plaza.png"),
-	preload("res://assets/river.png"), preload("res://assets/market.png"),
-]
+const Station = preload("res://station.gd")
+const StationView = preload("res://station_view.gd")
+const RIVER = preload("res://assets/river.png")
+const MARKET = preload("res://assets/market.png")
 const DISTRICTS := [
 	preload("res://assets/district0.png"), preload("res://assets/district1.png"),
 	preload("res://assets/district2.png"), preload("res://assets/district3.png"),
@@ -14,9 +14,11 @@ const DISTRICTS := [
 const CHIEFS := [preload("res://assets/chiefs0.png"), preload("res://assets/chiefs1.png")]
 const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
-const BOSS = preload("res://assets/boss.png")
+const MarketFx = preload("res://market_boss_fx.gd")
+const MuseumFx = preload("res://museum_boss_fx.gd")
 const STALL_X := 930.0
 const SHEET = preload("res://assets/fighters.png")
+const VOLUME_LABELS := ["主音量", "背景音樂", "戰鬥音效", "環境音效"]
 const INK = Color("151831")
 const GOLD = Color("ffda52")
 const MINT = Color("68ffe0")
@@ -24,8 +26,9 @@ const KEYS = {
 	"west": [KEY_A, KEY_LEFT], "east": [KEY_D, KEY_RIGHT],
 	"north": [KEY_W, KEY_UP], "south": [KEY_S, KEY_DOWN],
 	"punch": [KEY_J], "kick": [KEY_K], "hop": [KEY_SPACE],
-	"interact": [KEY_E], "checkpoint": [KEY_C],
+	"interact": [KEY_E], "checkpoint": [KEY_C], "return_to_shop": [KEY_B],
 	"item1": [KEY_1], "item2": [KEY_2], "item3": [KEY_3],
+	"item4": [KEY_4], "item5": [KEY_5],
 	"mute": [KEY_M],
 	"retry": [KEY_R], "pause_game": [KEY_P], "back": [KEY_ESCAPE],
 }
@@ -34,9 +37,14 @@ var scenery := Node2D.new()
 var chief := Node2D.new()
 var game := Combat.new()
 var sound := Sound.new()
+var station_view := StationView.new()
+var street_reward := ""
+var street_reward_time := 0.0
 var font := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
 var paused := false
 var quiet := false
+var volume_channel := 0
+var _visibility_callback: JavaScriptObject
 var visit_time := 0.0
 var shopping := false
 var receipt := ""
@@ -67,11 +75,39 @@ func _ready() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = code
 			InputMap.action_add_event(action, event)
+	if OS.has_feature("web"):
+		_visibility_callback = JavaScriptBridge.create_callback(_on_visibility_changed)
+		JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", _visibility_callback)
+
+
+func _exit_tree() -> void:
+	if _visibility_callback != null:
+		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange", _visibility_callback)
+
+
+func _on_visibility_changed(_args: Array) -> void:
+	if JavaScriptBridge.get_interface("document").hidden:
+		_pause_on_focus_loss()
+
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and game.started and game.state in ["fight", "clear", "rest"]:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_pause_on_focus_loss()
+
+
+func _pause_on_focus_loss() -> void:
+	if game.started and is_instance_valid(sound) and sound.is_node_ready():
 		paused = true
 		sound.set_paused(true)
+
+
+func _set_scene_music(retry: bool = false) -> void:
+	var stop: Dictionary = Route.STOPS[game.stage]
+	var mode: String = stop.type
+	if stop.chapter == 1:
+		mode = ["station", "plaza", "river", "market", "night_market", "park", "museum"][stop.number - 1]
+	sound.set_scene(stop.chapter, mode, retry)
+
 
 func _physics_process(dt: float) -> void:
 	queue_redraw()
@@ -80,19 +116,33 @@ func _physics_process(dt: float) -> void:
 	if Input.is_action_just_pressed("mute"):
 		quiet = not quiet
 		sound.set_quiet(quiet)
-	var retry := Input.is_action_just_pressed("checkpoint") and game.state == "lost" and game.checkpoint_stage > 0
-	if Input.is_action_just_pressed("retry") or retry:
-		if retry:
+	var boss_retry := game.can_retry_boss()
+	var assisted_retry := (game.can_accept_street_assistance() or game.can_accept_boss_assistance()) \
+		and Input.is_action_just_pressed("interact")
+	var retry := assisted_retry or (Input.is_action_just_pressed("checkpoint") and game.state == "lost"
+		and (game.checkpoint_stage > 0 or game.station != null))
+	var return_to_shop := boss_retry and Input.is_action_just_pressed("return_to_shop")
+	if Input.is_action_just_pressed("retry") or retry or return_to_shop:
+		if return_to_shop:
 			game.retry_checkpoint()
+		elif retry and boss_retry:
+			game.retry_boss(assisted_retry)
+		elif retry:
+			game.retry_checkpoint(assisted_retry)
 		else:
 			game.reset()
+		station_view.reset()
+		street_reward_time = 0.0
 		shopping = false
 		wait_for_release = true
 		for key: String in buffered:
 			buffered[key] = 0.0
 		paused = false
 		sound.set_paused(false)
-		sound.set_scene(Route.STOPS[game.stage].chapter, "rest" if retry else "lost")
+		if retry or return_to_shop:
+			_set_scene_music(true)
+		else:
+			sound.set_scene(1, "title")
 		camera_x = 0
 		impact = 0
 		transition = 0
@@ -101,16 +151,19 @@ func _physics_process(dt: float) -> void:
 	var pause_requested := Input.is_action_just_pressed("pause_game")
 	if not shopping or paused:
 		pause_requested = pause_requested or Input.is_action_just_pressed("back")
-	if pause_requested and game.state in ["fight", "clear", "rest"]:
+	if pause_requested and (paused or game.state in ["fight", "clear", "rest"]):
 		paused = not paused
 		sound.set_paused(paused)
 		return
 	if paused:
+		_adjust_volume()
 		return
 	if shopping:
 		_shop_input()
 		return
 	elapsed += dt
+	station_view.tick(dt)
+	street_reward_time = maxf(0.0, street_reward_time - dt)
 	if game.started:
 		visit_time += dt
 	transition = maxf(0, transition - dt)
@@ -124,6 +177,7 @@ func _physics_process(dt: float) -> void:
 	if _near_stall() and Input.is_action_just_pressed("interact"):
 		shopping = true
 		receipt = Route.STOPS[game.stage].line
+		sound.set_shop_open(true)
 		sound.cue("rest")
 		return
 	# Retain a short tap through impact freeze and the current action's recovery.
@@ -131,12 +185,16 @@ func _physics_process(dt: float) -> void:
 		buffered[key] = maxf(0, buffered[key] - dt)
 		if Input.is_action_just_pressed(key):
 			buffered[key] = 0.28
-	if impact > 0.115:
+	# Cleared street space remains traversable during the final hit effect.
+	if impact > 0.115 and (game.station == null or game.station.active):
+		if game.station != null:
+			game.station.tick(dt, game.hero.pos.x, game.hero.pos.x)
 		return
 	var first_step := not game.started
 	var previous := game.state
 	var stage := game.stage
 	var hp := game.hero.hp
+	var cash := game.cash
 	var height := game.hero.height
 	var targets := game.enemies.duplicate()
 	var health: Array[int] = []
@@ -149,37 +207,126 @@ func _physics_process(dt: float) -> void:
 		kick = false
 	var jump := Input.is_action_pressed("hop") or float(buffered.hop) > 0
 	var attack_count := game.attack_count
-	game.step(dt, move, punch, kick, jump)
+	var market_phase := game.market.phase if game.market != null else ""
+	var market_dodge := game.market.result_time if game.market != null else 0.0
+	var museum_phase := game.museum.phase if game.museum != null else ""
+	var museum_time := game.museum.time if game.museum != null else 0.0
+	var museum_dodge := game.museum.result_time if game.museum != null else 0.0
+	var station_clears := game.station.cleared if game.station != null else 0
+	var rear_notice := game.station.rear_notice if game.station != null else 0.0
+	var station_poses: Array[String] = []
+	if game.station != null:
+		for enemy: Combat.Fighter in targets:
+			station_poses.append(enemy.pose)
+	game.step(dt, move, punch, kick, jump, camera_x)
+	if game.station != null:
+		if rear_notice == 0.0 and game.station.rear_notice > 0.0:
+			sound.cue("street_rear")
+		for i in station_poses.size():
+			var enemy: Combat.Fighter = targets[i]
+			if stage == 0 and enemy.kind == Station.CART_KIND and station_poses[i] != "warn" and enemy.pose == "warn":
+				sound.cue("station_warn")
+			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy"]:
+				sound.cue("street_pulse" if enemy.pose == "pulse" else "station_whoosh")
+				if enemy.pose in ["pulse", "canopy"] and enemy._charge_dodged:
+					station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
+					sound.cue("station_dodge")
+			if station_poses[i] == "charge" and enemy.pose == "idle" and enemy._charge_dodged and not enemy._charge_hit:
+				station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
+				sound.cue("station_dodge")
+		if game.station.cleared > station_clears:
+			var milestone := "本站通關" if game.state == "clear" else "波次清場"
+			street_reward = "%s  +$%d" % [milestone, game.cash - cash]
+			if game.hero.hp > hp:
+				street_reward += "  +%d HP" % (game.hero.hp - hp)
+			street_reward_time = 2.0
+			if game.state != "clear":
+				sound.cue("clear")
+	if previous == "fight" and game.state == "clear" and Route.STOPS[stage].type == "boss":
+		street_reward = "頭目擊敗  +$%d" % (game.cash - cash)
+		if game.hero.hp > hp:
+			street_reward += "  +%d HP" % (game.hero.hp - hp)
+		street_reward_time = 2.0
+		sound.boss_victory()
 	if game.attack_count != attack_count:
 		buffered.punch = 0.0
 		buffered.kick = 0.0
 	if height == 0 and game.hero.height > 0:
 		buffered.hop = 0.0
 		sound.cue("jump")
+	var hit_shown := false
 	for i in targets.size():
 		if targets[i].hp < health[i]:
-			_hit(targets[i], "hit")
-			break
+			if not hit_shown:
+				_hit(targets[i], "kick" if game.hero.pose == "kick" else "punch")
+				hit_shown = true
+			if targets[i].pose == "defeated":
+				station_view.defeat(targets[i].pos, targets[i].kind, game.hero.facing)
+				sound.cue("station_defeat")
 	if game.hero.hp < hp:
 		_hit(game.hero, "hurt")
 	if first_step and game.started or stage != game.stage:
-		var destination: Dictionary = Route.STOPS[game.stage]
-		sound.set_scene(destination.chapter, destination.type)
+		_set_scene_music()
 	if previous != game.state and game.state in ["lost", "won"]:
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	if previous != game.state and game.state != "fight":
-		sound.cue(game.state)
+		if game.station != null and game.state == "clear":
+			sound.cue("station_won")
+		elif game.state != "clear" or (game.market == null and game.museum == null):
+			sound.cue(game.state)
+	if game.station != null and game.started and game.state in ["fight", "clear"]:
+		sound.set_street_mix(game.station.active, game.station.cleared, float(game.hero.hp) / game.hero.max_hp, dt)
+	if game.market != null and game.state == "fight":
+		_update_market_sound(market_phase, market_dodge, dt)
+	if game.museum != null and game.state == "fight":
+		_update_museum_sound(museum_phase, museum_time, museum_dodge, dt)
 	if stage != game.stage:
+		station_view.reset()
 		for key: String in buffered:
 			buffered[key] = 0.0
 		visit_time = 0
-		if Route.STOPS[game.stage].type == "boss":
+		if Route.STOPS[game.stage].type == "boss" and Route.STOPS[game.stage].chapter > 1:
 			sound.cue("boss")
 		transition = 0.34
 		camera_x = 0
-	# Only pan through the background overscan. The hero keeps crossing the screen.
-	var target_x := clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
+	var target_x := Station.camera_target(game.hero.pos.x) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
 	camera_x = lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
+
+func _update_market_sound(previous_phase: String, previous_feedback: float, dt: float) -> void:
+	var battle := game.market
+	var warning := game.state == "fight" and battle.phase == "warn"
+	if previous_phase != battle.phase:
+		if battle.phase == "enrage":
+			sound.cue("market_enrage")
+		elif warning and battle.move in ["roundhouse", "tornado"]:
+			sound.cue("market_" + battle.move)
+	if game.state == "fight" and battle.result == "dodge" and battle.result_time > previous_feedback:
+		sound.cue("market_dodge")
+	sound.set_boss_mix(battle.enraged, warning and battle.move == "tornado", float(game.hero.hp) / game.hero.max_hp, dt)
+
+
+func _update_museum_sound(previous_phase: String, previous_time: float, previous_feedback: float, dt: float) -> void:
+	var battle := game.museum
+	var warning := game.state == "fight" and battle.phase == "warn" and battle.move == "meteors"
+	if previous_phase != battle.phase:
+		if battle.phase == "enrage":
+			sound.cue("museum_enrage")
+		elif warning:
+			sound.cue("museum_meteors")
+		elif battle.phase == "warn" and battle.move == "stomp":
+			sound.cue("museum_stomp_warn")
+		elif battle.phase == "active":
+			if battle.move == "stomp":
+				sound.cue("museum_stomp")
+			elif battle.move == "meteors":
+				sound.cue("museum_impact")
+	elif battle.phase == "active" and battle.move == "meteors" and previous_time + battle.EPSILON < battle.IMPACTS[1] \
+			and battle.time + battle.EPSILON >= battle.IMPACTS[1]:
+		sound.cue("museum_impact")
+	if game.state == "fight" and battle.result == "dodge" and battle.result_time > previous_feedback:
+		sound.cue("market_dodge")
+	sound.set_boss_mix(battle.enraged, warning, float(game.hero.hp) / game.hero.max_hp, dt)
+
 
 func _near_stall() -> bool:
 	return game.state == "rest" and absf(game.hero.pos.x - STALL_X) <= 180
@@ -187,6 +334,7 @@ func _near_stall() -> bool:
 func _shop_input() -> void:
 	if Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("back"):
 		shopping = false
+		sound.set_shop_open(false)
 		return
 	for i in Combat.MENU.size():
 		if Input.is_action_just_pressed("item%d" % (i + 1)):
@@ -194,6 +342,14 @@ func _shop_input() -> void:
 			receipt = game.buy(i)
 			sound.cue("paid" if game.cash < old_cash else "declined")
 			return
+
+func _adjust_volume() -> void:
+	var channel_change := int(Input.is_action_just_pressed("south")) - int(Input.is_action_just_pressed("north"))
+	volume_channel = posmod(volume_channel + channel_change, VOLUME_LABELS.size())
+	var volume_change := int(Input.is_action_just_pressed("east")) - int(Input.is_action_just_pressed("west"))
+	if volume_change != 0:
+		sound.set_volume(volume_channel, sound.get_volume(volume_channel) + volume_change * 10)
+
 
 func _hit(target: Combat.Fighter, cue: String) -> void:
 	spark = target.pos + Vector2(target.facing * 38, -92)
@@ -204,9 +360,22 @@ func _shake() -> float:
 	return roundf(sin(impact * 160) * impact * 25)
 
 func _draw_scenery() -> void:
+	if game.station != null:
+		var left := roundf(camera_x) - _shake()
+		station_view.street(scenery, left, elapsed, game.stage)
+		if game.station.active:
+			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
+		for enemy: Combat.Fighter in game.enemies:
+			if enemy.pose == "warn":
+				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy._style,
+					Combat.STATION_ROLES.get(enemy._style, {}), elapsed)
+				if enemy._style == "heavy":
+					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
+					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
+		return
 	if game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
-		scenery.draw_texture_rect(BACKGROUNDS[game.stage], rect, false)
+		scenery.draw_texture_rect(RIVER if game.stage == 2 else MARKET, rect, false)
 	else:
 		var index := game.stage - 4
 		var sheet: Texture2D = DISTRICTS[index / 4]
@@ -216,7 +385,11 @@ func _draw_scenery() -> void:
 	for foe: Combat.Fighter in game.enemies:
 		if foe.kind != 3:
 			continue
-		if foe.pose == "warn":
+		if game.market != null:
+			MarketFx.draw_floor(scenery, game.market, Vector2(roundf(camera_x) - _shake(), 0))
+		elif game.museum != null:
+			MuseumFx.draw_floor(scenery, game.museum, Vector2(roundf(camera_x) - _shake(), 0))
+		elif foe.pose == "warn":
 			_draw_warning(foe)
 		scenery.draw_set_transform(foe.pos - Vector2(camera_x - _shake(), 0), 0, Vector2(1, 0.17))
 		scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
@@ -228,12 +401,27 @@ func _draw() -> void:
 		var x := roundf(STALL_X - camera_x)
 		draw_texture_rect(VENDOR, Rect2(x - 116, 327, 232, 232), false)
 		_label("E  買小吃" if _near_stall() else "小吃補給", Vector2(x - 51, 324 + sin(elapsed * 4) * 4), 24, GOLD)
+	if game.station != null:
+		station_view.draw_effects(self, roundf(camera_x) - shake)
 	var actors := game.enemies.duplicate()
 	actors.append(game.hero)
 	actors.sort_custom(func(a: Combat.Fighter, b: Combat.Fighter) -> bool: return a.pos.y < b.pos.y)
 	for fighter: Combat.Fighter in actors:
-		if fighter.kind != 3:
-			_draw_actor(fighter, Vector2(roundf(camera_x) - shake, 0))
+		if fighter.kind >= Station.CART_KIND:
+			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
+			station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed)
+			var bar := feet + Vector2(-39, -159)
+			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
+			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
+		elif fighter.kind != 3:
+			var offset := Vector2(roundf(camera_x) - shake, 0)
+			_draw_actor(fighter, offset)
+			if fighter.has_armor():
+				station_view.armor_sparks(self, fighter.pos - offset, fighter.facing, elapsed)
+		elif game.market != null:
+			MarketFx.draw_effects(self, game.market, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0), elapsed)
+		elif game.museum != null:
+			MuseumFx.draw_effects(self, game.museum, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
 		elif fighter.pose == "warn":
 			_label("！", fighter.pos + Vector2(-22 - camera_x, -246), 44, GOLD)
 	if impact > 0:
@@ -268,6 +456,9 @@ func _draw_actor(f: Combat.Fighter, offset: Vector2) -> void:
 		"punch": col = 2
 		"warn": tilt = -0.16
 		"hurt": tilt = -0.32
+		"knocked_down":
+			tilt = -1.17
+			bob = -35
 	var origin := feet - Vector2(0, f.height + bob)
 	draw_set_transform(feet, 0, Vector2(1, 0.17))
 	draw_circle(Vector2.ZERO, 62 - f.height * 0.24, Color("15112699"))
@@ -298,44 +489,50 @@ func _draw_chief() -> void:
 	var origin := f.pos - Vector2(roundf(camera_x) - _shake(), roundf(2 * sin(elapsed * 6)))
 	var tilt := -0.14 * f.facing if f.pose == "warn" else 0.0
 	var tint := Color(1.4, 0.65, 0.52) if impact > 0.08 and f.pos.distance_to(spark + Vector2(0, 92)) < 65 else Color.WHITE
-	if game.stage > 3:
-		# The eight chapter bosses follow the four-pose sheet layout.
-		var row: int = Route.STOPS[game.stage].chapter - 1
-		var sheet: Texture2D = CHIEFS[row / 4]
-		var size := sheet.get_size() / 4
-		var crop := Rect2(Vector2(col, row % 4) * size, size)
-		var pivot: float = [120, 120, 106, 91][col]
-		var scale_factor := 1.1 if row in [0, 7] else 0.95
-		chief.draw_set_transform(origin, tilt, Vector2(f.facing, 1) * scale_factor)
-		chief.draw_texture_rect_region(sheet, Rect2(-pivot, -228, 240, 240), crop, tint)
+	if game.market != null:
+		MarketFx.draw_chief(chief, game.market, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
 		return
-	chief.draw_set_transform(origin, tilt, Vector2(-f.facing, 1))
-	# The atlas has uneven spacing. Keep the supporting foot over the shadow.
-	var frames := [Rect2(70, 98, 430, 518), Rect2(560, 98, 445, 518),
-		Rect2(1048, 98, 565, 518), Rect2(1640, 98, 532, 518)]
-	var pivot: float = [220, 223, 344, 347][col]
-	var frame: Rect2 = frames[col]
-	var scale_factor := 0.43
-	chief.draw_texture_rect_region(BOSS, Rect2(Vector2(-pivot, -510) * scale_factor,
-		frame.size * scale_factor), frame, tint)
+	if game.museum != null:
+		MuseumFx.draw_chief(chief, game.museum, f, Vector2(roundf(camera_x) - _shake(), 0), elapsed, tint != Color.WHITE)
+		return
+	# The remaining chapter bosses use the four-pose sheet layout.
+	var row: int = Route.STOPS[game.stage].chapter - 1
+	var sheet: Texture2D = CHIEFS[row / 4]
+	var size := sheet.get_size() / 4
+	var crop := Rect2(Vector2(col, row % 4) * size, size)
+	var pivot: float = [120, 120, 106, 91][col]
+	var scale_factor := 1.1 if row in [0, 7] else 0.95
+	chief.draw_set_transform(origin, tilt, Vector2(f.facing, 1) * scale_factor)
+	chief.draw_texture_rect_region(sheet, Rect2(-pivot, -228, 240, 240), crop, tint)
 
 func _draw_shop() -> void:
-	draw_rect(Rect2(0, 0, 1280, 720), Color("0c12378c"))
-	draw_rect(Rect2(296, 142, 692, 448), INK)
-	draw_rect(Rect2(290, 136, 692, 448), MINT)
-	draw_rect(Rect2(295, 141, 682, 438), INK)
-	_label(Route.STOPS[game.stage].name + "小吃", Vector2(327, 196), 36, GOLD)
-	_label("$ %d" % game.cash, Vector2(832, 195), 30, GOLD)
-	_label("體力  %d / %d      攻擊  +%d" % [game.hero.hp, game.hero.max_hp, game.attack_bonus], Vector2(329, 236), 21, MINT)
+	draw_rect(Rect2(0, 0, 1280, 720), Color("0c1237a8"))
+	draw_rect(Rect2(259, 91, 776, 550), Color("090c23"))
+	draw_rect(Rect2(252, 84, 776, 550), MINT)
+	draw_rect(Rect2(256, 88, 768, 542), INK)
+	draw_rect(Rect2(256, 88, 768, 5), GOLD)
+	_label(Route.STOPS[game.stage].name + "小吃", Vector2(282, 140), 36, GOLD)
+	_right("$ %d" % game.cash, 997, 140, 32, GOLD)
+	_label("體力  %d / %d     攻擊  +%d" % [game.hero.hp, game.hero.max_hp, game.attack_bonus], Vector2(284, 181), 22, MINT)
 	for i in Combat.MENU.size():
 		var food: Dictionary = Combat.MENU[i]
-		var y := 292 + i * 65
-		draw_rect(Rect2(325, y - 37, 623, 54), Color("272d4a"))
-		_label("[%d]  %s" % [i + 1, food.name], Vector2(338, y), 23)
-		_label(food.description, Vector2(518, y), 19, MINT)
-		_label("$%d" % food.price, Vector2(864, y), 22, GOLD)
-	_label(receipt, Vector2(329, 488), 22, GOLD)
-	_label("按 1、2、3 購買       E / Esc  離開", Vector2(329, 550), 20)
+		var blocker := game.purchase_blocker(i)
+		var available := blocker.is_empty()
+		var accent := MINT if available else Color("a7afc3")
+		var y := 201 + i * 62
+		draw_rect(Rect2(280, y, 720, 54), Color("272d4a") if available else Color("22263e"))
+		draw_rect(Rect2(280, y, 4, 54), accent)
+		draw_rect(Rect2(294, y + 10, 34, 34), accent)
+		draw_string(font, Vector2(304, y + 35), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, INK)
+		_label(food.name, Vector2(344, y + 35), 24, Color.WHITE if available else accent)
+		_label(food.description, Vector2(513, y + 34), 20, accent)
+		if not available:
+			_right(blocker, 899, y + 34, 17, accent)
+		_right("$%d" % food.price, 981, y + 35, 23, GOLD if available else accent)
+	_label(receipt, Vector2(284, 549), 22, GOLD)
+	_label("1–5  購買", Vector2(284, 597), 20)
+	_right("E / Esc  離開", 994, 597, 20)
+
 
 func _label(value: String, pos: Vector2, size: int, color := Color.WHITE) -> void:
 	draw_string_outline(font, pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, INK)
@@ -367,13 +564,29 @@ func _hud() -> void:
 		_label("攻擊 +%d" % game.attack_bonus, Vector2(110, 111), 19, MINT)
 	if stop.type == "boss" and not game.enemies.is_empty():
 		var boss: Combat.Fighter = game.enemies[0]
-		var angry := boss.hp * 2 < boss.max_hp
+		var angry := game.market.enraged if game.market != null else boss.hp * 2 < boss.max_hp
+		if game.museum != null:
+			angry = game.museum.enraged
 		_center(stop.boss + ("  •  暴怒" if angry else ""), 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
+	if game.station != null:
+		_draw_station_progress()
+	if game.boss_assisted or (game.station != null and game.station.assisted):
+		_label("援助中  減傷 15%", Vector2(110, 136), 18, MINT)
+	if game.supply_attack_scale > 1.0 or game.supply_damage_scale < 1.0:
+		var supplies := PackedStringArray()
+		if game.supply_attack_scale > 1.0:
+			supplies.append("攻擊 +20%")
+		if game.supply_damage_scale < 1.0:
+			supplies.append("減傷 20%")
+		_label("補給  " + "  /  ".join(supplies), Vector2(110, 161), 18, MINT)
+	if street_reward_time > 0.0:
+		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
+		_center(street_reward, 119, 19, MINT)
 	if not game.started:
 		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍     P  暫停     M  靜音", 696, 22)
-	elif game.state in ["clear", "rest"] and not shopping:
+	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
 		_right("往%s  →" % Route.STOPS[game.stage + 1].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
 		_center("靠近單車按 E 買小吃，或直接往右前進", 694, 22)
@@ -387,6 +600,41 @@ func _hud() -> void:
 		_draw_shop()
 	if paused or game.state in ["lost", "won"]:
 		_overlay(stop)
+
+func _draw_station_progress() -> void:
+	var progress := game.station
+	var total: int = progress.waves.size()
+	var current := mini(progress.cleared + 1, total)
+	draw_rect(Rect2(442, 19, 396, 74), Color("10152be8"))
+	_center("WAVE %d / %d" % [current, total], 43, 22, GOLD)
+	for i in total:
+		var x := 456 + 93 * i
+		var active := progress.active and i == progress.cleared
+		var color := MINT if i < progress.cleared else (GOLD if active else Color("b3bfca"))
+		draw_rect(Rect2(x, 53, 83, 4), color if active or i < progress.cleared else Color("546173"))
+		_label(progress.waves[i].landmark, Vector2(x, 80), 16, color)
+	var exit_color := MINT if game.state == "clear" else Color("b3bfca")
+	draw_rect(Rect2(735, 53, 89, 4), exit_color if game.state == "clear" else Color("546173"))
+	_label("出口  →", Vector2(746, 80), 16, exit_color)
+	if progress.flash > 0.0:
+		var alpha := minf(0.8, progress.flash * 2.0)
+		for i in range(9):
+			var x := 448 + i * 47
+			draw_rect(Rect2(x, 96 + int(i % 3) * 3, 10, 3), Color(MINT, alpha))
+	if progress.active:
+		var intro: String = progress.waves[progress.cleared].get("intro", "")
+		if not intro.is_empty() and game.enemies.size() == 1:
+			_center(intro, 215, 24, GOLD)
+	if progress.rear_pending:
+		station_view.rear_arrow(self, 548.0, elapsed)
+		_label("背後增援", Vector2(22, 506), 22, GOLD)
+	if game.state == "clear":
+		var x := 1020.0 + roundf(sin(elapsed * 9.0) * 8)
+		var lit := Color.WHITE if int(elapsed * 6) % 2 == 0 else GOLD
+		draw_rect(Rect2(x - 12, 175, 224, 89), Color("10152be8"))
+		_label("GO  →", Vector2(x + 14, 224), 44, lit)
+		_label(Route.STOPS[game.stage + 1].name, Vector2(x + 17, 251), 20, GOLD)
+
 
 func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) -> void:
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
@@ -407,8 +655,8 @@ func _overlay(stop: Dictionary) -> void:
 			var name: String = Route.TITLES[i]
 			var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
 			_label(name, Vector2(x - w / 2, 383), 19, color)
-		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍", 470, 21)
-		_center("P  繼續      M  切換音效      R  從車站重玩", 528, 24, MINT)
+		_draw_volume_menu()
+		_center("P  繼續      M  %s      R  從車站重玩" % ("解除靜音" if quiet else "靜音"), 635, 22, MINT)
 	elif game.state == "won":
 		_center("八章完結   /   台中港", 236, 27, MINT)
 		_center("中港路，全線突破！", 329, 54, GOLD)
@@ -418,6 +666,33 @@ func _overlay(stop: Dictionary) -> void:
 	else:
 		_center("再來一場！", 346, 56, GOLD)
 		var hint := "R  從車站開始"
-		if game.checkpoint_stage > 0:
+		if game.can_retry_boss():
+			_center("C  立即再戰     B  返回%s補給     R  從車站開始" % Route.STOPS[game.checkpoint_stage].name,
+				408, 26)
+			if game.can_accept_boss_assistance():
+				_center("E  接受援助   /   滿血再戰、本場減傷 15%", 461, 23, MINT)
+			return
+		if game.station != null:
+			var retry_label := "C  援助重試" if game.station.assisted else "C  重試本站"
+			hint = retry_label + "     " + hint
+		elif game.checkpoint_stage > 0:
 			hint = "C  回%s重新補給     " % Route.STOPS[game.checkpoint_stage].name + hint
 		_center(hint, 408, 26)
+		if game.can_accept_street_assistance():
+			_center("E  接受援助   /   滿血重試、本站減傷 15%", 461, 23, MINT)
+
+
+func _draw_volume_menu() -> void:
+	draw_rect(Rect2(382, 413, 516, 178), Color("10152bea"))
+	_label("↑ ↓ 選擇     ← → 調整", Vector2(409, 444), 19, MINT)
+	for i in VOLUME_LABELS.size():
+		var y := 476 + i * 31
+		var value: int = sound.get_volume(i)
+		var selected := i == volume_channel
+		var color := GOLD if selected else Color.WHITE
+		if selected:
+			_label("→", Vector2(409, y), 18, color)
+		_label(VOLUME_LABELS[i], Vector2(443, y), 19, color)
+		draw_rect(Rect2(565, y - 14, 232, 8), Color("546173"))
+		draw_rect(Rect2(565, y - 14, value * 2.32, 8), color)
+		_right("%d%%" % value, 872, y, 19, color)
