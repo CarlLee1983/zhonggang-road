@@ -81,13 +81,8 @@ func _play(main: Node) -> bool:
 			break
 	_key(KEY_RIGHT, false)
 	_expect(game.stage == 1, "right arrow enters plaza")
-	_key(KEY_J, true)
-	for i in 900:
-		await physics_frame
-		if game.state == "clear":
-			break
-	_expect(game.state == "clear", "punch clears plaza")
-	_key(KEY_J, false)
+	await _fight(game, false)
+	_expect(game.state == "clear", "advancing and fighting clear the three plaza waves")
 	await _right_until(game, 2)
 	await _tap(KEY_E)
 	_expect(not main.shopping, "river interaction requires proximity")
@@ -107,9 +102,9 @@ func _play(main: Node) -> bool:
 	_expect(game.hero.pos == river_pos, "shop blocks movement")
 	await _tap(KEY_2)
 	await _tap(KEY_3)
-	_expect(game.cash == 140 and game.attack_bonus == 10 and game.hero.max_hp == 125, "buy two upgrades")
+	_expect(game.cash == 40 and game.attack_bonus == 10 and game.hero.max_hp == 125, "buy two upgrades")
 	await _tap(KEY_3)
-	_expect(game.cash == 140 and game.attack_bonus == 10, "repeat purchase rejected")
+	_expect(game.cash == 40 and game.attack_bonus == 10, "repeat purchase rejected")
 	await _tap(KEY_ESCAPE)
 	_expect(not main.shopping and not main.paused, "escape closes shop")
 	await _right_until(game, 3)
@@ -119,7 +114,7 @@ func _play(main: Node) -> bool:
 			break
 	_expect(game.state == "lost", "boss punishes idle hero")
 	await _tap(KEY_C)
-	_expect(game.state == "rest" and game.cash == 700 and game.attack_bonus == 0, "river retry")
+	_expect(game.state == "rest" and game.cash == 600 and game.attack_bonus == 0, "river retry")
 	await _walk_to_stall(game)
 	await _tap(KEY_E)
 	await _tap(KEY_2)
@@ -222,11 +217,11 @@ func _street_assistance(main: Node) -> void:
 
 func _fight(game: RefCounted, boss: bool) -> void:
 	var held: Array[Key] = []
-	for i in (6000 if game.museum != null else 1800):
+	for i in (6000 if game.museum != null else (3600 if game.station != null else 1800)):
 		if game.state != "fight":
 			break
 		if game.enemies.is_empty():
-			if game.stage != 0:
+			if game.station == null:
 				break
 			for key in held:
 				_key(key, false)
@@ -309,7 +304,7 @@ func _campaign(main: Node) -> bool:
 			await _tap(KEY_E)
 			_expect(not main.shopping, "E closes shop at %s" % label)
 		else:
-			if not _expect(game.state == "fight" and (game.enemies.is_empty() if stage == 0 else not game.enemies.is_empty()), "%s opens its encounter" % label):
+			if not _expect(game.state == "fight" and (game.enemies.is_empty() if game.station != null else not game.enemies.is_empty()), "%s opens its encounter" % label):
 				return false
 			await _fight(game, stop.type == "boss")
 			var expected := "won" if stage == Route.STOPS.size() - 1 else "clear"
