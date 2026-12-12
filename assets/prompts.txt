@@ -59,3 +59,24 @@ Ultrawide flat side-view panorama of 中華路夜市 after dark. Start under the
 
 neon-speaker.png / runaway-stall.png (imagegen, luggage-cart.png as a style reference)
 Two isolated transparent arcade sprites facing right. A purple anthropomorphic speaker cabinet has cyan subwoofers, angry eyes, a pink equalizer and metal fists. A wheeled orange food cart has a folding striped canopy, angry yellow eyes, a grill and a spatula. Keep the sprite silhouettes distinct and separated.
+
+Chapters 3–8 street panoramas (ImageGen built-in)
+Create one continuous 3:1 pixel art background for a Taichung side-scrolling brawler. The existing district atlas crops are references solely for side-on camera, 16-bit clustered pixel style and palette complexity. Connect the following left, middle and right landmarks in a single skyline, with a curb aligned at 65% of scene height. Constrain all objects, civilians and traffic above the curb. Keep the bottom 35% plain, continuous muted asphalt for combat. Omit text, numbers, HUD and panel breaks. Render each scene separately and resize for 2× nearest sampling in-game.
+
+shinkong-street.png
+Stepped cobalt Shin Kong Mitsukoshi glass towers with gold entrance, delivery shutters and crated loading dock, then gold-edged covered pickup bay and blue street lights at lavender sunset.
+
+chaoma-street.png
+White bow-truss glass ticket hall, multicolored coaches docked at steel platforms, then dispatch garage gantry lights and shaded wash bay in blue afternoon.
+
+chengching-street.png
+Pale Cheng Ching hospital tower with red cross and drop-off, low cyan transfer corridor with oxygen cylinders behind hedges, then two parked ambulances beside a warm triage wing at pink dusk.
+
+tunghai-market-street.png
+Tunghai night food arcade with lanterns, old brick student alleys with teal neon and rooftop water tanks, then takeaway awnings and scooters behind rails at indigo night.
+
+providence-street.png
+Providence University's upward triangular white chapel, red brick academic arcade with hillside gardens and cream stairs, then broadcast plaza, clock tower and palms at cerulean morning.
+
+harbor-street.png
+Taichung Port white-truss entry and authorization booths, containers and roadside railing under a yellow gantry, then a rust-orange inspection shed with striped barriers and floodlights at fiery dusk.

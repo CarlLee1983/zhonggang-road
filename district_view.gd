@@ -3,6 +3,20 @@ extends RefCounted
 const SOGO := preload("res://assets/sogo-night.png")
 const REST := preload("res://assets/dinghecuo-night.png")
 const CITY_HALL := preload("res://assets/city-hall-night.png")
+const LANDMARKS := [
+	preload("res://assets/district1.png"), preload("res://assets/district2.png"),
+	preload("res://assets/district3.png"), preload("res://assets/district4.png"),
+	preload("res://assets/district5.png"),
+]
+# Long streets are single continuous textures, with the curb clear of the fight lanes.
+const PANORAMAS := {
+	10: preload("res://assets/shinkong-street.png"),
+	13: preload("res://assets/chaoma-street.png"),
+	16: preload("res://assets/chengching-street.png"),
+	19: preload("res://assets/tunghai-market-street.png"),
+	22: preload("res://assets/providence-street.png"),
+	25: preload("res://assets/harbor-street.png"),
+}
 const TRAFFIC := preload("res://assets/station-traffic.png")
 const TAXI_FRAME := Rect2(74, 292, 730, 373)
 const INK := Color("25263c")
@@ -18,6 +32,7 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float) -> voi
 		9:
 			backdrop = CITY_HALL
 		_:
+			_draw_landmark(canvas, stage, left, elapsed)
 			return
 	var offset := roundf(left) + 12.0
 	canvas.draw_texture_rect(backdrop, Rect2(Vector2(-offset, 0), backdrop.get_size() * 2), false)
@@ -28,6 +43,130 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float) -> voi
 			_rest_activity(canvas, offset, elapsed)
 		9:
 			_hall_activity(canvas, offset, elapsed)
+
+
+static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: float) -> void:
+	var offset := roundf(left)
+	var backdrop: Texture2D = PANORAMAS[stage]
+	canvas.draw_texture_rect(backdrop, Rect2(-12 - offset, -8, 3484, 736), false)
+	canvas.draw_set_transform(Vector2(-offset, 0))
+	match stage:
+		10: # Covered pickup and loading docks
+			_chase(canvas, Vector2(2510, 333), 13, 57, Color("ffe5af"), elapsed)
+			for x in [1718, 1916, 2159]:
+				_lamp(canvas, Vector2(x, 359), Color("ffad66"), elapsed + x * 0.006, 0.8)
+		13: # Coach platforms and dispatch lane
+			for x in [1288, 1657, 1933, 2171]:
+				_chase(canvas, Vector2(x - 31, 331), 5, 13, Color("fff2cb"), elapsed * 0.75)
+			_lamp(canvas, Vector2(2498, 343), Color("91efb4"), elapsed, 1.2)
+			_lamp(canvas, Vector2(2621, 343), Color("ffa87e"), elapsed + 0.4, 1.2)
+		16: # Ambulance beacons
+			for x in [2414, 2796]:
+				_lamp(canvas, Vector2(x, 378), Color("ff7476"), elapsed, 2.9)
+				_lamp(canvas, Vector2(x + 13, 378), Color("a7d1ff"), elapsed + 0.16, 2.9)
+		19: # Food arcade lanterns
+			for x in [166, 332, 478, 628, 756]:
+				_lamp(canvas, Vector2(x, 207), Color("ffca81"), elapsed + x * 0.005, 0.7)
+			_chase(canvas, Vector2(2498, 348), 11, 36, Color("a9eece"), elapsed + 1.5)
+		22: # Leaves crossing the campus
+			_breeze(canvas, Rect2(150, 382, 3140, 77), Color("d7edaf"), elapsed)
+		25: # Port checkpoints and floodlights
+			for point in [Vector2(482, 369), Vector2(689, 369), Vector2(1183, 156),
+				Vector2(2589, 133), Vector2(2851, 328), Vector2(3131, 328)]:
+				_lamp(canvas, point, Color("ffcd7d"), elapsed + point.x * 0.002, 1.1)
+	canvas.draw_set_transform(Vector2.ZERO)
+	if stage in [10, 13]:
+		var x := roundf(3560.0 - fposmod(3000 + elapsed * 153.0, 3720.0) - offset)
+		canvas.draw_rect(Rect2(x + 11, 512, 102, 5), Color("1d20374d"))
+		canvas.draw_set_transform(Vector2(x + 118, 454), 0, Vector2(-1, 1))
+		canvas.draw_texture_rect_region(TRAFFIC, Rect2(0, 0, 118, 60), TAXI_FRAME, Color("cec0cb"))
+		canvas.draw_set_transform(Vector2.ZERO)
+	elif stage in [19, 25]:
+		var x := roundf(fposmod(216.0 + elapsed * 114.0, 3630.0) - 70 - offset)
+		_scooter(canvas, Vector2(x, 506), elapsed)
+	for i in 4:
+		var x := roundf(fposmod(428.0 + i * 870.0 + elapsed * 29.0, 3560.0) - 40 - offset)
+		if x > -20 and x < 1300:
+			var coat := Color("a48d84") if i % 2 == 0 else Color("74899b")
+			_walker(canvas, Vector2(x, 467 + i % 2 * 6), elapsed + i, coat)
+
+
+static func _draw_landmark(canvas: Node2D, stage: int, left: float, elapsed: float) -> void:
+	var offset := roundf(left)
+	var atlas: Texture2D = LANDMARKS[stage / 4 - 2]
+	var tile := atlas.get_size() / 2
+	var source := Rect2(Vector2(stage % 2, (stage % 4) / 2) * tile, tile).grow(-3)
+	canvas.draw_texture_rect_region(atlas, Rect2(-8 - offset, -12, 1376, 748), source)
+	canvas.draw_set_transform(Vector2(-offset, 0))
+	match stage:
+		11: # Top City entrance arch
+			_chase(canvas, Vector2(476, 421), 13, 23, Color("ffe5ab"), elapsed)
+		12: # Maple Garden pond beneath the bridge
+			_reflections(canvas, Rect2(340, 475, 940, 46), Color("c1d3ff"), elapsed)
+		14: # Chaoma intersection signals
+			_lamp(canvas, Vector2(141, 111), Color("ff6f59"), elapsed, 1.2)
+			_lamp(canvas, Vector2(159, 110), Color("65d8a4"), elapsed + 0.6, 1.2)
+		15: # Traffic on the interchange flyover
+			_overpass(canvas, elapsed)
+		17: # Veterans General Hospital ambulance beacons
+			_lamp(canvas, Vector2(1147, 492), Color("fb7775"), elapsed, 3.3)
+			_lamp(canvas, Vector2(1161, 492), Color("8ab7ff"), elapsed + 0.25, 3.3)
+		18: # Lawn in front of Luce Chapel
+			_breeze(canvas, Rect2(140, 455, 1140, 79), Color("ffde96"), elapsed)
+		20: # Breeze along the Metropolitan Park path
+			_breeze(canvas, Rect2(45, 432, 1260, 101), Color("e7d98d"), elapsed)
+		21: # Coastal wind at Dadu Mountain
+			_breeze(canvas, Rect2(350, 170, 960, 306), Color("dce7dd"), elapsed * 2.1)
+		23: # Shalu shopfront lanterns
+			for x in [356, 505, 662, 814]:
+				_lamp(canvas, Vector2(x, 444), Color("ffe0a5"), elapsed + x * 0.01, 0.7)
+		24: # Ripples between the Wuqi fishing boats
+			_reflections(canvas, Rect2(650, 512, 670, 48), Color("ffd6a1"), elapsed)
+		26: # Warehouse door lights
+			_chase(canvas, Vector2(113, 371), 11, 113, Color("ffdc9c"), elapsed * 0.7)
+		27: # Crane beacon lights and dock reflections
+			for point in [Vector2(121, 45), Vector2(565, 116), Vector2(697, 76), Vector2(884, 143)]:
+				_lamp(canvas, point, Color("ff806b"), elapsed + point.x / 313.0, 1.2)
+			_reflections(canvas, Rect2(385, 551, 850, 42), Color("98c6f5"), elapsed)
+	canvas.draw_set_transform(Vector2.ZERO)
+	if stage in [11, 17, 20, 23]:
+		var x := roundf(fposmod(180.0 + elapsed * 26.0, 1470.0) - 45 - offset)
+		_walker(canvas, Vector2(x, 514), elapsed, Color("8f8593"))
+	elif stage == 14:
+		var x := roundf(fposmod(1140.0 + elapsed * 121.0, 1570.0) - 145 - offset)
+		_scooter(canvas, Vector2(x, 520), elapsed)
+
+
+static func _lamp(canvas: CanvasItem, at: Vector2, tint: Color, elapsed: float, rate: float) -> void:
+	var glow := pow(0.5 + 0.5 * cos(elapsed * rate * TAU), 3)
+	canvas.draw_rect(Rect2(at - Vector2(7, 4), Vector2(14, 8)), Color(tint, glow * 0.15))
+	canvas.draw_rect(Rect2(at - Vector2(3, 2), Vector2(6, 4)), Color(tint, glow * 0.86))
+
+
+static func _reflections(canvas: CanvasItem, area: Rect2, tint: Color, elapsed: float) -> void:
+	for i in 22:
+		var row := float(i % 7) / 7
+		var drift := sin(elapsed * 2 + i * 1.7)
+		var x := area.position.x + fposmod(i * 73.0 + drift * 14.0, area.size.x - 24.0)
+		var at := Vector2(roundf(x), roundf(area.position.y + area.size.y * row))
+		var glow := 0.06 + 0.19 * maxf(drift, 0)
+		canvas.draw_rect(Rect2(at, Vector2(8 + i % 5 * 3, 2)), Color(tint, glow))
+
+
+static func _breeze(canvas: CanvasItem, area: Rect2, tint: Color, elapsed: float) -> void:
+	for i in 18:
+		var x := fposmod(i * 136.0 + elapsed * (24.0 + i % 4 * 9), area.size.x)
+		var y := fposmod(i * 29.0, area.size.y) + sin(elapsed * 2.6 + i) * 7
+		var at := area.position + Vector2(x, y).round()
+		canvas.draw_rect(Rect2(at, Vector2(3 + i % 3 * 2, 2)), Color(tint, 0.29 + i % 5 * 0.08))
+
+
+static func _overpass(canvas: CanvasItem, elapsed: float) -> void:
+	for i in 8:
+		var x := roundf(fposmod(elapsed * (92.0 + i % 3 * 18.0) + i * 157.0, 1240.0))
+		var y := roundf(221 + x * 0.12)
+		canvas.draw_rect(Rect2(x - 17, y, 21, 2), Color("ffd0a46b"))
+		canvas.draw_rect(Rect2(x, y - 1, 6, 3), Color("ffe4be"))
 
 
 static func _sogo_activity(canvas: Node2D, offset: float, elapsed: float) -> void:

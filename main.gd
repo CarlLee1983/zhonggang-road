@@ -7,11 +7,7 @@ const DistrictView = preload("res://district_view.gd")
 const StationView = preload("res://station_view.gd")
 const RIVER = preload("res://assets/river.png")
 const MARKET = preload("res://assets/market.png")
-const DISTRICTS := [
-	preload("res://assets/district0.png"), preload("res://assets/district1.png"),
-	preload("res://assets/district2.png"), preload("res://assets/district3.png"),
-	preload("res://assets/district4.png"), preload("res://assets/district5.png"),
-]
+const OLD_CITY_DISTRICTS := preload("res://assets/district0.png")
 const CHIEFS := [preload("res://assets/chiefs0.png"), preload("res://assets/chiefs1.png")]
 const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
@@ -413,17 +409,16 @@ func _draw_scenery() -> void:
 					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
 					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
 		return
-	if game.stage in [8, 9]:
+	if game.stage >= 8:
 		DistrictView.draw(scenery, game.stage, roundf(camera_x) - _shake(), elapsed)
 	elif game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
 		scenery.draw_texture_rect(RIVER if game.stage == 2 else MARKET, rect, false)
 	else:
 		var index := game.stage - 4
-		var sheet: Texture2D = DISTRICTS[index / 4]
-		var quadrant := sheet.get_size() / 2
+		var quadrant := OLD_CITY_DISTRICTS.get_size() / 2
 		var source := Rect2(Vector2(index % 2, (index % 4) / 2) * quadrant, quadrant).grow(-3)
-		scenery.draw_texture_rect_region(sheet, Rect2(-6 - camera_x + _shake(), -32, 1364, 768), source)
+		scenery.draw_texture_rect_region(OLD_CITY_DISTRICTS, Rect2(-6 - camera_x + _shake(), -32, 1364, 768), source)
 	for foe: Combat.Fighter in game.enemies:
 		if foe.kind != 3:
 			continue

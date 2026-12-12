@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Station = preload("res://station.gd")
+const DistrictView = preload("res://district_view.gd")
 const STREET = preload("res://assets/station-street.png")
 const PLAZA = preload("res://assets/plaza-street.png")
 const NIGHT = preload("res://assets/night-street.png")
@@ -46,6 +47,9 @@ func tick(dt: float) -> void:
 
 
 func street(canvas: CanvasItem, offset: float, time: float, stop: int) -> void:
+	if DistrictView.PANORAMAS.has(stop):
+		DistrictView.draw_street(canvas, stop, offset, time)
+		return
 	var background: Texture2D = PLAZA if stop == 1 else (NIGHT if stop == 4 else STREET)
 	canvas.draw_texture_rect(background, Rect2(-12.0 - offset, -10.0, Station.WORLD_RIGHT + 24.0, 742.0), false)
 	var traffic := Vector2(fposmod(time * 118.0 + 2650.0, Station.WORLD_RIGHT + 400) - 180.0 - offset, 490).round()
