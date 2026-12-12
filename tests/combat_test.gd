@@ -550,15 +550,12 @@ func _test_market_boss() -> bool:
 func _test_market_retry() -> bool:
 	var game := Combat.new()
 	_reach_river(game)
-	var river_wallet := game.cash
-	var wallet := 700
-	game.cash = wallet
-	game.hero.hp = 72
-	game.buy(2)
+	game.buy(1)
+	game.hero.hp = 82
 	game.buy(3)
 	game.buy(4)
 	_walk_to_exit(game)
-	_expect(game.enemies[0].hp == 300 and game.hero.hp == 72, "the market begins at the player's entry health")
+	_expect(game.enemies[0].hp == 300 and game.hero.hp == 82, "the market begins at the player's entry health")
 	for attempt in range(1, 5):
 		var initial_hp := game.hero.hp
 		for frame in range(300):
@@ -576,37 +573,36 @@ func _test_market_retry() -> bool:
 			game.retry_checkpoint()
 			_expect(game.stage == 2 and game.started and game.state == "rest" and game.enemies.is_empty(),
 				"returning to the river skips the streets and restores an active rest stop")
-			_expect(game.cash == river_wallet and game.attack_bonus == 0 and game.hero.hp == 100
+			_expect(game.cash == 600 and game.hero.max_hp == 100 and game.hero.hp == 100
 				and game.supply_damage_scale == 1.0 and game.supply_attack_scale == 1.0,
 				"returning to the stall restores the pre-purchase wallet, growth, health and supplies")
-			game.cash = wallet
-			game.hero.hp = 72
-			game.buy(2)
+			game.buy(1)
+			game.hero.hp = 82
 			game.buy(3)
 			game.buy(4)
 			_walk_to_exit(game)
 		elif attempt < 4:
 			game.retry_boss()
-		_expect(game.cash == wallet - 650 and game.attack_bonus == 3, "boss retries preserve purchases or allow buying them again")
+		_expect(game.cash == 30 and game.hero.max_hp == 115, "boss retries preserve purchases or allow buying them again")
 		if attempt < 4:
 			_expect(game.stage == 3 and game.state == "fight" and game.enemies[0].hp == 300
-				and game.hero.hp == 72 and not game.boss_assisted and not game.market.enraged,
+				and game.hero.hp == 82 and not game.boss_assisted and not game.market.enraged,
 				"immediate retry restores entry life and restarts the boss at full health in phase one")
 	game.retry_boss(true)
-	_expect(game.hero.hp == 100 and game.boss_assisted, "accepted boss aid retries at full health")
+	_expect(game.hero.hp == 115 and game.boss_assisted, "accepted boss aid retries at full health")
 	for frame in range(300):
 		game.step(FRAME, Vector2.ZERO, false, false, false)
-		if game.hero.hp < 100:
+		if game.hero.hp < 115:
 			break
-	_expect(game.hero.hp == 90, "defensive snack and aid multiply to 68 percent received damage")
+	_expect(game.hero.hp == 105, "defensive snack and aid multiply to 68 percent received damage")
 	_wait_for_loss(game)
 	game.retry_boss()
-	_expect(game.hero.hp == 100 and game.boss_assisted, "aid persists for retries of the same boss")
+	_expect(game.hero.hp == 115 and game.boss_assisted, "aid persists for retries of the same boss")
 	game.hero.pos.x = game.enemies[0].pos.x - 135.0
 	game.step(FRAME, Vector2.ZERO, false, true, false)
-	_expect(game.enemies[0].hp == 292, "upgraded kick and the offensive snack still stack after a retry")
+	_expect(game.enemies[0].hp == 293, "the offensive snack still increases damage after a retry")
 	_fight_encounter(game, false, true)
-	_expect(game.state == "clear" and game.cash == wallet - 350 and not game.boss_assisted
+	_expect(game.state == "clear" and game.cash == 330 and not game.boss_assisted
 		and game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
 		"boss victory awards the same cash and ends aid and next-fight effects")
 	return true
@@ -668,11 +664,26 @@ func _test_checkpoint_retry() -> bool:
 	game.buy(1)
 	game.buy(2)
 	_expect(game.cash == entry_cash and game.hero.max_hp == 115 and game.attack_bonus == 3, "a second rest in the same chapter keeps purchase limits")
+	var unprotected_hit := 0
 	for attempt in range(2):
 		game.hero.hp = 30
 		game.buy(0)
 		_expect(game.cash == entry_cash - 90 and game.hero.hp == 70, "tea purchases are available at the new checkpoint")
+		if attempt == 1:
+			game.buy(3)
+			game.buy(4)
+			_expect(game.cash == entry_cash - 420, "the park sells both next-fight snacks")
 		_walk_to_exit(game)
+		var initial_hp := game.hero.hp
+		for frame in 360:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			if game.hero.hp < initial_hp:
+				break
+		if attempt == 0:
+			unprotected_hit = initial_hp - game.hero.hp
+		else:
+			_expect(unprotected_hit > 0 and initial_hp - game.hero.hp == roundi(unprotected_hit * 0.8),
+				"the park defensive snack reduces received damage against the science museum boss")
 		_wait_for_loss(game)
 		_expect(game.state == "lost", "the science museum boss can defeat an undefended hero")
 		game.retry_checkpoint()
@@ -680,7 +691,8 @@ func _test_checkpoint_retry() -> bool:
 		_expect(game.hero.hp == 115 and game.hero.max_hp == 115 and game.attack_bonus == 3, "retry retains prior upgrades and restores HP")
 		game.buy(1)
 		game.buy(2)
-		_expect(game.cash == entry_cash, "retry restores purchase limits from the checkpoint's entry")
+		_expect(game.cash == entry_cash and game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
+			"returning to the park restores purchase limits and rolls back tactical dishes")
 	return true
 
 

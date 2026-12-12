@@ -345,8 +345,16 @@ func _campaign(main: Node, strategy: String) -> bool:
 			var expected := "won" if stage == Route.STOPS.size() - 1 else "clear"
 			if not _expect(game.state == expected, "%s reaches %s (was %s, HP %d)" % [label, expected, game.state, game.hero.hp]):
 				return false
-		if stage < Route.STOPS.size() - 1 and not await _right_until(game, stage + 1):
-			return false
+		if stage < Route.STOPS.size() - 1:
+			var night = game.station if stage == 4 else null
+			var cleared_at: float = night.elapsed if night != null else 0.0
+			var idle_before_exit: float = night.idle if night != null else 0.0
+			if not await _right_until(game, stage + 1):
+				return false
+			if night != null:
+				var exit_time: float = night.elapsed - cleared_at
+				_expect(is_equal_approx(night.idle, idle_before_exit), "after the night market clears, holding right keeps the hero moving")
+				_expect(exit_time <= 2.0, "holding right leaves the night market within 2 seconds after clearing (%.3f s)" % exit_time)
 	var expected_hp := 100 if strategy == "skill" else 220
 	var expected_attack: int = [0, 12, 24][["skill", "general", "growth"].find(strategy)]
 	_expect(game.hero.max_hp == expected_hp and game.attack_bonus == expected_attack,
