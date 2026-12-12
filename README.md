@@ -67,7 +67,7 @@ godot --path .
 
 開發版在終端機以 `[station]` 記錄首章街戰開場、遭遇、清場、出口及戰敗。有效時間包含戰鬥與前進至新路段的時間，停留、折返及重試各自記錄。
 
-route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 播放車站原創分軌配樂、依戰況混音並合成音效。車站音軌可用 Python 3 與 FFmpeg 執行 `python3 assets/audio/render_station.py` 重建。美術素材與生成提示詞位於 assets。
+route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 播放舊城七站的原創配樂與環境音，依戰況混音並合成音效。可用 Python 3 與 FFmpeg 執行 `python3 assets/audio/render_station.py` 重建七站音軌，或加上素材前綴（例如 `market`）只重建單站。美術素材與生成提示詞位於 assets。
 
 ## GitHub Pages
 
