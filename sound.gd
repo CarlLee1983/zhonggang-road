@@ -34,7 +34,8 @@ const LATE_BOSS_CUES := [
 ]
 const TRANSITION_SECONDS := 0.16
 const CITY_VOLUME_DB := -4.0
-const VICTORY_DUCK_DB := -18.0
+const VICTORY_DUCK_DB := -80.0
+const VICTORY_RELEASE_SECONDS := 0.3
 
 # Each phrase has four bars of eighth notes. Pitches are semitones above the
 # tonic and -1 leaves a rest. Bass entries set the root of each bar.
@@ -223,7 +224,7 @@ func _process(dt: float) -> void:
 	if _victory != null and not _victory.playing:
 		_victory = null
 	if _victory == null:
-		_victory_duck_db = move_toward(_victory_duck_db, 0.0, dt * 60.0)
+		_victory_duck_db = move_toward(_victory_duck_db, 0.0, dt * -VICTORY_DUCK_DB / VICTORY_RELEASE_SECONDS)
 	if _fade > 0.0:
 		_fade = maxf(0.0, _fade - dt)
 		if _fade == 0.0:

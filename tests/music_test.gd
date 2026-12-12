@@ -206,19 +206,34 @@ func _test_late_boss_music() -> void:
 	var sound := Sound.new()
 	root.add_child(sound)
 	var music := sound.get_node("Music") as AudioStreamPlayer
-	sound.set_scene(8, "boss")
-	var intro := music.stream as AudioStreamOggVorbis
-	_expect(intro != null and not intro.loop and absf(intro.get_length() - 1.5) < 0.08,
-		"the crane opens with its own 1.5-second entrance phrase")
-	if intro == null:
-		sound.queue_free()
-		return
-	music.seek(intro.get_length() - 0.05)
-	await create_timer(0.22).timeout
+	var bosses := ["skater", "mechanic", "boxer", "wind_spirit", "captain", "crane"]
+	for index in bosses.size():
+		var stop: String = bosses[index]
+		sound.set_scene(index + 3, "boss")
+		var intro := music.stream as AudioStreamOggVorbis
+		var intro_path := "res://assets/audio/%s_intro.ogg" % stop
+		_expect(intro != null and intro.resource_path == intro_path and music.playing
+			and not intro.loop and absf(intro.get_length() - 1.5) < 0.08,
+			"%s plays its own 1.5-second entrance phrase" % stop)
+		if intro == null:
+			continue
+		await process_frame
+		music.seek(intro.get_length() - 0.05)
+		var deadline := Time.get_ticks_msec() + 800
+		while Time.get_ticks_msec() < deadline:
+			if music.stream != intro and music.playing and music.get_playback_position() > 0.0:
+				break
+			await process_frame
+		var battle := music.stream as AudioStreamSynchronized
+		var lead := battle.get_sync_stream(0) if battle != null and battle.stream_count > 0 else null
+		var lead_path := "res://assets/audio/%s_lead.ogg" % stop
+		_expect(lead != null and lead.resource_path == lead_path
+			and music.playing and music.get_playback_position() > 0.0,
+			"%s plays its own battle score after the entrance" % stop)
 	var score := music.stream as AudioStreamSynchronized
 	_expect(score != null and score.stream_count == 7 and _has_matched_stems(score),
 		"the crane plays its matched battle stems and the station reprise")
-	if score == null:
+	if score == null or score.stream_count != 7:
 		sound.queue_free()
 		return
 	_expect(score.get_sync_stream_volume(6) < -70.0, "tier one keeps the reprise quiet")
@@ -254,8 +269,11 @@ func _test_ending_music() -> void:
 		sound.queue_free()
 		return
 	sound.set_quiet(true)
+	await process_frame
 	music.seek(fanfare.get_length() - 0.08)
-	await create_timer(0.22).timeout
+	var deadline := Time.get_ticks_msec() + 800
+	while music.stream == fanfare and Time.get_ticks_msec() < deadline:
+		await process_frame
 	var ending := music.stream as AudioStreamOggVorbis
 	_expect(ending != null and not ending.loop and ending.get_length() >= 90.0
 		and ending.get_length() <= 120.0 and music.playing
@@ -401,11 +419,19 @@ func _test_boss_music() -> void:
 		fanfares.append(victory.stream)
 		_expect(victory.playing and not (victory.stream as AudioStreamOggVorbis).loop,
 			"%s has its own victory phrase" % stop)
-		sound.set_scene(chapter, "dinghe" if chapter == 2 else "park")
-		_expect(victory.playing, "%s's victory phrase survives an immediate exit" % stop)
+		if stop == "executive":
+			sound.set_scene(3, "fight")
+			var street := music.stream as AudioStreamSynchronized
+			var lead := street.get_sync_stream(0) if street != null and street.stream_count > 0 else null
+			_expect(lead != null and lead.resource_path.ends_with("/mitsukoshi_lead.ogg"),
+				"leaving the executive immediately starts the Mitsukoshi score")
+		else:
+			sound.set_scene(chapter, "park")
+		_expect(victory.playing and music.playing and music.volume_db <= -80.0,
+			"%s's victory phrase survives the exit while the arriving score starts inaudibly" % stop)
 		await create_timer(0.25).timeout
-		_expect(victory.playing and music.playing and music.volume_db < volume - 12.0,
-			"%s keeps the next score behind its victory phrase" % stop)
+		_expect(victory.playing and music.playing and music.volume_db <= -80.0,
+			"%s keeps the arriving score inaudible throughout its victory phrase" % stop)
 		if stop == "executive":
 			victory.seek(victory.stream.get_length() - 0.08)
 			await create_timer(0.75).timeout
