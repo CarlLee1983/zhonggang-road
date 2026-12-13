@@ -1,4 +1,4 @@
-# 中港路
+# 中港直直挵
 
 [在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · 桌面鍵盤操作，請等候遊戲畫面出現。
 
@@ -115,8 +115,14 @@ godot --headless --export-release Web build/web/index.html
 godot --headless --main-pack build/web/index.pck --quit-after 300
 cp assets/fonts/OFL.txt build/web/
 cp assets/audio/peritune/CREDITS.txt build/web/music-credits.txt
+git show origin/gh-pages:GODOT-LICENSE.txt > build/web/GODOT-LICENSE.txt
+git show origin/gh-pages:GODOT-COPYRIGHT.txt > build/web/GODOT-COPYRIGHT.txt
 touch build/web/.nojekyll
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
 ```
 
-在瀏覽器開啟 http://127.0.0.1:8080/，確認繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。發布時以測過的 build/web 內容更新 gh-pages，保留對應引擎版本的 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 main 的來源 SHA。推送 main 不會自行更新網站。
+載入畫面使用 `web_shell.html` 內嵌的「中港直直挵」向量字標，並附上配樂署名與授權連結。Web 匯出會略過已由 PeriTune 配樂取代的舊合成分軌，原始音檔仍保留在專案中。
+
+在瀏覽器開啟 http://127.0.0.1:8080/，確認載入進度、繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。暫時阻擋 `index.js` 後重新整理，應顯示失敗提示。解除阻擋並重試應能進入遊戲。
+
+發布時以測過的 `build/web` 內容更新 `gh-pages`。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。

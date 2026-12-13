@@ -793,7 +793,7 @@ func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) 
 func _overlay(stop: Dictionary) -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color("090c23c8"))
 	if paused:
-		_center("中港路", 203, 54, GOLD)
+		_center("中港直直挵", 203, 54, GOLD)
 		_center("第 %d 章    %s     /     %s" % [stop.chapter, Route.TITLES[stop.chapter - 1], stop.name], 263, 28)
 		draw_line(Vector2(220, 333), Vector2(1060, 333), Color("566179"), 6)
 		draw_line(Vector2(220, 333), Vector2(220 + 120 * (stop.chapter - 1), 333), MINT, 6)
