@@ -1,0 +1,30 @@
+《中港直直挵》配樂
+
+Music by PeriTune / Sei Mutsuki（むつき醒）
+https://peritune.com/
+
+本遊戲選用下列四首作品的官方 OGG 循環版，依 Creative Commons
+Attribution 4.0 International（CC BY 4.0）授權使用。
+https://creativecommons.org/licenses/by/4.0/
+https://peritune.com/blog/2026/03/01/terms-update/
+
+Battle_Fun
+https://peritune.com/blog/2021/04/13/battle_fun/
+街戰版保留原調，從 185 BPM 降至 148 BPM，調整等化、響度與循環接點。
+最終頭目戰另用開頭四小節剪成淡入淡出的車站旋律。
+
+Cyberpunk_City
+https://peritune.com/blog/2020/05/22/cyberpunk_city/
+夜間與黃昏街戰使用原版主曲，維持 138 BPM。
+
+Chinatown
+https://peritune.com/blog/2017/06/22/chinatown/
+各補給點使用原版主曲，維持 132 BPM。
+
+Rapid5
+https://peritune.com/blog/2021/03/15/rapid5/
+各頭目戰使用原版主曲，維持 180 BPM。
+
+四首主曲都依關卡選擇進入樂句並調整播放音量，搭配遊戲環境音及音效。
+兩首街戰曲及頭目戰曲另從各自的音訊分離打擊重音，並搭配遊戲合成的心跳。
+授權範圍限上述音樂及其改編部分。作者未為本遊戲背書。

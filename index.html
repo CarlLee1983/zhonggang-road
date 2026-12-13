@@ -36,6 +36,7 @@
       margin-top: 11px;
     }
     #percentage { color: var(--amber); font: bold 14px monospace; }
+    .credits { display: inline-block; margin-top: 24px; color: #c5cce6; font-size: .8rem; text-underline-offset: 3px; }
     .track { position: relative; overflow: hidden; background: #323857; }
     progress { display: block; width: 100%; height: 8px; border: 0; appearance: none; background: transparent; }
     progress::-webkit-progress-bar { background: transparent; }
@@ -152,12 +153,13 @@
             <a class="retry" href="">重新載入</a>
           </div>
         </noscript>
+      <a class="credits" href="music-credits.txt" target="_blank" rel="noopener">配樂 PeriTune · 曲目與授權</a>
     </div>
   </main>
 
   <script defer src="index.js"></script>
   <script>
-    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":48287588,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":81971092,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
     const GODOT_THREADS_ENABLED = false;
 
     document.addEventListener('DOMContentLoaded', async () => {
