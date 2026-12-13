@@ -13,6 +13,9 @@ const CHAPTER_STOPS := [
 	["三井Outlet", "台中港入口", "海港倉庫", "貨櫃碼頭"],
 ]
 
+const STREET_TOTALS := {0: 7, 1: 9, 4: 9, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 8, 29: 20}
+const REAR_TOTALS := {4: 1, 7: 1, 10: 1, 13: 1, 16: 1, 19: 2, 22: 1, 25: 2, 29: 1}
+
 var passed := 0
 var failed := 0
 
@@ -26,6 +29,7 @@ func _initialize() -> void:
 	if Route.STOPS.size() == 30:
 		_test_stops()
 		_test_streets()
+		_test_landmark_encounters()
 	print("Route: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -84,21 +88,72 @@ func _test_stops() -> void:
 
 
 func _test_streets() -> void:
-	var plaza := Station.new(28, 0)
-	_expect(plaza.waves.size() == 3, "科博館前廣場 has three waves")
 	for index in Route.STOPS.size():
 		var stop: Dictionary = Route.STOPS[index]
 		_expect(Station.is_street(index) == (stop.type == "fight"), "%s uses the scrolling street only for street fights" % stop.name)
-		if stop.type == "fight" and stop.chapter >= 3 and Station.is_street(index):
-			var station := Station.new(index, 0)
-			var reroll := Station.new(index, 15)
-			_expect(station.waves[0] == reroll.waves[0] and station.waves != reroll.waves,
-				"%s preserves its solo introduction and rerolls reinforcement groups" % stop.name)
-			var count := 4 if stop.chapter <= 5 else 5
-			_expect(station.waves.size() == count, "%s has %d waves" % [stop.name, count])
-			for wave in count:
-				station.clear_wave()
-			_expect(station.forward_limit() == 3180.0, "%s exit is 2880 px past the entrance" % stop.name)
+		if stop.type != "fight" or not Station.is_street(index):
+			continue
+		var station := Station.new(index, 0)
+		var count := 5 if stop.chapter <= 2 else (6 if stop.chapter <= 5 else 8)
+		_expect(station.waves.size() == count, "%s has %d waves" % [stop.name, count])
+		_expect(station.attack_limit == 1 and station.enemy_limit == 2, "%s limits simultaneous pressure" % stop.name)
+		var reroll := Station.new(index, 15)
+		_expect(station.waves[0].foes.size() == 1 and station.waves[0] == reroll.waves[0],
+			"%s preserves its solo introduction on every run" % stop.name)
+		if index != 0:
+			_expect(station.waves != reroll.waves, "%s rerolls its reinforcements between runs" % stop.name)
+		for lineup in [station, reroll]:
+			_test_street_roster(lineup, stop.name)
+		_test_street_boundaries(station, stop.name, 2220.0 if stop.chapter <= 2 else 3180.0)
+
+
+func _test_street_roster(station: Station, name: String) -> void:
+	var total := 0
+	var rears := 0
+	for wave: Dictionary in station.waves:
+		var rear := int(wave.has("rear"))
+		var count: int = wave.foes.size() + rear
+		_expect(not wave.foes.is_empty() and count <= 3, "%s keeps encounters small at %s" % [name, wave.landmark])
+		total += count
+		rears += rear
+	_expect(total == STREET_TOTALS[station.stage], "%s has the expanded street roster" % name)
+	_expect(rears == REAR_TOTALS.get(station.stage, 0), "%s retains its rear arrivals" % name)
+
+
+func _test_street_boundaries(station: Station, name: String, exit: float) -> void:
+	var previous_gate := Station.START_X
+	var lineup: Array = station.waves.duplicate(true)
+	_expect(station.waves[0].at == 760.0, "%s starts its first encounter at 760 px" % name)
+	for wave: Dictionary in station.waves:
+		var gate: float = station.forward_limit()
+		_expect(wave.at - previous_gate >= 110.0 and gate > wave.at and gate < exit - 70.0,
+			"%s leaves room around the gate at %s" % [name, wave.landmark])
+		_expect(not station.arrive(wave.at - 1.0) and station.arrive(wave.at),
+			"%s starts its encounter on reaching %s" % [name, wave.landmark])
+		var left := Station.camera_target(wave.at, station.world_right)
+		for spawn: Array in wave.foes:
+			_expect(spawn[0].x > gate and spawn[0].x <= minf(station.enemy_right, left + Station.VIEW_WIDTH - 60.0),
+				"%s front arrivals start within the visible street at %s" % [name, wave.landmark])
+		station.clear_wave()
+		previous_gate = gate
+	_expect(station.forward_limit() == exit, "%s opens its exit after the last wave" % name)
+	station.restart()
+	_expect(station.cleared == 0 and station.waves == lineup, "%s repeats the same encounters on retry" % name)
+
+
+func _test_landmark_encounters() -> void:
+	var entrance := Station.new(0, 0).waves
+	_expect(entrance[0].foes[0][2] == 1, "台中車站 opens with a solo goon")
+	_expect(entrance[1].foes.size() == 1 and entrance[1].foes[0][2] == Station.CART_KIND
+		and entrance.back().foes[0][2] == Station.CART_KIND, "台中車站 introduces the baggage cart alone and brings it back for the finish")
+	_expect(Station.new(4, 0).waves[1].has("rear"), "中華路夜市 introduces rear arrivals in the second wave")
+	_expect(Station.new(7, 0).waves[1].foes[0][2] == Station.ELITE_KIND, "廣三SOGO opens its second wave with an elite loader")
+	var food_lane: Dictionary = Station.new(19, 0).waves[1]
+	_expect(food_lane.landmark == "餐館街" and food_lane.foes[0][2] == Station.PEARL_KIND,
+		"東海商圈 introduces the pearl machine at 餐館街")
+	for stage in [10, 13, 16, 19, 22, 25]:
+		var waves := Station.new(stage, 0).waves
+		_expect(waves.back().foes[0][4], "%s leads with an elite in the final wave" % Route.STOPS[stage].name)
 
 
 func _expect(condition: bool, description: String) -> void:

@@ -15,6 +15,7 @@ const PUNCH_POSE_TIME := 0.17
 const KICK_POSE_TIME := 0.23
 const WALK_CYCLE_DISTANCE := 172.5
 const WALK_BLEND_SPEED := 9.0
+const ARRIVAL_SPACING := 1.2
 const WAVE_CASH := 60
 const ELITE_CASH := 50
 const WAVE_HEAL := 5
@@ -109,6 +110,8 @@ var stage: int
 var station: Station
 var _station_entry: Dictionary = {}
 var _street_roll: int
+var _next_front_foe := 0
+var _arrival_delay := 0.0
 var cash: int
 var state: String
 var started: bool
@@ -159,6 +162,8 @@ func _load_encounter(street_retry := false) -> void:
 	var stop: Dictionary = Route.STOPS[stage]
 	state = "rest" if stop.type == "rest" else "fight"
 	enemies.clear()
+	_next_front_foe = 0
+	_arrival_delay = 0.0
 	market = null
 	museum = null
 	executive = null
@@ -475,32 +480,26 @@ func _hero_attack(kick: bool) -> void:
 
 func _step_station(dt: float, visible_left: float) -> void:
 	if station.arrive(hero.pos.x):
-		for spawn: Array in station.waves[station.cleared].foes:
-			var style: String = spawn[3] if spawn.size() > 3 else ""
-			var enemy := Fighter.new(spawn[0], spawn[1], spawn[2], -1, style)
-			enemy.elite = enemy.kind == Station.ELITE_KIND or (spawn.size() > 4 and spawn[4])
-			if enemy.elite:
-				enemy.pose = "entry"
-				enemy._pose_time = Station.ELITE_ENTRY
-			enemies.append(enemy)
+		var first: Array = station.waves[station.cleared].foes[0]
+		_spawn_station_enemy(first, first[0], -1)
+		_next_front_foe = 1
 		return
 	if not station.active:
 		return
-	if station.rear_pending:
-		station.rear_notice = maxf(0.0, station.rear_notice - dt)
-		# The default camera approximately centers the hero. At the unscrolled
-		# entrance, use a distant world position instead of materializing nearby.
-		var rear_x := maxf(station.enemy_left, visible_left - 60.0)
-		if station.rear_notice == 0.0 and hero.pos.x - rear_x >= 215.0 and enemies.size() < station.enemy_limit:
-			var spawn: Array = station.waves[station.cleared].rear
-			enemies.append(Fighter.new(Vector2(rear_x, spawn[0].y), spawn[1], spawn[2], 1, spawn[3]))
-			station.rear_pending = false
-	if enemies.is_empty() and not station.rear_pending:
+	var wave: Dictionary = station.waves[station.cleared]
+	if enemies.is_empty() and _next_front_foe == wave.foes.size() and not station.rear_pending:
 		_punch_chain_time = 0.0
 		station.clear_wave()
-		cash += WAVE_CASH
-		hero.hp = mini(hero.max_hp, hero.hp + WAVE_HEAL)
-		if station.cleared == station.waves.size():
+		var last_wave := station.cleared == station.waves.size()
+		# Each pair of added waves shares the former wave's cash and healing.
+		var split_reward := station.cleared > 1 and (not last_wave or station.cleared % 2 == 1)
+		var wave_heal := WAVE_HEAL
+		if split_reward:
+			var first_share := floori(WAVE_HEAL * 0.5)
+			wave_heal = first_share if station.cleared % 2 == 0 else WAVE_HEAL - first_share
+		cash += roundi(WAVE_CASH * 0.5) if split_reward else WAVE_CASH
+		hero.hp = mini(hero.max_hp, hero.hp + wave_heal)
+		if last_wave:
 			cash += STREET_CLEAR_CASH
 			hero.hp = mini(hero.max_hp, hero.hp + STREET_CLEAR_HEAL)
 			station.assisted = false
@@ -514,7 +513,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 		state = "lost"
 		station.finish("failed")
 		return
-	var attack_slots := station.attack_limit
+	# A volley still occupies the street even if its attacker was interrupted or defeated.
+	var attack_slots := station.attack_limit if station.projectiles.is_empty() else 0
 	for enemy: Fighter in enemies:
 		if enemy.pose in ["warn", "punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast", "retreat"]:
 			attack_slots -= 1
@@ -525,6 +525,32 @@ func _step_station(dt: float, visible_left: float) -> void:
 			state = "lost"
 			station.finish("failed")
 			return
+
+	_arrival_delay = maxf(0.0, _arrival_delay - dt)
+	station.rear_notice = maxf(0.0, station.rear_notice - dt)
+	if _arrival_delay > 0.0 or enemies.size() >= station.enemy_limit:
+		return
+	# Use a distant world position when the camera has not scrolled far enough.
+	var rear_x := maxf(station.enemy_left, visible_left - 60.0)
+	if station.rear_pending and station.rear_notice == 0.0 and hero.pos.x - rear_x >= 215.0:
+		var rear: Array = wave.rear
+		_spawn_station_enemy(rear, Vector2(rear_x, rear[0].y), 1)
+		station.rear_pending = false
+	elif _next_front_foe < wave.foes.size():
+		var front: Array = wave.foes[_next_front_foe]
+		_spawn_station_enemy(front, front[0], -1)
+		_next_front_foe += 1
+
+
+func _spawn_station_enemy(spawn: Array, feet: Vector2, facing: int) -> void:
+	var style: String = spawn[3] if spawn.size() > 3 else ""
+	var enemy := Fighter.new(feet, spawn[1], spawn[2], facing, style)
+	enemy.elite = enemy.kind == Station.ELITE_KIND or (spawn.size() > 4 and spawn[4])
+	if enemy.elite:
+		enemy.pose = "entry"
+		enemy._pose_time = Station.ELITE_ENTRY
+	enemies.append(enemy)
+	_arrival_delay = ARRIVAL_SPACING
 
 
 func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: bool) -> bool:

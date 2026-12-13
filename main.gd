@@ -751,20 +751,29 @@ func _draw_station_progress() -> void:
 	var progress := game.station
 	var total: int = progress.waves.size()
 	var current := mini(progress.cleared + 1, total)
-	var width := (total + 1) * 93 + 24
+	var width := minf((total + 1) * 93.0 + 24.0, 544.0)
 	var start_x := 640.0 - width * 0.5
+	var padding := 18.0
+	var step := (width - 2.0 * padding) / (total + 1)
+	# Alternate narrow labels around the track so names keep their full size.
+	var stagger_labels := step < 80.0
+	var track_y := 64 if stagger_labels else 53
 	draw_rect(Rect2(start_x, 19, width, 74), Color("10152be8"))
-	_center("WAVE %d / %d" % [current, total], 43, 22, GOLD)
-	for i in total:
-		var x := start_x + 14 + 93 * i
-		var active := progress.active and i == progress.cleared
-		var color := MINT if i < progress.cleared else (GOLD if active else Color("b3bfca"))
-		draw_rect(Rect2(x, 53, 83, 4), color if active or i < progress.cleared else Color("546173"))
-		_label(progress.waves[i].landmark, Vector2(x, 80), 16, color)
-	var exit_color := MINT if game.state == "clear" else Color("b3bfca")
-	var exit_x := start_x + 14 + 93 * total
-	draw_rect(Rect2(exit_x, 53, 83, 4), exit_color if game.state == "clear" else Color("546173"))
-	_label("出口", Vector2(exit_x + 25, 80), 16, exit_color)
+	_center("WAVE %d / %d" % [current, total], 38 if stagger_labels else 43, 22, GOLD)
+	for i in range(total + 1):
+		var exit := i == total
+		var cleared := game.state == "clear" if exit else i < progress.cleared
+		var active := not exit and progress.active and i == progress.cleared
+		var color := MINT if cleared else (GOLD if active else Color("b3bfca"))
+		var x := start_x + padding + step * i
+		draw_rect(Rect2(roundf(x + 3.0), track_y, roundf(step - 6.0), 4),
+			color if active or cleared else Color("546173"))
+		var name: String = "出口" if exit else progress.waves[i].landmark
+		var baseline := 80
+		if stagger_labels:
+			baseline = 57 if i % 2 == 0 else 87
+		var name_width := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		_label(name, Vector2(roundf(x + (step - name_width) * 0.5), baseline), 16, color)
 	if progress.flash > 0.0:
 		var alpha := minf(0.8, progress.flash * 2.0)
 		for i in range(9):

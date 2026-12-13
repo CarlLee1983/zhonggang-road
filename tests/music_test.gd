@@ -2,6 +2,7 @@ extends SceneTree
 
 const Sound = preload("res://sound.gd")
 const Route = preload("res://route.gd")
+const Station = preload("res://station.gd")
 const PERITUNE := "res://assets/audio/peritune/"
 # Indexed by Route.STOPS' stable ID. Entry and retry bars refer to the named
 # source at its own tempo. The route itself selects the chapter and scene key.
@@ -97,7 +98,7 @@ func _test_route_music() -> void:
 				_expect(score.get_sync_stream_volume(0) == -12.0 and score.get_sync_stream_volume(1) == -14.0,
 					"%s opens Rapid5 at its calibrated gain and tier one rhythm" % location)
 			else:
-				_test_street_mix(sound, music, score, chapter, location, track)
+				_test_street_mix(sound, music, score, Station.new(id).waves.size(), location, track)
 		var retry_ms := Time.get_ticks_msec()
 		sound.set_scene(chapter, mode, true)
 		await create_timer(0.08).timeout
@@ -113,10 +114,9 @@ func _test_route_music() -> void:
 
 
 func _test_street_mix(sound: Node, music: AudioStreamPlayer, score: AudioStreamSynchronized,
-	chapter: int, location: String, track: String) -> void:
+	wave_count: int, location: String, track: String) -> void:
 	var transport := music.get_stream_playback()
 	var position := music.get_playback_position()
-	var wave_count := 3 if chapter <= 2 else (4 if chapter <= 5 else 5)
 	var master_trim_db := -6.0 if track == "battle_fun" else -11.0
 	_expect(score.get_sync_stream_volume(0) == master_trim_db - 4.0
 		and score.get_sync_stream_volume(1) == -80.0, "%s arrives quietly before any encounter" % location)
@@ -154,7 +154,8 @@ func _test_station_transport() -> void:
 		sound.queue_free()
 		return
 	await create_timer(0.25).timeout
-	sound.set_street_mix(true, 2, 0.24, 0.5)
+	var wave_count := Station.new().waves.size()
+	sound.set_street_mix(true, wave_count - 1, 0.24, 0.5, false, wave_count)
 	var playback := music.get_stream_playback()
 	var position := music.get_playback_position()
 	var full_volume := music.volume_db

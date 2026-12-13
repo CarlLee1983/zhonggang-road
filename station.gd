@@ -7,7 +7,7 @@ const LONG_WORLD_RIGHT := 3460.0
 const WORLD_RIGHT := 2500.0
 const ENEMY_RIGHT := WORLD_RIGHT - 70.0
 const VIEW_WIDTH := 1280.0
-const ATTACK_LIMIT := 2
+const ATTACK_LIMIT := 1
 const ENTRY_PROTECTION := 0.5
 const CART_KIND := 4
 const SPEAKER_KIND := 5
@@ -39,7 +39,7 @@ const BOX_WARN := 0.7
 const BOX_OFFSET := 48.0
 const BOX_INTERVAL := 0.23
 const ELITE_ENTRY := 0.7
-const ENEMY_LIMIT := 4
+const ENEMY_LIMIT := 2
 const REAR_NOTICE := 1.0
 const PULSE_RADII := Vector2(188.0, 90.0)
 const STALL_REACH := 120.0
@@ -58,13 +58,19 @@ const MELEE_WARN := 0.4
 # A wave owns one landmark, its forward boundary, and its front arrivals.
 const WAVES := [
 	{"at": 760.0, "gate": 850.0, "landmark": "舊站", "foes": [
-		[Vector2(1080, 580), 58, 1], [Vector2(1170, 640), 68, 2],
+		[Vector2(1080, 580), 58, 1],
 	]},
-	{"at": 1400.0, "gate": 1490.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
-		[Vector2(1760, 600), 114, CART_KIND],
+	{"at": 1330.0, "gate": 1420.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
+		[Vector2(1630, 600), 114, CART_KIND],
 	]},
-	{"at": 2040.0, "gate": 2130.0, "landmark": "候車亭", "foes": [
-		[Vector2(2390, 570), 96, CART_KIND], [Vector2(2320, 650), 74, 1],
+	{"at": 1540.0, "gate": 1630.0, "landmark": "站前步道", "foes": [
+		[Vector2(1760, 640), 68, 2], [Vector2(1810, 575), 56, 1, "melee"],
+	]},
+	{"at": 1760.0, "gate": 1850.0, "landmark": "站前路口", "foes": [
+		[Vector2(1990, 600), 66, 1, "dash"],
+	]},
+	{"at": 2030.0, "gate": 2120.0, "landmark": "候車亭", "foes": [
+		[Vector2(2270, 600), 96, CART_KIND], [Vector2(2290, 650), 74, 1],
 	]},
 ]
 
@@ -72,33 +78,43 @@ const PLAZA_WAVES := [
 	{"at": 760.0, "gate": 860.0, "landmark": "商場騎樓", "intro": "霓虹音箱機", "foes": [
 		[Vector2(1090, 602), 140, SPEAKER_KIND, "pulse"],
 	]},
-	{"at": 1410.0, "gate": 1510.0, "landmark": "電玩街", "foes": [
-		[Vector2(1700, 567), 92, 1, "melee"],
-		[Vector2(1820, 640), 85, 2, "dash"],
+	{"at": 1070.0, "gate": 1160.0, "landmark": "電玩入口", "foes": [
+		[Vector2(1310, 567), 92, 1, "melee"],
 	], "alternates": [
-		[Vector2(1880, 599), 86, 2, "heavy"], [Vector2(1880, 599), 76, 1, "dash"],
+		[Vector2(1360, 625), 86, 2, "heavy"], [Vector2(1360, 625), 76, 1, "dash"],
 	]},
-	{"at": 2070.0, "gate": 2160.0, "landmark": "行人天橋", "foes": [
-		[Vector2(2340, 573), 112, SPEAKER_KIND, "pulse"],
-		[Vector2(2340, 635), 85, 2, "heavy"],
-	], "alternates": [
-		[Vector2(2400, 603), 78, 1, "melee"], [Vector2(2400, 603), 73, 1, "dash"],
+	{"at": 1380.0, "gate": 1470.0, "landmark": "電玩街", "foes": [
+		[Vector2(1610, 640), 85, 2, "dash"], [Vector2(1660, 563), 76, 2, "heavy"],
+	]},
+	{"at": 1700.0, "gate": 1790.0, "landmark": "商場側門", "foes": [
+		[Vector2(1910, 635), 85, 2, "heavy"],
+	], "roll_bit": 2, "alternates": [
+		[Vector2(1960, 603), 78, 1, "melee"], [Vector2(1960, 603), 73, 1, "dash"],
+	]},
+	{"at": 2020.0, "gate": 2110.0, "landmark": "行人天橋", "foes": [
+		[Vector2(2280, 573), 112, SPEAKER_KIND, "pulse"], [Vector2(2280, 637), 68, 1, "melee"],
 	]},
 ]
+
 const NIGHT_WAVES := [
 	{"at": 760.0, "gate": 860.0, "landmark": "夜市招牌", "intro": "暴走攤販車", "foes": [
 		[Vector2(1110, 599), 140, STALL_KIND, "stall"],
 	]},
-	{"at": 1410.0, "gate": 1510.0, "landmark": "燈籠巷", "foes": [
-		[Vector2(1740, 634), 99, 2, "heavy"], [Vector2(1810, 568), 82, 1, "melee"],
+	{"at": 1090.0, "gate": 1180.0, "landmark": "燈籠巷", "foes": [
+		[Vector2(1340, 634), 99, 2, "heavy"],
 	], "rear": [
 		[Vector2(0, 573), 81, 1, "dash"], [Vector2(0, 641), 87, 2, "melee"],
 	]},
-	{"at": 2070.0, "gate": 2160.0, "landmark": "市場尾", "foes": [
-		[Vector2(2380, 595), 108, STALL_KIND, "stall"],
-		[Vector2(2330, 641), 86, 1, "dash"],
-	], "alternates": [
-		[Vector2(2400, 660), 103, 2, "heavy"], [Vector2(2400, 549), 87, 1, "dash"],
+	{"at": 1400.0, "gate": 1490.0, "landmark": "燈籠廣場", "foes": [
+		[Vector2(1620, 568), 82, 1, "melee"], [Vector2(1680, 641), 72, 1, "dash"],
+	]},
+	{"at": 1710.0, "gate": 1800.0, "landmark": "夜市街口", "foes": [
+		[Vector2(1940, 603), 73, 1, "melee"],
+	], "roll_bit": 2, "alternates": [
+		[Vector2(1990, 660), 103, 2, "heavy"], [Vector2(1990, 549), 87, 1, "dash"],
+	]},
+	{"at": 2030.0, "gate": 2120.0, "landmark": "市場尾", "foes": [
+		[Vector2(2260, 595), 108, STALL_KIND, "stall"], [Vector2(2290, 641), 86, 1, "dash"],
 	]},
 ]
 
@@ -106,15 +122,21 @@ const SOGO_WAVES := [
 	{"at": 760.0, "gate": 860.0, "landmark": "入口廣場", "intro": "百貨搬運機", "foes": [
 		[Vector2(1100, 600), 119, LOADER_KIND, "loader"],
 	]},
-	{"at": 1410.0, "gate": 1510.0, "landmark": "百貨騎樓", "foes": [
-		[Vector2(1770, 605), 139, ELITE_KIND, "loader"],
+	{"at": 1330.0, "gate": 1420.0, "landmark": "百貨騎樓", "foes": [
+		[Vector2(1640, 605), 139, ELITE_KIND, "loader"],
 	], "alternates": [
-		[Vector2(1680, 560), 78, 1, "dash"], [Vector2(1680, 645), 81, 2, "heavy"],
+		[Vector2(1590, 560), 78, 1, "dash"], [Vector2(1590, 645), 81, 2, "heavy"],
 	]},
-	{"at": 2070.0, "gate": 2160.0, "landmark": "卸貨區", "foes": [
-		[Vector2(2340, 600), 105, LOADER_KIND, "loader"], [Vector2(2410, 643), 76, 2, "melee"],
-	], "rear": [
+	{"at": 1550.0, "gate": 1640.0, "landmark": "百貨側門", "foes": [
+		[Vector2(1800, 568), 74, 2, "heavy"],
+	]},
+	{"at": 1770.0, "gate": 1860.0, "landmark": "配送車道", "foes": [
+		[Vector2(2010, 643), 76, 2, "melee"],
+	], "roll_bit": 2, "rear": [
 		[Vector2(0, 562), 74, 1, "dash"], [Vector2(0, 642), 77, 2, "melee"],
+	]},
+	{"at": 2030.0, "gate": 2120.0, "landmark": "卸貨區", "foes": [
+		[Vector2(2250, 600), 105, LOADER_KIND, "loader"], [Vector2(2290, 568), 72, 1, "dash"],
 	]},
 ]
 
@@ -122,20 +144,26 @@ const MUSEUM_PLAZA_WAVES := [
 	{"at": 760.0, "gate": 860.0, "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
 		[Vector2(1090, 600), 48, 1, "mummy"],
 	]},
-	{"at": 1410.0, "gate": 1510.0, "landmark": "廣場步道", "foes": [
-		[Vector2(1740, 565), 49, 1, "mummy"],
+	{"at": 1080.0, "gate": 1170.0, "landmark": "廣場步道", "foes": [
+		[Vector2(1310, 565), 49, 1, "mummy"],
 	], "alternates": [
-		[Vector2(1800, 638), 47, 1, "melee"], [Vector2(1800, 638), 42, 1, "dash"],
+		[Vector2(1360, 638), 47, 1, "melee"], [Vector2(1360, 638), 42, 1, "dash"],
 	]},
-	{"at": 2070.0, "gate": 2160.0, "landmark": "科博館入口", "foes": [
-		[Vector2(2340, 565), 51, 1, "mummy"], [Vector2(2330, 640), 49, 1, "mummy"],
-	], "alternates": [
-		[Vector2(2400, 597), 44, 1, "melee"], [Vector2(2400, 597), 46, 2, "melee"],
+	{"at": 1390.0, "gate": 1480.0, "landmark": "廣場側門", "foes": [
+		[Vector2(1630, 635), 45, 1, "mummy"],
+	]},
+	{"at": 1710.0, "gate": 1800.0, "landmark": "博館走道", "foes": [
+		[Vector2(1930, 565), 51, 1, "mummy"],
+	], "roll_bit": 2, "alternates": [
+		[Vector2(1980, 625), 44, 1, "melee"], [Vector2(1980, 625), 46, 2, "melee"],
+	]},
+	{"at": 2020.0, "gate": 2110.0, "landmark": "科博館入口", "foes": [
+		[Vector2(2260, 640), 49, 1, "mummy"], [Vector2(2280, 568), 43, 1, "dash"],
 	]},
 ]
 
-# Each later street opens with a solo introduction. Subsequent groups list
-# fixed foes followed by two possible additions and, where flagged, a rear arrival.
+# Each later street opens with a solo introduction. Roll bits keep split
+# reinforcements and rear arrivals tied to their original choices.
 const LOCAL_UNITS := {
 	"patrol": [106, PATROL_KIND, "patrol"], "tow": [99, TOW_KIND, "tow"],
 	"gurney": [94, GURNEY_KIND, "gurney"], "courier": [88, COURIER_KIND, "courier"],
@@ -146,52 +174,72 @@ const LOCAL_UNITS := {
 	"loader": [85, LOADER_KIND, "loader"], "speaker": [104, SPEAKER_KIND, "pulse"],
 	"stall": [101, STALL_KIND, "stall"], "cart": [100, CART_KIND, "melee"],
 }
+const MID_ANCHORS := [760.0, 1160.0, 1570.0, 1970.0, 2380.0, 2800.0]
+const LATE_ANCHORS := [760.0, 1320.0, 1570.0, 1830.0, 2090.0, 2350.0, 2610.0, 2900.0]
 const LONG_LAYOUTS := {
-	10: {"intro": "保全巡邏機", "local": "patrol", "landmarks": ["玻璃入口", "百貨廣場", "配送側門", "候車灣"],
+	10: {"intro": "保全巡邏機", "local": "patrol", "landmark": "玻璃入口",
 		"groups": [
-			[["heavy", "melee"], ["dash", "loader"]],
-			[["patrol", "loader"], ["melee", "dash"], true],
-			[["patrol", "skater", "melee"], ["heavy", "loader"]],
+			{"landmark": "百貨廣場", "foes": ["heavy", "melee"]},
+			{"landmark": "配送區", "foes": ["patrol", "melee"], "roll_bit": 0, "alternates": ["dash", "loader"]},
+			{"landmark": "配送側門", "foes": ["dash"], "roll_bit": 1, "rear": true},
+			{"landmark": "保全亭", "foes": ["skater", "loader"], "roll_bit": 1, "alternates": ["melee", "dash"]},
+			{"landmark": "候車灣", "foes": ["patrol", "melee"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
 		]},
-	13: {"intro": "客運拖車機", "local": "tow", "landmarks": ["客運大廳", "候車棚", "聯排月台", "調度區"],
+	13: {"intro": "客運拖車機", "local": "tow", "landmark": "客運大廳",
 		"groups": [
-			[["dash", "patrol"], ["melee", "heavy"], true],
-			[["tow", "melee"], ["dash", "loader"]],
-			[["tow", "patrol", "heavy"], ["melee", "dash"]],
+			{"landmark": "候車棚", "foes": ["dash"], "roll_bit": 0, "rear": true},
+			{"landmark": "客運側門", "foes": ["patrol", "dash"], "roll_bit": 0, "alternates": ["melee", "heavy"]},
+			{"landmark": "聯排月台", "foes": ["tow", "melee"]},
+			{"landmark": "車道口", "foes": ["patrol", "heavy"], "roll_bit": 1, "alternates": ["dash", "loader"]},
+			{"landmark": "調度區", "foes": ["tow", "heavy"], "roll_bit": 2, "alternates": ["melee", "dash"]},
 		]},
-	16: {"intro": "失控運送床", "local": "gurney", "landmarks": ["急診入口", "掛號廳", "接駁廊道", "救護車灣"],
+	16: {"intro": "失控運送床", "local": "gurney", "landmark": "急診入口",
 		"groups": [
-			[["gurney", "melee"], ["dash", "heavy"]],
-			[["heavy", "loader"], ["patrol", "dash"], true],
-			[["gurney", "tow", "melee"], ["heavy", "loader"]],
+			{"landmark": "掛號廳", "foes": ["gurney", "melee"]},
+			{"landmark": "急診車道", "foes": ["tow", "melee"], "roll_bit": 0, "alternates": ["dash", "heavy"]},
+			{"landmark": "接駁廊道", "foes": ["loader"], "roll_bit": 1, "rear": true},
+			{"landmark": "醫院側門", "foes": ["heavy", "melee"], "roll_bit": 1, "alternates": ["patrol", "dash"]},
+			{"landmark": "救護車灣", "foes": ["gurney", "dash"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
 		]},
-	19: {"intro": "暴走外送機", "local": "courier", "landmarks": ["夜間食街", "餐館街", "窄巷", "取餐處", "商圈出口"],
+	19: {"intro": "暴走外送機", "local": "courier", "landmark": "夜間食街",
 		"groups": [
-			[["courier", "pearl"], ["dash", "melee"], true],
-			[["patrol", "gurney", "melee"], ["loader", "dash"]],
-			[["courier", "loader", "heavy"], ["patrol", "dash"], true],
-			[["courier", "tow", "melee"], ["stall", "heavy"]],
+			{"landmark": "餐館街", "foes": ["pearl", "melee"]},
+			{"landmark": "窄巷", "foes": ["courier"], "roll_bit": 0, "alternates": ["dash", "melee"], "rear": true},
+			{"landmark": "餐館側門", "foes": ["loader", "gurney", "melee"]},
+			{"landmark": "取餐處", "foes": ["courier", "patrol"], "roll_bit": 1, "alternates": ["loader", "dash"]},
+			{"landmark": "夜間廣場", "foes": ["heavy"], "roll_bit": 2, "alternates": ["patrol", "dash"], "rear": true},
+			{"landmark": "外送亭", "foes": ["tow", "dash", "heavy"]},
+			{"landmark": "商圈出口", "foes": ["courier", "melee"], "roll_bit": 3, "alternates": ["stall", "heavy"]},
 		]},
-	22: {"intro": "校園廣播機", "local": "broadcast", "landmarks": ["校門", "校園步道", "紅磚教室", "廣播廣場", "山路口"],
+	22: {"intro": "校園廣播機", "local": "broadcast", "landmark": "校門",
 		"groups": [
-			[["broadcast", "dash"], ["heavy", "melee"]],
-			[["courier", "patrol", "melee"], ["dash", "loader"], true],
-			[["broadcast", "gurney", "heavy"], ["dash", "melee"]],
-			[["broadcast", "speaker", "patrol"], ["tow", "courier"]],
+			{"landmark": "校園步道", "foes": ["broadcast", "dash"]},
+			{"landmark": "校園側門", "foes": ["patrol"], "roll_bit": 1, "rear": true},
+			{"landmark": "紅磚教室", "foes": ["courier", "patrol"], "roll_bit": 0, "alternates": ["heavy", "melee"]},
+			{"landmark": "教室走道", "foes": ["gurney", "heavy"], "roll_bit": 1, "alternates": ["dash", "loader"]},
+			{"landmark": "廣播廣場", "foes": ["broadcast", "speaker"], "roll_bit": 2, "alternates": ["dash", "melee"]},
+			{"landmark": "山路廣場", "foes": ["melee", "dash", "heavy"]},
+			{"landmark": "山路口", "foes": ["broadcast", "melee"], "roll_bit": 3, "alternates": ["tow", "courier"]},
 		]},
-	25: {"intro": "重型貨櫃機", "local": "container", "landmarks": ["通行閘", "等候道", "貨櫃區", "貨檢區", "港區出口"],
+	25: {"intro": "重型貨櫃機", "local": "container", "landmark": "通行閘",
 		"groups": [
-			[["cart", "patrol"], ["stall", "speaker"], true],
-			[["container", "loader", "gurney"], ["patrol", "courier"]],
-			[["broadcast", "courier", "tow"], ["dash", "heavy"], true],
-			[["container", "broadcast", "cart"], ["stall", "tow"]],
+			{"landmark": "等候道", "foes": ["cart"], "roll_bit": 0, "alternates": ["stall", "speaker"], "rear": true},
+			{"landmark": "貨櫃車道", "foes": ["dash", "patrol", "gurney"]},
+			{"landmark": "貨櫃區", "foes": ["container", "melee"], "roll_bit": 2, "alternates": ["dash", "heavy"]},
+			{"landmark": "貨檢側門", "foes": ["broadcast"], "roll_bit": 2, "rear": true},
+			{"landmark": "貨檢區", "foes": ["courier", "tow", "loader"]},
+			{"landmark": "港區車道", "foes": ["broadcast", "cart"], "roll_bit": 1, "alternates": ["patrol", "courier"]},
+			{"landmark": "港區出口", "foes": ["container", "heavy"], "roll_bit": 3, "alternates": ["stall", "tow"]},
 		]},
-	OUTLET_STOP: {"intro": "提袋購物客", "local": "shopper", "landmarks": ["商場入口", "露天步道", "購物廣場", "港景迴廊", "臨港出口"],
+	OUTLET_STOP: {"intro": "提袋購物客", "local": "shopper", "landmark": "商場入口",
 		"groups": [
-			[["skater", "shopper"], ["melee", "skater"]],
-			[["shopper", "patrol", "skater"], ["melee", "loader"], true],
-			[["skater", "skater", "shopper"], ["dash", "shopper"]],
-			[["shopper", "skater", "loader"], ["skater", "patrol"]],
+			{"landmark": "露天步道", "foes": ["skater", "shopper"]},
+			{"landmark": "商場側門", "foes": ["shopper"], "roll_bit": 1, "rear": true},
+			{"landmark": "購物廣場", "foes": ["patrol", "heavy"], "roll_bit": 0, "alternates": ["melee", "skater"]},
+			{"landmark": "購物步道", "foes": ["skater", "skater"], "roll_bit": 1, "alternates": ["melee", "loader"]},
+			{"landmark": "港景迴廊", "foes": ["melee", "skater"], "roll_bit": 2, "alternates": ["dash", "shopper"]},
+			{"landmark": "港景廣場", "foes": ["loader", "shopper", "dash"]},
+			{"landmark": "臨港出口", "foes": ["shopper", "skater"], "roll_bit": 3, "alternates": ["skater", "patrol"]},
 		]},
 }
 
@@ -226,8 +274,6 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 		world_right = LONG_WORLD_RIGHT
 		enemy_left = 70.0
 		enemy_right = world_right - 70.0
-		attack_limit = 3 if stop <= 16 else 4
-		enemy_limit = attack_limit + 2
 		waves = _long_waves(LONG_LAYOUTS[stop], roll)
 		return
 	var layout := WAVES
@@ -239,7 +285,7 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 	waves = layout.duplicate(true)
 	for i in waves.size():
 		var wave: Dictionary = waves[i]
-		var pick: int = (roll >> i) & 1
+		var pick: int = (roll >> int(wave.get("roll_bit", i))) & 1
 		if wave.has("alternates"):
 			wave.foes.append(wave.alternates[pick])
 		if wave.has("rear"):
@@ -251,22 +297,24 @@ static func is_street(stop: int) -> bool:
 
 
 func _long_waves(layout: Dictionary, roll: int) -> Array:
-	var anchors := [760.0, 1460.0, 2120.0, 2800.0] if attack_limit == 3 else [760.0, 1340.0, 1920.0, 2500.0, 3070.0]
-	var result := [{"at": anchors[0], "gate": anchors[0] + 32.0, "landmark": layout.landmarks[0],
+	var anchors := MID_ANCHORS if layout.groups.size() == MID_ANCHORS.size() - 1 else LATE_ANCHORS
+	var result := [{"at": anchors[0], "gate": anchors[0] + 32.0, "landmark": layout.landmark,
 		"intro": layout.intro, "foes": [_spawn(layout.local, anchors[0] + 290.0, 600.0)]}]
-	var lanes := [598.0, 552.0, 648.0, 620.0]
+	var lanes := [598.0, 552.0, 648.0]
 	for i in layout.groups.size():
-		var group: Array = layout.groups[i]
+		var group: Dictionary = layout.groups[i]
 		var at: float = anchors[i + 1]
-		var codes: Array = group[0].duplicate()
-		var pick: int = (roll >> i) & 1
-		codes.append(group[1][pick])
-		var wave := {"at": at, "gate": at + 32.0, "landmark": layout.landmarks[i + 1], "foes": []}
+		var codes: Array = group.foes.duplicate()
+		var pick: int = (roll >> int(group.get("roll_bit", 0))) & 1
+		if group.has("alternates"):
+			codes.append(group.alternates[pick])
+		var wave := {"at": at, "gate": at + 32.0, "landmark": group.landmark, "foes": []}
+		var visible_right := camera_target(at, world_right) + VIEW_WIDTH - 68.0
 		for j in codes.size():
-			var x := at + 192.0 + j * 44.0
+			var x := minf(at + 192.0 + j * 44.0, visible_right)
 			var elite: bool = i == layout.groups.size() - 1 and j == 0 and LOCAL_UNITS[codes[j]][1] >= CART_KIND
 			wave.foes.append(_spawn(codes[j], x, lanes[j], elite))
-		if group.size() == 3:
+		if group.get("rear", false):
 			wave.rear = _spawn("melee" if pick == 0 else "dash", 0.0, 568.0 if pick == 0 else 638.0)
 		result.append(wave)
 	return result

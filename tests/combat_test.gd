@@ -16,7 +16,8 @@ var failed: int = 0
 
 func _initialize() -> void:
 	var tests: Array[Callable] = [
-		_test_station_first_wave, _test_station_exploration, _test_station_retry_health,
+		_test_station_first_wave, _test_staggered_wave, _test_arrival_capacity, _test_riposte_waits_for_crates,
+		_test_station_exploration, _test_station_retry_health,
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
 		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
@@ -40,8 +41,101 @@ func _test_station_first_wave() -> bool:
 	while game.enemies.is_empty() and travel < 2.0:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 		travel += FRAME
-	_expect(travel >= 1.0 and travel <= 2.0 and game.enemies.size() == 2,
-		"the old station landmark starts with two ordinary opponents after 1–2 seconds of walking")
+	_expect(travel >= 1.0 and travel <= 2.0 and game.enemies.size() == 1 and game.enemies[0].kind == 1,
+		"the old station landmark starts with a lone ordinary opponent after 1–2 seconds of walking")
+	return true
+
+
+func _test_staggered_wave() -> bool:
+	var game := Combat.new()
+	game.station.waves[0].foes = [[Vector2(800, 600), 1, 1], [Vector2(1000, 600), 40, 2]]
+	game.hero.hp = 1
+	for attempt in [1, 2]:
+		_enter_station_wave(game)
+		_expect(game.enemies.size() == 1 and game.enemies[0].pos == Vector2(800, 600),
+			"attempt %d opens with just the first assigned opponent" % attempt)
+		game.step(FRAME, Vector2.ZERO, true, false, false)
+		var waits_for_second := true
+		var gate: float = game.station.forward_limit()
+		for frame in 64:
+			waits_for_second = waits_for_second and game.enemies.is_empty() and game.station.active \
+				and game.station.cleared == 0 and game.cash == 0 and game.station.forward_limit() == gate
+			game.step(FRAME, Vector2.RIGHT, false, false, false)
+		_expect(waits_for_second and is_equal_approx(game.hero.pos.x, gate),
+			"attempt %d keeps the gate and payout locked after an immediate kill while a foe is queued" % attempt)
+		var delay := 65.0 * FRAME
+		while game.enemies.is_empty() and delay < 1.4:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			delay += FRAME
+		_expect(delay >= 1.1 and delay <= 1.3 and game.enemies.size() == 1 and game.enemies[0].kind == 2,
+			"attempt %d introduces the same second opponent after a separate arrival" % attempt)
+		if attempt == 1:
+			_wait_for_loss(game)
+			_expect(game.state == "lost", "the second opponent can defeat the player before the wave pays")
+			game.retry_checkpoint()
+	_fight_encounter(game, false, false, 1)
+	_expect(game.station.cleared == 1 and game.cash == 60, "the replayed wave pays once after its second foe falls")
+	return true
+
+
+func _test_arrival_capacity() -> bool:
+	var game := Combat.new()
+	game.station.attack_limit = 0
+	game.station.waves[0].foes = [[Vector2(830, 600), 1, 1], [Vector2(1050, 600), 45, 2]]
+	game.station.waves[0].rear = [Vector2(0, 600), 58, 1, "melee"]
+	_enter_station_wave(game)
+	_wait_for_station_foes(game, 2)
+	if game.enemies.size() != 2:
+		return false
+	var opener := game.enemies[0]
+	var rear := game.enemies[1]
+	_expect(rear.facing == 1 and rear.max_hp == 58, "the warned rear arrival uses the second live slot")
+	var held_slot := true
+	for frame in 120:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		held_slot = held_slot and game.enemies.size() == 2
+	_expect(held_slot, "a queued third foe waits even after its arrival delay has elapsed")
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(opener.hp == 0 and game.enemies.size() == 2 and game.enemies[1].max_hp == 45
+		and game.station.active and game.cash == 0,
+		"the third foe fills the vacancy while the wave and its unpaid reward stay open")
+	return true
+
+
+func _test_riposte_waits_for_crates() -> bool:
+	var game := Combat.new()
+	game.station.waves[0].foes = [
+		[Vector2(900, 600), 1, Station.LOADER_KIND, "loader"],
+		[Vector2(900, 650), 60, Station.PATROL_KIND, "patrol"],
+	]
+	_enter_station_wave(game)
+	for frame in 120:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if not game.station.projectiles.is_empty():
+			break
+	_expect(not game.station.projectiles.is_empty(), "the loader commits to throwing crates")
+	game.hero.pos = Vector2(760, 630)
+	for frame in 35:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	if game.enemies.size() != 2 or game.station.projectiles.is_empty():
+		return false
+	var patrol := game.enemies[1]
+	_expect(patrol.pose != "warn", "the patrol waits while the loader is throwing")
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(game.enemies.size() == 1 and patrol.block_time > 0.0,
+		"a kick defeats the loader and triggers the patrol's frontal block")
+	var waited := true
+	for frame in 60:
+		if game.station.projectiles.is_empty():
+			break
+		waited = waited and patrol.pose != "warn"
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(waited and game.station.projectiles.is_empty(),
+		"the patrol cannot threaten a riposte while surviving crates are in flight")
+	for frame in 3:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(patrol.pose == "warn" and patrol.street_move == "riposte",
+		"the blocked strike triggers its riposte when the last crate leaves")
 	return true
 
 
@@ -151,10 +245,10 @@ func _test_station_retry_health() -> bool:
 
 func _test_station_reward_health() -> bool:
 	var game := Combat.new()
-	var health_before := [55, 99, 80]
-	var health_after := [60, 100, 95]
-	var wallet_after := [60, 120, 300]
-	for wave in 3:
+	var health_before := [55, 99, 80, 81, 80]
+	var health_after := [60, 100, 83, 83, 93]
+	var wallet_after := [60, 90, 120, 150, 300]
+	for wave in 5:
 		for frame in 1800:
 			game.hero.hp = health_before[wave]
 			game.step(FRAME, Vector2.RIGHT, false, true, false)
@@ -211,7 +305,7 @@ func _test_station_reentry() -> bool:
 	_enter_station_wave(game)
 	var fighter: Combat.Fighter = game.enemies[0]
 	var hp := game.hero.hp
-	# Feed a view that has scrolled past both foes to exercise the full recovery timeout.
+	# Feed a view that has scrolled past the foe to exercise the full recovery timeout.
 	for frame in 299:
 		game.step(FRAME, Vector2.ZERO, false, false, false, 1200.0)
 	_expect(fighter.pos.x < 1200.0 and game.hero.hp == hp and fighter.pose != "warn",
@@ -352,10 +446,11 @@ func _test_plaza_retry() -> bool:
 	_expect(game.stage == 1 and game.cash == 300 and game.hero.hp == 25, "the plaza starts with the station winnings and current HP")
 	_fight_encounter(game, false, false, 1)
 	_enter_station_wave(game)
+	_wait_for_station_foes(game, 2)
 	var opening: Array[int] = []
 	for enemy: Combat.Fighter in game.enemies:
 		opening.append(enemy.max_hp)
-	_expect(opening.size() == 3 and game.cash == 360, "clearing the speaker pays once and reveals the mixed wave")
+	_expect(opening.size() == 2 and game.cash == 360, "clearing the speaker pays once and reveals the mixed wave")
 	_wait_for_loss(game)
 	if game.state != "lost":
 		return false
@@ -364,6 +459,7 @@ func _test_plaza_retry() -> bool:
 		"plaza retry rolls back the wave bonus and restores at least 70 percent HP")
 	_fight_encounter(game, false, false, 1)
 	_enter_station_wave(game)
+	_wait_for_station_foes(game, 2)
 	var replay: Array[int] = []
 	for enemy: Combat.Fighter in game.enemies:
 		replay.append(enemy.max_hp)
@@ -378,15 +474,15 @@ func _test_heavy_punch_armor() -> bool:
 	var game := Combat.new()
 	_fight_encounter(game)
 	_walk_to_exit(game)
-	_fight_encounter(game, false, false, 2)
+	_fight_encounter(game, false, false, 3)
 	_enter_station_wave(game)
 	var heavy: Combat.Fighter
 	for enemy: Combat.Fighter in game.enemies:
-		if enemy.kind == 2 and enemy.max_hp == 85:
+		if enemy._style == "heavy" and enemy.max_hp == 85:
 			heavy = enemy
 			break
 	if heavy == null:
-		_expect(false, "the plaza's last wave includes the heavy enemy")
+		_expect(false, "the plaza side-door wave opens with the heavy enemy")
 		return false
 	for frame in 180:
 		if heavy.pose == "warn":
@@ -459,38 +555,42 @@ func _test_night_street() -> bool:
 		return false
 	var clear_time := game.station.elapsed
 	_enter_station_wave(game)
-	_expect(game.station.elapsed - clear_time >= 1.5 and game.station.elapsed - clear_time <= 3.0,
-		"the night market leaves 1.5–3 seconds of forward travel between its first waves")
-	_expect(game.station.rear_notice == 1.0 and game.enemies.size() == 2, "the rear cue precedes the ambush and only the front pair enters")
-	var front := game.enemies.duplicate()
+	_expect(game.station.elapsed - clear_time >= 0.5 and game.station.elapsed - clear_time <= 1.3,
+		"walking through the cleared night market reaches the next landmark")
+	_expect(game.station.rear_notice == 1.0 and game.enemies.size() == 1,
+		"the rear cue precedes the ambush while the first front opponent arrives alone")
 	for frame in 59:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
-	_expect(game.enemies.size() == front.size(), "the left reinforcement waits a full second")
+	_expect(game.enemies.size() == 1 and game.station.rear_pending, "the left reinforcement waits a full second")
 	var elapsed := 59.0 * FRAME
-	while game.enemies.size() == front.size() and elapsed < 1.2:
+	while game.enemies.size() == 1 and elapsed < 1.35:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 		elapsed += FRAME
-	if game.enemies.size() != 3:
+	if game.enemies.size() != 2:
 		return false
-	var rear: Combat.Fighter = game.enemies[2]
-	_expect(elapsed >= 1.0 - 0.0001 and rear.pos.x < game.hero.pos.x - 215.0 and rear.facing == 1,
-		"the delayed enemy approaches from a safe distance behind the hero")
+	var rear: Combat.Fighter = game.enemies[1]
+	_expect(elapsed >= 1.1 and elapsed <= 1.3 and rear.pos.x <= game.hero.pos.x - 215.0 and rear.facing == 1,
+		"the rear enemy arrives separately at a safe distance behind the hero")
 	var within_limits := true
-	for frame in 240:
+	var attackers := {}
+	game.hero.hp = game.hero.max_hp
+	for frame in 380:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 		var attacking := 0
 		for enemy: Combat.Fighter in game.enemies:
 			if enemy.pose in ["warn", "punch", "charge", "pulse", "canopy"]:
 				attacking += 1
-		within_limits = within_limits and attacking <= 2 and game.enemies.size() <= 4
-	_expect(within_limits, "the night ambush respects the two attackers and four active enemies limits")
+				attackers[enemy] = true
+		within_limits = within_limits and attacking <= 1 and game.enemies.size() <= 2
+	_expect(within_limits and attackers.size() == 2,
+		"both night ambushers take turns while at most one attacks at a time")
 	return true
 
 
 func _test_campaign() -> bool:
 	var game := Combat.new()
 	_fight_encounter(game)
-	_expect(game.state == "clear" and game.cash == 300, "the last wave pays $60 plus the one-time $120 station bonus")
+	_expect(game.state == "clear" and game.cash == 300, "the grouped wave rewards and one-time station bonus total $300")
 	var hp_on_clear := game.hero.hp
 	for frame in 60:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
@@ -889,10 +989,13 @@ func _test_sogo_retry() -> bool:
 	_expect(game.cash == entry_cash + 60, "the first wave grants the standard $60")
 	_enter_station_wave(game)
 	var elite := game.enemies[0]
+	_expect(game.enemies.size() == 1 and elite.kind == Combat.Station.ELITE_KIND and elite.pose == "entry",
+		"the second wave gives the elite a solo visible entry")
+	_wait_for_station_foes(game, 2)
+	if game.enemies.size() != 2:
+		return false
 	var companion := game.enemies[1]
 	var lineup := [companion.kind, companion.pos]
-	_expect(elite.kind == Combat.Station.ELITE_KIND and elite.pose == "entry",
-		"the second wave gives the elite a distinct visible entry")
 	for frame in 240:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 		if elite.pose == "warn" and elite.street_move == "forks":
@@ -906,7 +1009,7 @@ func _test_sogo_retry() -> bool:
 		game.step(FRAME, move, false, true, false)
 		if elite.hp == 0 or game.state == "lost":
 			break
-	_expect(elite.hp == 0 and game.cash == entry_cash + 110 + (60 if companion.hp == 0 else 0),
+	_expect(elite.hp == 0 and game.cash == entry_cash + 110 + (30 if companion.hp == 0 else 0),
 		"defeating the elite awards exactly $50 in addition to wave rewards")
 	if game.station.cleared == 2:
 		_enter_station_wave(game)
@@ -919,11 +1022,14 @@ func _test_sogo_retry() -> bool:
 		"SOGO retry restores entry cash and health and resets the first wave and projectiles")
 	_fight_encounter(game, false, false, 1)
 	_enter_station_wave(game)
+	_wait_for_station_foes(game, 2)
+	if game.enemies.size() != 2:
+		return false
 	var replayed := game.enemies[1]
 	_expect([replayed.kind, replayed.pos] == lineup, "retry preserves the rolled elite-wave companion")
 	_fight_encounter(game)
-	_expect(game.state == "clear" and game.cash == entry_cash + 350 and game.station.cleared == 3,
-		"all three waves pay $300 plus a single $50 elite bounty")
+	_expect(game.state == "clear" and game.cash == entry_cash + 350 and game.station.cleared == 5,
+		"all five waves pay $300 plus a single $50 elite bounty")
 	_walk_to_exit(game)
 	_expect(game.stage == 8 and game.state == "rest" and game.cash == entry_cash + 350,
 		"SOGO leads directly to the Dinghecuo shop")
@@ -1082,12 +1188,13 @@ func _test_pearl_wave() -> bool:
 	for roll in [0, 1]:
 		var street := Station.new(19, roll)
 		var restaurant: Dictionary = street.waves[1]
-		_expect(restaurant.landmark == "餐館街" and restaurant.foes.size() == 3
-			and restaurant.foes[0][3] == "courier" and restaurant.foes[1][2] == Station.PEARL_KIND
-			and restaurant.foes[1][3] == "pearl"
-			and restaurant.foes[2][3] == ("dash" if roll == 0 else "melee")
-			and restaurant.rear[3] == ("melee" if roll == 0 else "dash"),
-			"restaurant wave %d keeps its courier, fixed pearl machine, alternate, and rear arrival" % roll)
+		var alley: Dictionary = street.waves[2]
+		_expect(restaurant.landmark == "餐館街" and restaurant.foes.size() == 2
+			and restaurant.foes[0][2] == Station.PEARL_KIND and restaurant.foes[0][3] == "pearl"
+			and alley.foes[0][3] == "courier"
+			and alley.foes[1][3] == ("dash" if roll == 0 else "melee")
+			and alley.rear[3] == ("melee" if roll == 0 else "dash"),
+			"the fixed pearl machine leads the restaurant, and the courier and roll %d pair follow in the next wave" % roll)
 	return true
 
 
@@ -1101,7 +1208,7 @@ func _test_pearl_volley() -> bool:
 		for frame in 35:
 			game.step(FRAME, Vector2.ZERO, false, false, false)
 		_expect(machine.pose != "warn", "the pearl volley waits for a street attack slot")
-		game.station.attack_limit = 4
+		game.station.attack_limit = Station.ATTACK_LIMIT
 		for frame in 60:
 			game.step(FRAME, Vector2.ZERO, false, false, false)
 			if machine.pose == "warn":
@@ -1195,9 +1302,11 @@ func _restaurant_wave() -> Combat:
 	var game := _late_street(19)
 	_fight_encounter(game, false, false, 1)
 	_enter_station_wave(game)
-	var machine := game.enemies[1]
+	var machine := game.enemies[0]
+	_wait_for_station_foes(game, 2, 2500.0)
+	_expect(game.enemies.size() == 2 and machine.kind == Station.PEARL_KIND,
+		"the restaurant machine enters before its companion")
 	game.enemies.assign([machine])
-	game.station.rear_pending = false
 	game.hero.hp = game.hero.max_hp
 	return game
 
@@ -1245,6 +1354,7 @@ func _test_skater_charge() -> bool:
 		var foe := game.enemies[0]
 		_expect(foe.kind == 1 and foe._style == "skater" and not foe.elite,
 			"Outlet wave two opens with an ordinary skater")
+		_wait_for_station_foes(game, 2, 2500.0)
 		game.enemies.assign([foe])
 		foe.pos = Vector2(1330, 600)
 		game.hero.pos = Vector2(1210, 600)
@@ -1271,6 +1381,7 @@ func _test_skater_charge() -> bool:
 
 
 func _test_full_campaign() -> bool:
+	var even_wave_rewards := {10: 410, 13: 410, 16: 410, 19: 470, 22: 470, 25: 470, 29: 420}
 	var game := Combat.new()
 	var rest_stages := [2, 5, 8, 11, 14, 17, 20, 23, 26]
 	var boss_stages := [3, 6, 9, 12, 15, 18, 21, 24, 27]
@@ -1279,7 +1390,7 @@ func _test_full_campaign() -> bool:
 		if game.stage != stage:
 			return false
 		if stage in [28, 29]:
-			var wave_count := 3 if stage == 28 else 5
+			var wave_count := 5 if stage == 28 else 8
 			_expect(game.station != null and game.station.waves.size() == wave_count,
 				"stop %d opens a street with %d waves" % [stage, wave_count])
 		if stage in rest_stages:
@@ -1295,11 +1406,15 @@ func _test_full_campaign() -> bool:
 			_expect(game.state == "fight" and expected_count, "stop %d loads its fight" % stage)
 			if not expected_count:
 				return false
+			var entry_cash := game.cash
 			_fight_encounter(game, false, boss)
 			var outcome := "won" if stage == 27 else "clear"
 			_expect(game.state == outcome and game.hero.hp > 0, "stop %d can be defeated without shopping (%s at %d HP)" % [stage, game.state, game.hero.hp])
 			if game.state != outcome:
 				return false
+			if even_wave_rewards.has(stage):
+				_expect(game.cash == entry_cash + even_wave_rewards[stage],
+					"stop %d keeps its original total with a full reward for the last, unpaired wave" % stage)
 		if stage != 27:
 			_walk_to_exit(game)
 	game.retry_checkpoint()
@@ -1315,6 +1430,13 @@ func _enter_station_wave(game: Combat) -> void:
 		if not game.enemies.is_empty():
 			return
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
+
+
+func _wait_for_station_foes(game: Combat, count: int, visible_left: float = -1.0) -> void:
+	for frame in 85:
+		if game.enemies.size() >= count:
+			return
+		game.step(FRAME, Vector2.ZERO, false, false, false, visible_left)
 
 
 func _wait_for_loss(game: Combat) -> void:

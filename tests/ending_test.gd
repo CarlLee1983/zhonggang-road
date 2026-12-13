@@ -39,7 +39,7 @@ func _run() -> void:
 	Input.action_release("east")
 	Input.action_release("kick")
 	_expect(game.station.cleared == 1 and game.cash == 60, "the first wave ends with its one $60 payout")
-	_expect(game.enemies_defeated == 2, "two defeated enemies count toward the ending")
+	_expect(game.enemies_defeated == 1, "the first defeated enemy counts toward the ending")
 	_expect(main.run_time > 0.0, "playing advances the run clock")
 	Input.action_press("east")
 	for frame in 260:
@@ -61,7 +61,7 @@ func _run() -> void:
 		"the first failed attempt is timed separately from the clear clock")
 	await _tap(KEY_C)
 	_expect(game.cash == 0 and game.station.cleared == 0, "street retry rolls back the wave reward")
-	_expect(game.enemies_defeated == 2 and game.deaths == 1, "retry keeps the actual play history")
+	_expect(game.enemies_defeated == 1 and game.deaths == 1, "retry keeps the actual play history")
 	_expect(main.run_time < 0.1, "C restarts the clear clock at the street entrance")
 	await _tap(KEY_R)
 	_expect(game.enemies_defeated == 0 and game.deaths == 0 and main.run_time == 0.0
