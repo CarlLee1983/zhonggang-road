@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MarketBoss = preload("res://market_boss.gd")
+const GroundFx = preload("res://ground_fx.gd")
 const BOSS = preload("res://assets/boss.png")
 const HeroView = preload("res://hero_view.gd")
 const FRAMES := [
@@ -19,24 +20,32 @@ const MINT := Color("93fff0")
 static func draw_floor(canvas: CanvasItem, battle: MarketBoss, offset: Vector2) -> void:
 	if battle.phase not in ["warn", "active"]:
 		return
-	var tornado := battle.move == "tornado"
-	if tornado:
-		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(COAL, 0.22))
+	var style := GroundFx.SWIPE
+	var tint := GOLD
+	match battle.move:
+		"palms":
+			style = GroundFx.IMPACT
+		"sidekick":
+			style = GroundFx.RUSH
+		"tornado":
+			style = GroundFx.SPIN
+			tint = Color("ffa34e")
+			canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(COAL, 0.22))
+
+	var live := -1.0
+	if battle.is_live():
+		var attack: Dictionary = MarketBoss.ATTACKS[battle.move]
+		var age := battle.time - float(attack.pulses[battle.next_pulse])
+		live = clampf(age / float(attack.window), 0.0, 1.0)
+
 	var zone := Rect2(battle.zone.position - offset, battle.zone.size)
-	var live := battle.is_live()
-	var swept := live and battle.move == "sidekick"
-	canvas.draw_rect(zone, Color(COAL, 0.52 if live and not swept else 0.44))
-	var edge := LIT if live and not swept else Color(GOLD, 0.87)
-	var outline := zone.grow(-1.0)
-	if outline.has_area():
-		canvas.draw_rect(outline, edge, false, 2.0)
-	if swept:
-		var sweep := Rect2(battle.live_zone().position - offset, battle.live_zone().size)
-		if sweep.has_area():
-			canvas.draw_rect(sweep, Color(GOLD, 0.33))
-			var sweep_outline := sweep.grow(-1.0)
-			if sweep_outline.has_area():
-				canvas.draw_rect(sweep_outline, LIT, false, 2.0)
+	if battle.move == "sidekick" and battle.phase == "active":
+		GroundFx.lane(canvas, zone, Color(tint, 0.58), style, battle.direction)
+		if live >= 0.0:
+			var front := battle.live_zone()
+			GroundFx.lane(canvas, Rect2(front.position - offset, front.size), LIT, style, battle.direction, live)
+	else:
+		GroundFx.lane(canvas, zone, tint.lerp(LIT, 0.54) if live >= 0.0 else tint, style, battle.direction, live)
 
 
 static func draw_chief(canvas: CanvasItem, battle: MarketBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:

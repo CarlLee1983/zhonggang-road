@@ -5,24 +5,39 @@ const MUSIC_RATE: int = 12000
 const EFFECT_VOLUME_DB: float = -22.0
 const MUSIC_VOLUME_DB: float = -24.0
 const MIX_BUSES := [&"Game", &"Music", &"Combat", &"Ambience"]
-const CITY_STOPS := {
-	"station": 116, "plaza": 124, "river": 82, "market": 136,
-	"night_market": 112, "park": 90, "museum": 120,
-}
-const NIGHT_DISTRICT_STOPS := {"sogo": 114, "dinghe": 86, "executive": 126}
+const CITY_STOPS := ["station", "plaza", "river", "market", "night_market", "park", "museum_plaza", "museum"]
+const NIGHT_DISTRICT_STOPS := ["sogo", "dinghe", "executive"]
 const WEST_STOPS := {
-	3: {"fight": ["mitsukoshi", 126], "rest": ["top_city", 84], "boss": ["skater", 138]},
-	4: {"fight": ["chaoma", 154], "rest": ["chaoma_crossing", 96], "boss": ["mechanic", 158]},
-	5: {"fight": ["chengching", 112], "rest": ["veterans", 76], "boss": ["boxer", 122]},
-	6: {"fight": ["tunghai_market", 132], "rest": ["metropolitan", 88], "boss": ["wind_spirit", 140]},
-	7: {"fight": ["providence", 144], "rest": ["shalu", 92], "boss": ["captain", 152]},
-	8: {"fight": ["port_gate", 124], "rest": ["warehouse", 80], "boss": ["crane", 136]},
+	3: {"fight": "mitsukoshi", "rest": "top_city", "boss": "skater"},
+	4: {"fight": "chaoma", "rest": "chaoma_crossing", "boss": "mechanic"},
+	5: {"fight": "chengching", "rest": "veterans", "boss": "boxer"},
+	6: {"fight": "tunghai_market", "rest": "metropolitan", "boss": "wind_spirit"},
+	7: {"fight": "providence", "rest": "shalu", "boss": "captain"},
+	8: {"outlet": "outlet", "fight": "port_gate", "rest": "warehouse", "boss": "crane"},
 }
 const BOSS_STOPS := ["market", "museum", "executive", "skater", "mechanic", "boxer", "wind_spirit", "captain", "crane"]
-const REST_STOPS := ["river", "park", "dinghe", "top_city", "chaoma_crossing", "veterans", "metropolitan", "shalu", "warehouse"]
-const STEMS := ["lead", "bass", "drums", "guitar", "reinforcement", "pulse"]
-const STREET_MIX := [0.0, -80.0, -17.0, -80.0, -80.0, -80.0]
-const BOSS_MIX := [0.0, -4.0, -7.0, -8.0, -80.0, -80.0]
+# Zero-based 4/4 bars in the exported loops.
+const SCORES := {
+	"battle_fun": {"bpm": 148.0, "trim_db": -6.0, "bars": {
+		"station": 0, "plaza": 8, "museum_plaza": 16, "chaoma": 24, "chengching": 32, "providence": 40,
+	}},
+	"cyberpunk_city": {"bpm": 138.0, "trim_db": -11.0, "bars": {
+		"night_market": 8, "sogo": 24, "mitsukoshi": 16, "tunghai_market": 32, "outlet": 56, "port_gate": 64,
+	}},
+	"chinatown": {"bpm": 132.0, "trim_db": -18.0, "bars": {
+		"river": 0, "park": 4, "dinghe": 8, "top_city": 12, "chaoma_crossing": 16, "veterans": 2,
+		"metropolitan": 20, "shalu": 24, "warehouse": 6,
+	}},
+	"rapid5": {"bpm": 180.0, "trim_db": -12.0, "bars": {
+		"market": 16, "museum": 24, "executive": 8, "skater": 28, "mechanic": 48, "boxer": 36,
+		"wind_spirit": 56, "captain": 64, "crane": 72,
+	}},
+}
+const SILENT_DB := -80.0
+const WALK_TRIM_DB := -4.0
+const FIRST_ACCENT_DB := -14.0
+const REPRISE_DUCK_DB := -42.0
+enum { SCORE_MASTER, SCORE_ACCENT, SCORE_PULSE }
 const LATE_BOSS_CUES := [
 	{"skate_kick": [520, 282], "zigzag": [310, 880, 521], "flying_spin": [510, 762, 604], "afterimage": [440, 554, 879, 1012]},
 	{"wrench_slam": [172, 64], "wrench_spin": [209, 267, 321], "tire": [210, 128, 76], "machine_combo": [109, 196, 244, 398]},
@@ -94,6 +109,12 @@ var _scene_key: String = ""
 var _quiet: bool = false
 var _paused: bool = false
 var _boss_duck_db := 0.0
+var _reprise: AudioStreamPlayer
+var _reprise_requested := false
+var _reprise_played := false
+var _reprise_blend := 0.0
+var _reprise_fade := 0.0
+var _outgoing_reprise_db := 0.0
 var _victory: AudioStreamPlayer
 var _victory_duck_db := 0.0
 
@@ -111,6 +132,9 @@ func _ready() -> void:
 	_outgoing.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(_outgoing)
 	_prepare_city_scores()
+	_register_player("crane_reprise", _score_audio("crane_reprise"), &"Music")
+	_reprise = _players["crane_reprise"]
+	_reprise.max_polyphony = 1
 	_ending_score = _city_audio("ending", "score")
 	_ending_coda = _city_audio("ending", "coda")
 	for i in MIX_BUSES.size():
@@ -182,33 +206,41 @@ func _ready() -> void:
 # Load compressed scores before gameplay so stage entry and enrage never synthesize
 # or load audio on the same frame as a visual transition.
 func _prepare_city_scores() -> void:
-	var tempos := CITY_STOPS.duplicate()
-	tempos.merge(NIGHT_DISTRICT_STOPS)
-	for chapter: Dictionary in WEST_STOPS.values():
-		for stop: Array in chapter.values():
-			tempos[stop[0]] = stop[1]
-	for stop: String in tempos:
-		var entry := {
-			"ambience": _city_audio(stop, "ambience"),
-			"retry_position": 480.0 / tempos[stop],
-		}
-		if stop in REST_STOPS:
-			entry.stream = _city_audio(stop, "score")
-		else:
-			var score := AudioStreamSynchronized.new()
-			score.stream_count = STEMS.size()
-			for i in STEMS.size():
-				score.set_sync_stream(i, _city_audio(stop, STEMS[i]))
-			if stop == "crane":
-				score.stream_count += 1
-				score.set_sync_stream(STEMS.size(), _city_audio(stop, "station_theme"))
-			entry.stream = score
-		if stop in BOSS_STOPS:
-			entry.intro = _city_audio(stop, "intro")
-			var id := stop + "_victory"
-			_register_player(id, _city_audio(stop, "victory"), &"Music")
-			_players[id].volume_db = CITY_VOLUME_DB
-		_city[stop] = entry
+	for name: String in SCORES:
+		var track: Dictionary = SCORES[name]
+		var master := _score_audio(name)
+		var is_rest := name == "chinatown"
+		var accent := _score_audio(name + "_accent") if not is_rest else null
+		var pulse := _score_audio(name + "_pulse") if not is_rest else null
+		var bar_seconds: float = 240.0 / track.bpm
+		for stop: String in track.bars:
+			var start_bar: int = track.bars[stop]
+			var retry_bar := 20 if stop == "shalu" else start_bar + 4
+			var entry := {
+				"ambience": _city_audio(stop, "ambience"),
+				"start_position": start_bar * bar_seconds,
+				"retry_position": retry_bar * bar_seconds,
+				"trim_db": track.trim_db,
+			}
+			if is_rest:
+				entry.stream = master
+			else:
+				var score := AudioStreamSynchronized.new()
+				score.stream_count = 3
+				score.set_sync_stream(SCORE_MASTER, master)
+				score.set_sync_stream(SCORE_ACCENT, accent)
+				score.set_sync_stream(SCORE_PULSE, pulse)
+				entry.stream = score
+			if stop in BOSS_STOPS:
+				entry.intro = _city_audio(stop, "intro")
+				var id := stop + "_victory"
+				_register_player(id, _city_audio(stop, "victory"), &"Music")
+				_players[id].volume_db = CITY_VOLUME_DB
+			_city[stop] = entry
+
+
+func _score_audio(name: String) -> AudioStreamOggVorbis:
+	return load("res://assets/audio/peritune/%s.ogg" % name) as AudioStreamOggVorbis
 
 
 func _city_audio(stop: String, part: String) -> AudioStreamOggVorbis:
@@ -220,7 +252,19 @@ func _process(dt: float) -> void:
 		return
 	if not _pending_music.is_empty() and not _music.playing:
 		_music.stream = _pending_music.pop_front()
-		_music.play()
+		var entry: Dictionary = _city.get(_city_stop, {})
+		var position: float = entry.get("start_position", 0.0)
+		_music.play(position)
+		_apply_music_volume()
+		_try_crane_reprise()
+	if _reprise_fade > 0.0:
+		_reprise_fade = maxf(0.0, _reprise_fade - dt)
+		if _reprise_fade == 0.0:
+			_reprise.stop()
+		else:
+			_reprise.volume_db = _outgoing_reprise_db + linear_to_db(_reprise_fade / TRANSITION_SECONDS)
+	elif _reprise.playing or _reprise_blend > 0.0:
+		_update_crane_reprise(dt)
 	if _fade == 0.0 and _cue_duck_db == 0.0 and _victory_duck_db == 0.0:
 		return
 	if _victory != null and not _victory.playing:
@@ -258,7 +302,7 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	var stop := mode
 	var west: bool = WEST_STOPS.has(chapter) and WEST_STOPS[chapter].has(mode)
 	if west:
-		stop = WEST_STOPS[chapter][mode][0]
+		stop = WEST_STOPS[chapter][mode]
 	var city := west or (chapter == 1 and CITY_STOPS.has(mode)) or (chapter == 2 and NIGHT_DISTRICT_STOPS.has(mode))
 	if chapter < 1 or chapter > CHAPTERS.size() or (not city and mode not in ["title", "fight", "rest", "boss", "won", "lost"]):
 		return
@@ -269,12 +313,14 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_victory = null
 		_victory_duck_db = 0.0
 		for player: AudioStreamPlayer in _players.values():
-			player.stop()
+			if player != _reprise:
+				player.stop()
 	else:
 		_players["lost"].stop()
 	if _city_stop != "" and not retry and mode != "title":
 		_fade_score()
 	else:
+		_stop_crane_reprise()
 		_stop_music()
 		_outgoing.stop()
 		_outgoing.stream = null
@@ -282,6 +328,7 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	_scene_key = key
 	_city_stop = stop if city else ""
 	_pending_music.clear()
+	_reprise_played = false
 	_low_health = false
 	_boss_duck_db = 0.0
 	_cue_time = 0.0
@@ -291,16 +338,19 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	if city:
 		var entry: Dictionary = _city[stop]
 		var score := entry.stream as AudioStreamSynchronized
+		var boss := entry.has("intro")
 		if score != null:
-			var mix := BOSS_MIX if entry.has("intro") else STREET_MIX
-			for i in score.stream_count:
-				score.set_sync_stream_volume(i, mix[i] if i < mix.size() else -80.0)
-		if entry.has("intro") and not retry:
+			score.set_sync_stream_volume(SCORE_MASTER, entry.trim_db + (0.0 if boss else WALK_TRIM_DB))
+			score.set_sync_stream_volume(SCORE_ACCENT, FIRST_ACCENT_DB if boss else SILENT_DB)
+			score.set_sync_stream_volume(SCORE_PULSE, SILENT_DB)
+		var position: float = entry.retry_position if retry else entry.start_position
+		if boss and not retry:
 			_music.stream = entry.intro
 			_pending_music.append(entry.stream)
+			position = 0.0
 		else:
 			_music.stream = entry.stream
-		_music.play(entry.retry_position if retry else 0.0)
+		_music.play(position)
 		_ambience.stream = entry.ambience
 		_ambience.play()
 		_ambience.stream_paused = _paused
@@ -318,7 +368,15 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 
 
 func _fade_score() -> void:
-	if _music.playing:
+	if _reprise_blend > 0.0 and (_reprise.playing or _reprise.stream_paused):
+		# Fade the current mix of Rapid5 and the reprise, even mid-crossfade.
+		_outgoing_reprise_db = _reprise.volume_db
+		_reprise_fade = TRANSITION_SECONDS
+	elif _reprise_fade == 0.0:
+		_reprise.stop()
+	_reprise_requested = false
+	_reprise_blend = 0.0
+	if _music.playing or (_music.stream_paused and _music.get_stream_playback() != null):
 		_outgoing.stop()
 		_outgoing.stream = _music.stream
 		_outgoing_db = _music.volume_db
@@ -335,24 +393,15 @@ func _stop_music() -> void:
 
 
 func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float, elite_active: bool = false, wave_count: int = 3) -> void:
-	if _city_stop.is_empty() or _city_stop in BOSS_STOPS or _city_stop in REST_STOPS:
+	if _city_stop.is_empty() or _city_stop in BOSS_STOPS or not _music.stream is AudioStreamSynchronized:
 		return
-	var target := STREET_MIX.duplicate()
+	var accent_db := SILENT_DB
 	if active:
-		target[1] = 0.0
-		target[2] = 0.0
-		if cleared >= 1:
-			target[3] = 0.0
-			if _city_stop in CITY_STOPS:
-				target[4] = -12.0 if cleared == 1 else 0.0
-			elif cleared >= wave_count - 1:
-				target[4] = 0.0
-		if _city_stop not in CITY_STOPS and elite_active:
-			target[4] = 0.0
-	elif cleared > 0:
-		target[1] = -17.0
-		target[2] = -24.0
-	_mix_score(target, health_ratio, dt)
+		if elite_active or cleared >= wave_count - 1:
+			accent_db = 0.0
+		else:
+			accent_db = -8.0 if cleared > 0 else FIRST_ACCENT_DB
+	_mix_score(0.0 if active else WALK_TRIM_DB, accent_db, health_ratio, dt)
 
 
 func set_boss_mix(enraged: bool, ultimate_warning: bool, health_ratio: float, dt: float) -> void:
@@ -360,24 +409,56 @@ func set_boss_mix(enraged: bool, ultimate_warning: bool, health_ratio: float, dt
 
 
 func set_chapter_boss_mix(tier: int, ultimate_warning: bool, health_ratio: float, dt: float) -> void:
-	if _city_stop not in BOSS_STOPS:
+	if _city_stop not in BOSS_STOPS or _music.stream == null:
 		return
-	var target := BOSS_MIX.duplicate()
-	if tier >= 2:
-		target[1] = 0.0
-		target[2] = 0.0
-		target[3] = 0.0
-		target[4] = 0.0
-	if _city_stop == "crane":
-		target.append(0.0 if tier == 3 else -80.0)
-		if tier == 3:
-			target[0] = -25.0
-			target[1] = -24.0
-			target[3] = -25.0
-			target[4] = -20.0
-	_mix_score(target, health_ratio, dt)
+	var accent_db := FIRST_ACCENT_DB
+	if tier == 2:
+		accent_db = -3.0
+	elif tier >= 3:
+		accent_db = 0.0
+	_mix_score(0.0, accent_db, health_ratio, dt)
+	# Update the queued battle layers during the entrance. Start the reprise once
+	# Rapid5 is playing, even if the phase changed before the entrance finished.
+	if _city_stop == "crane" and tier >= 3 and not _reprise_played:
+		_reprise_requested = true
+		_try_crane_reprise()
 	_boss_duck_db = -5.0 if ultimate_warning else move_toward(_boss_duck_db, 0.0, dt * 12.5)
 	_apply_music_volume()
+
+
+func _try_crane_reprise() -> void:
+	if not _reprise_requested or _paused or not _music.playing or not _music.stream is AudioStreamSynchronized:
+		return
+	_reprise_requested = false
+	_reprise_played = true
+	_reprise.volume_db = SILENT_DB
+	_reprise.play()
+	_apply_music_volume()
+
+
+func _update_crane_reprise(dt: float) -> void:
+	var remaining := _reprise.stream.get_length() - _reprise.get_playback_position()
+	var target := 1.0 if _reprise.playing and remaining > TRANSITION_SECONDS else 0.0
+	var previous_db := _reprise_duck_db()
+	_reprise_blend = move_toward(_reprise_blend, target, dt / TRANSITION_SECONDS)
+	var score := _music.stream as AudioStreamSynchronized
+	if score != null:
+		# Keep the heartbeat audible, and leave all three streams running in phase.
+		var change := _reprise_duck_db() - previous_db
+		for part in [SCORE_MASTER, SCORE_ACCENT]:
+			score.set_sync_stream_volume(part, score.get_sync_stream_volume(part) + change)
+	_apply_music_volume()
+
+
+func _reprise_duck_db() -> float:
+	return linear_to_db(lerpf(1.0, db_to_linear(REPRISE_DUCK_DB), _reprise_blend))
+
+
+func _stop_crane_reprise() -> void:
+	_reprise.stop()
+	_reprise_requested = false
+	_reprise_blend = 0.0
+	_reprise_fade = 0.0
 
 
 func boss_victory() -> void:
@@ -395,17 +476,24 @@ func boss_victory() -> void:
 	_apply_music_volume()
 
 
-func _mix_score(target: Array, health_ratio: float, dt: float) -> void:
+func _mix_score(master_db: float, accent_db: float, health_ratio: float, dt: float) -> void:
 	if health_ratio < 0.25:
 		_low_health = true
 	elif health_ratio >= 0.35:
 		_low_health = false
-	target[5] = 0.0 if _low_health else -80.0
-	var score := _city[_city_stop].stream as AudioStreamSynchronized
+	var entry: Dictionary = _city[_city_stop]
+	var score := entry.stream as AudioStreamSynchronized
+	var reprise_duck := _reprise_duck_db()
+	var target := [
+		entry.trim_db + master_db + reprise_duck,
+		accent_db + reprise_duck,
+		0.0 if _low_health else SILENT_DB,
+	]
 	for i in target.size():
+		var speed := 16.0 if i == SCORE_MASTER else 210.0
 		var before := score.get_sync_stream_volume(i)
 		if before != target[i]:
-			score.set_sync_stream_volume(i, move_toward(before, target[i], dt * 210.0))
+			score.set_sync_stream_volume(i, move_toward(before, target[i], dt * speed))
 
 
 func set_quiet(quiet: bool) -> void:
@@ -424,6 +512,8 @@ func set_paused(paused: bool) -> void:
 	_ambience.stream_paused = paused
 	for player: AudioStreamPlayer in _players.values():
 		player.stream_paused = paused
+	if not paused:
+		_try_crane_reprise()
 
 
 func set_volume(channel: int, percent: int) -> void:
@@ -448,6 +538,12 @@ func _apply_music_volume() -> void:
 	if _shop_open:
 		duck = minf(duck, -3.0)
 	var base := CITY_VOLUME_DB if _city_stop != "" or _scene_key == "8/won" else MUSIC_VOLUME_DB
+	var entry: Dictionary = _city.get(_city_stop, {})
+	if not entry.is_empty() and _music.stream == entry.stream and not _music.stream is AudioStreamSynchronized:
+		base = entry.trim_db
+	if _reprise.playing and _reprise_fade == 0.0:
+		var reprise_gain := maxf(0.0001, _reprise_blend)
+		_reprise.volume_db = CITY_VOLUME_DB + duck + linear_to_db(reprise_gain)
 	if _fade > 0.0:
 		base += linear_to_db(maxf(0.0001, 1.0 - _fade / TRANSITION_SECONDS))
 	_music.volume_db = base + duck

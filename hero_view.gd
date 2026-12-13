@@ -50,7 +50,26 @@ const FALL_CONTACTS := [
 ]
 
 
-static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter, elapsed: float) -> void:
+# A jump may become a kick or punch before the hero lands. Use the
+# rendered action's pivot and orientation for anything passing underneath.
+class Silhouette:
+	static var _mask: BitMap
+	var bounds: Rect2
+	var source: Rect2
+	var to_atlas: Transform2D
+
+	func covers(point: Vector2) -> bool:
+		if not bounds.has_point(point):
+			return false
+		if _mask == null:
+			_mask = BitMap.new()
+			_mask.create_from_image_alpha(ACTIONS.get_image(), 0.05)
+		var pixel := to_atlas * point
+		return source.has_point(pixel) and _mask.get_bitv(Vector2i(pixel))
+
+
+static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter, elapsed: float,
+		silhouette: Silhouette = null) -> void:
 	var frame := GUARD
 	var lift := 0.0
 	var plant := 0.0
@@ -108,7 +127,14 @@ static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter
 			(fighter.invuln > 0.0 and int(elapsed * 14.0) % 2 == 0 and fighter.hp > 0):
 		tint = Color(1.0, 0.84, 0.81)
 	var origin := feet + Vector2(plant * fighter.facing, -fighter.height - lift).round()
-	canvas.draw_set_transform(origin, tilt * fighter.facing, Vector2(fighter.facing, 1.0))
+	var placement := Transform2D(tilt * fighter.facing, Vector2(fighter.facing, 1.0), 0.0, origin)
+	if silhouette != null and frame < RUN_FIRST:
+		var to_screen := placement.scaled_local(Vector2.ONE * SCALE)
+		to_screen.origin -= to_screen.basis_xform(PIVOTS[frame])
+		silhouette.source = REGIONS[frame]
+		silhouette.bounds = to_screen * silhouette.source
+		silhouette.to_atlas = to_screen.affine_inverse()
+	canvas.draw_set_transform_matrix(placement)
 	_draw_frame(canvas, frame, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 

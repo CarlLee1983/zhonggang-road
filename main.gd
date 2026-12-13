@@ -111,11 +111,7 @@ func _pause_on_focus_loss() -> void:
 
 func _set_scene_music(retry: bool = false) -> void:
 	var stop: Dictionary = Route.STOPS[game.stage]
-	var mode: String = stop.type
-	if stop.chapter == 1:
-		mode = ["station", "plaza", "river", "market", "night_market", "park", "museum"][stop.number - 1]
-	elif stop.chapter == 2:
-		mode = ["sogo", "dinghe", "executive"][stop.number - 1]
+	var mode: String = stop.get("music", stop.type)
 	sound.set_scene(stop.chapter, mode, retry)
 
 
@@ -496,6 +492,7 @@ func _draw_scenery() -> void:
 				if enemy._style == "heavy":
 					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
 					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
+			StreetEnemiesView.draw_contact(scenery, enemy, left)
 		return
 	if game.stage >= 8:
 		DistrictView.draw(scenery, game.stage, roundf(camera_x) - _shake(), elapsed)
@@ -536,38 +533,55 @@ func _draw() -> void:
 		var x := roundf(STALL_X - camera_x)
 		draw_texture_rect(VENDOR, Rect2(x - 116, 327, 232, 232), false)
 		_label("E  買小吃" if _near_stall() else "小吃補給", Vector2(x - 51, 324 + sin(elapsed * 4) * 4), 24, GOLD)
-	if game.station != null:
-		var left := roundf(camera_x) - shake
-		station_view.draw_effects(self, left)
-		for projectile: Dictionary in game.station.projectiles:
-			var feet: Vector2 = projectile.pos - Vector2(left, 0)
-			if projectile.get("quake", false):
-				StreetEnemiesView.quake(self, feet, projectile.direction, elapsed)
-			else:
-				station_view.cargo(self, feet, projectile.direction, elapsed)
-	var actors := game.enemies.duplicate()
+	var actors: Array = []
+	actors.append_array(game.enemies)
 	actors.append(game.hero)
-	actors.sort_custom(func(a: Combat.Fighter, b: Combat.Fighter) -> bool: return a.pos.y < b.pos.y)
-	for fighter: Combat.Fighter in actors:
+	var offset := Vector2(roundf(camera_x) - shake, 0)
+	if game.station != null:
+		station_view.draw_effects(self, offset.x)
+		for projectile: Dictionary in game.station.projectiles:
+			if projectile.get("quake", false):
+				StreetEnemiesView.quake(self, projectile.pos - offset, projectile.direction, elapsed)
+			else:
+				actors.append(projectile)
+	# At one depth, draw the mast, then its box, then the hero.
+	actors.sort_custom(func(a, b) -> bool:
+		if a.pos.y != b.pos.y:
+			return a.pos.y < b.pos.y
+		if a is Combat.Fighter and a == game.hero:
+			return false
+		if b is Combat.Fighter and b == game.hero:
+			return true
+		return a is Combat.Fighter and b is Dictionary)
+	var airborne: HeroView.Silhouette
+	for actor in actors:
+		if actor is Dictionary:
+			var travel := Station.BOX_RANGE - float(actor.remaining)
+			var jump := airborne if actor.pos.y - game.hero.pos.y <= Station.BOX_LANE else null
+			station_view.cargo(self, actor.pos - offset, actor.direction, elapsed, travel, jump)
+			continue
+		var fighter: Combat.Fighter = actor
 		if fighter.boost_time > 0.0:
-			StreetEnemiesView.boost(self, fighter.pos - Vector2(roundf(camera_x) - shake, 0), elapsed)
+			StreetEnemiesView.boost(self, fighter.pos - offset, elapsed)
 		if fighter.kind >= Station.CART_KIND:
-			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
+			var feet := fighter.pos - offset
 			if fighter.kind >= Station.PATROL_KIND:
 				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
 				if fighter.has_armor():
 					station_view.armor_sparks(self, feet, fighter.facing, elapsed)
 			else:
-				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move)
+				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move, fighter._boxes_left)
 			var bar := feet + Vector2(-39, -159)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
 			if fighter.pose == "entry":
 				_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
 		elif fighter == game.hero:
-			_draw_hero(fighter, Vector2(roundf(camera_x) - shake, 0))
+			if fighter.height >= 40.0 and game.station != null and not game.station.projectiles.is_empty():
+				airborne = HeroView.Silhouette.new()
+			HeroView.draw_hero(self, fighter.pos.round() - offset, fighter, elapsed, airborne)
 		elif fighter.kind in [1, 2]:
-			var feet := fighter.pos - Vector2(roundf(camera_x) - shake, 0)
+			var feet := fighter.pos - offset
 			StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
 			if fighter.has_armor():
 				station_view.armor_sparks(self, feet, fighter.facing, elapsed)
@@ -577,13 +591,13 @@ func _draw() -> void:
 			if fighter.pose == "warn":
 				_label("!", bar + Vector2(31, -5), 36, GOLD)
 		elif game.market != null:
-			MarketFx.draw_effects(self, game.market, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0), elapsed)
+			MarketFx.draw_effects(self, game.market, fighter, game.hero, offset, elapsed)
 		elif game.museum != null:
-			MuseumFx.draw_effects(self, game.museum, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
+			MuseumFx.draw_effects(self, game.museum, fighter, game.hero, offset)
 		elif game.executive != null:
-			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
+			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, offset)
 		elif game.chapter_boss != null:
-			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, Vector2(roundf(camera_x) - shake, 0))
+			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, offset)
 	if impact > 0:
 		var center := spark - Vector2(roundf(camera_x) - shake, 0)
 		var strength := clampf(impact / 0.18, 0.0, 1.0)
@@ -602,9 +616,6 @@ func _draw() -> void:
 	_hud()
 	if transition > 0:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
-
-func _draw_hero(f: Combat.Fighter, offset: Vector2) -> void:
-	HeroView.draw_hero(self, f.pos.round() - offset, f, elapsed)
 
 
 func _draw_chief() -> void:
@@ -638,6 +649,8 @@ func _draw_shop() -> void:
 	_label(Route.STOPS[game.stage].name + "小吃", Vector2(282, 140), 36, GOLD)
 	_right("$ %d" % game.cash, 997, 140, 32, GOLD)
 	_label("體力  %d / %d     攻擊  +%d" % [game.hero.hp, game.hero.max_hp, game.attack_bonus], Vector2(284, 181), 22, MINT)
+	var next_stop: String = Route.STOPS[Route.next_stage(game.stage)].name
+	_right("下一站  " + next_stop, 994, 181, 20, MINT)
 	for i in Combat.MENU.size():
 		var food: Dictionary = Combat.MENU[i]
 		var blocker := game.purchase_blocker(i)
@@ -703,7 +716,7 @@ func _hud() -> void:
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
 	if game.station != null:
 		_draw_station_progress()
-	if game.boss_assisted or (game.station != null and game.station.assisted):
+	if game.is_assisted():
 		_label("援助中  減傷 15%", Vector2(110, 136), 18, MINT)
 	if game.supply_attack_scale > 1.0 or game.supply_damage_scale < 1.0:
 		var supplies := PackedStringArray()
@@ -718,11 +731,11 @@ func _hud() -> void:
 	if not game.started:
 		_center("WASD / 方向鍵  移動     J  出拳     K  踢擊     空白鍵  跳躍     P  暫停     M  靜音", 696, 22)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
-		_right("往%s  →" % Route.STOPS[game.stage + 1].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
+		_right("往%s  →" % Route.STOPS[Route.next_stage(game.stage)].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
 		_center("靠近單車按 E 買小吃，或直接往右前進", 694, 22)
 	if not shopping and not paused and game.state not in ["won", "lost"] and visit_time < 4.0:
-		var line: String = stop.line if game.stage < Route.STOPS.size() - 1 else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
+		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
 		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 		draw_rect(Rect2(620 - width / 2, 126, width + 40, 44), Color("10152bdf"))
 		draw_rect(Rect2(620 - width / 2, 126, 5, 44), MINT)
@@ -770,7 +783,7 @@ func _draw_station_progress() -> void:
 		var lit := Color.WHITE if int(elapsed * 6) % 2 == 0 else GOLD
 		draw_rect(Rect2(x - 12, 175, 224, 89), Color("10152be8"))
 		_label("GO  →", Vector2(x + 14, 224), 44, lit)
-		_label(Route.STOPS[game.stage + 1].name, Vector2(x + 17, 251), 20, GOLD)
+		_label(Route.STOPS[Route.next_stage(game.stage)].name, Vector2(x + 17, 251), 20, GOLD)
 
 
 func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) -> void:

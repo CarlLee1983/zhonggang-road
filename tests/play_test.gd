@@ -6,18 +6,34 @@ const MuseumTactics = preload("res://tests/museum_tactics.gd")
 
 const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
-# Confirmed wave counts for the ten streets, independent of the route implementation.
-const STREET_WAVES := {0: 3, 1: 3, 4: 3, 7: 3, 10: 4, 13: 4, 16: 4, 19: 5, 22: 5, 25: 5}
-const RETRY_STREET := 10
-const SCORE_PREFIXES := [
-	"sogo", "dinghe", "executive",
-	"mitsukoshi", "top_city", "skater",
-	"chaoma", "chaoma_crossing", "mechanic",
-	"chengching", "veterans", "boxer",
-	"tunghai_market", "metropolitan", "wind_spirit",
-	"providence", "shalu", "captain",
-	"port_gate", "warehouse", "crane",
-]
+const MITSUKOSHI := 10
+const MUSEUM_PLAZA := 28
+const OUTLET := 29
+# Expected wave counts keyed by stable stop ID.
+const STREET_WAVES := {
+	0: 3, 1: 3, 4: 3, MUSEUM_PLAZA: 3, 7: 3, MITSUKOSHI: 4, 13: 4, 16: 4,
+	19: 5, 22: 5, OUTLET: 5, 25: 5,
+}
+const RETRY_STREETS := [MUSEUM_PLAZA, MITSUKOSHI, OUTLET]
+const LOCAL_ENEMIES := {
+	MUSEUM_PLAZA: ["mummy"],
+	MITSUKOSHI: ["skater"],
+	OUTLET: ["shopper", "skater"],
+}
+const STOP_AUDIO_KEYS := {
+	0: "station", 1: "plaza", 2: "river", 3: "market", 4: "night_market", 5: "park",
+	MUSEUM_PLAZA: "museum_plaza", 6: "museum",
+	7: "sogo", 8: "dinghe", 9: "executive",
+	MITSUKOSHI: "mitsukoshi", 11: "top_city", 12: "skater",
+	13: "chaoma", 14: "chaoma_crossing", 15: "mechanic",
+	16: "chengching", 17: "veterans", 18: "boxer",
+	19: "tunghai_market", 20: "metropolitan", 21: "wind_spirit",
+	22: "providence", 23: "shalu", 24: "captain",
+	OUTLET: "outlet", 25: "port_gate", 26: "warehouse", Route.FINAL_STAGE: "crane",
+}
+const DAYTIME_STREETS := [0, 1, MUSEUM_PLAZA, 13, 16, 22]
+const AUDIO_PATH := "res://assets/audio/"
+const BOSS_SCORE := AUDIO_PATH + "peritune/rapid5.ogg"
 const FIGHT_KEYS := [KEY_A, KEY_D, KEY_W, KEY_S, KEY_K, KEY_SPACE]
 
 var failures := 0
@@ -63,12 +79,35 @@ func _walk_to_stall(game: RefCounted) -> void:
 			break
 	_key(KEY_D, false)
 
+func _expect_track(player: AudioStreamPlayer, expected: String, label: String, synchronized := false) -> void:
+	var track := player.stream
+	if synchronized:
+		var score := track as AudioStreamSynchronized
+		track = score.get_sync_stream(0) if score != null and score.stream_count > 0 else null
+	var actual := track.resource_path if track != null else ""
+	_expect(player.playing and actual == expected, "%s plays %s (was %s)" % [label, expected, actual])
+
+func _expect_stop_audio(main: Node, stage: int, label: String) -> void:
+	var music := main.sound.get_node("Music") as AudioStreamPlayer
+	var ambience := main.sound.get_node("Ambience") as AudioStreamPlayer
+	var key: String = STOP_AUDIO_KEYS[stage]
+	_expect_track(ambience, AUDIO_PATH + key + "_ambience.ogg", label)
+	match Route.STOPS[stage].type:
+		"rest":
+			_expect_track(music, AUDIO_PATH + "peritune/chinatown.ogg", label)
+		"boss":
+			_expect_track(music, AUDIO_PATH + key + "_intro.ogg", label)
+		"fight":
+			var score := "battle_fun" if stage in DAYTIME_STREETS else "cyberpunk_city"
+			_expect_track(music, AUDIO_PATH + "peritune/" + score + ".ogg", label, true)
+
 func _play(main: Node) -> bool:
 	var game = main.game
 	_key(KEY_D, true)
 	for i in 8:
 		await physics_frame
 	_expect(game.hero.pos.x > 300, "D moves hero")
+	_expect_stop_audio(main, 0, "station after the first input")
 	_key(KEY_P, true)
 	await physics_frame
 	await physics_frame
@@ -258,8 +297,9 @@ func _street_assistance(main: Node) -> void:
 	_expect(not game.station.assisted, "street assistance ends when the last wave is defeated")
 
 
-func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> void:
+func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 	var held: Array[Key] = []
+	var seen_styles: Dictionary = {}
 	for i in 14400:
 		if game.state != "fight" or (stop_after_wave > 0 and game.station.cleared >= stop_after_wave):
 			break
@@ -275,6 +315,7 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> void:
 		var target = game.enemies[0]
 		var feet: Vector2 = game.hero.pos
 		for enemy in game.enemies:
+			seen_styles[enemy._style] = true
 			if enemy.pos.distance_squared_to(feet) < target.pos.distance_squared_to(feet):
 				target = enemy
 		var offset: Vector2 = target.pos - feet
@@ -311,6 +352,7 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> void:
 		await physics_frame
 	for key in held:
 		_key(key, false)
+	return seen_styles
 
 func _report_stop(event: String, game: RefCounted) -> void:
 	print("Campaign %s %02d %s hp=%d cash=%d" % [
@@ -329,9 +371,15 @@ func _retry_later_street(game: RefCounted) -> bool:
 	var street = game.station
 	var waves: Array = street.waves.duplicate(true)
 	var cash: int = game.cash
+	var stage: int = game.stage
+	var label: String = Route.STOPS[stage].name
 	var hp: int = game.hero.hp
+	var max_hp: int = game.hero.max_hp
+	var attack: int = game.attack_bonus
+	var attack_scale: float = game.supply_attack_scale
+	var damage_scale: float = game.supply_damage_scale
 	await _fight(game, false, 1)
-	if not _expect(street.cleared == 1 and game.cash > cash, "later street earns a wave reward before defeat"):
+	if not _expect(street.cleared == 1 and game.cash > cash, "%s earns a wave reward before defeat" % label):
 		return false
 	_key(KEY_D, true)
 	for frame in 200:
@@ -343,10 +391,12 @@ func _retry_later_street(game: RefCounted) -> bool:
 		return false
 	_report_stop("loss", game)
 	await _tap(KEY_C)
-	if not _expect(game.state == "fight" and game.stage == RETRY_STREET and game.station.cleared == 0
-			and game.station.waves == waves and game.cash == cash
-			and game.hero.hp == maxi(hp, ceili(game.hero.max_hp * 0.7)),
-			"C restores the later street's original waves, entry wallet and HP"):
+	if not _expect(game.state == "fight" and game.stage == stage and game.station.cleared == 0
+			and game.station.waves == waves and game.enemies.is_empty() and game.cash == cash
+			and game.hero.hp == maxi(hp, ceili(max_hp * 0.7)) and game.hero.max_hp == max_hp
+			and game.attack_bonus == attack and game.supply_attack_scale == attack_scale
+			and game.supply_damage_scale == damage_scale,
+			"C restores %s's original waves and entry progress" % label):
 		return false
 	_report_stop("retry", game)
 	return true
@@ -370,7 +420,7 @@ func _retry_final_boss(game: RefCounted) -> bool:
 		return false
 	_report_stop("loss", game)
 	await _tap(KEY_C)
-	if not _expect(game.state == "fight" and game.stage == 27 and game.hero.hp == hp
+	if not _expect(game.state == "fight" and game.stage == Route.FINAL_STAGE and game.hero.hp == hp
 			and game.cash == cash and game.attack_bonus == attack and game.supply_attack_scale == attack_scale
 			and game.supply_damage_scale == damage_scale and game.enemies[0].hp == boss_hp
 			and game.chapter_boss.tier == 1,
@@ -385,31 +435,28 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 	await _tap(KEY_R)
 	if not _expect(game.stage == 0 and not game.started, "campaign begins at the station"):
 		return false
-	if not _expect(Route.STOPS.size() == 28 and Route.TITLES.size() == 8, "campaign has 28 stops across eight chapters"):
+	var music := main.sound.get_node("Music") as AudioStreamPlayer
+	_expect(not music.playing, "station music waits for the first input")
+	if not _expect(Route.ORDER.size() == 30 and Route.STOPS.size() == 30 and Route.TITLES.size() == 8,
+			"campaign has 30 stops across eight chapters"):
 		return false
 	var upgraded_chapter := 0
 	var expected_deaths := 0
 	var lineups: Dictionary = {}
-	for stage in Route.STOPS.size():
+	for stage in Route.ORDER:
+		var next_stage := Route.next_stage(stage)
 		var stop: Dictionary = Route.STOPS[stage]
 		var label := "%d-%d %s" % [stop.chapter, stop.number, stop.name]
 		if not _expect(game.stage == stage, "%s is entered in route order" % label):
 			return false
 		_report_stop("enter", game)
-		if stage >= 7:
-			var music := main.sound.get_node("Music") as AudioStreamPlayer
-			var track := music.stream
-			if track is AudioStreamSynchronized:
-				track = track.get_sync_stream(0)
-			var expected_path := "res://assets/audio/%s_" % SCORE_PREFIXES[stage - 7]
-			if not _expect(music.playing and track != null and track.resource_path.begins_with(expected_path),
-					"%s plays its own score" % label):
-				return false
+		if stage != 0:
+			_expect_stop_audio(main, stage, label)
 		if stop.type == "rest":
 			if not _expect(game.state == "rest", "%s is a rest stop" % label):
 				return false
 			if strategy == "skill":
-				if not await _right_until(game, stage + 1):
+				if not await _right_until(game, next_stage):
 					return false
 				continue
 			await _walk_to_stall(game)
@@ -463,26 +510,29 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 					return false
 				lineups[stage] = street.waves.duplicate(true)
 			elif not _expect(is_boss and game.enemies.size() == 1 and game.enemies[0].hp > 0
-					and (stage < 12 or game.chapter_boss != null), "%s starts its dedicated boss" % label):
+					and (stop.chapter < 3 or game.chapter_boss != null), "%s starts its dedicated boss" % label):
 				return false
 
-			if exercise_retries and strategy == "general" and stage == RETRY_STREET:
+			if exercise_retries and strategy == "general" and stage in RETRY_STREETS:
 				if not await _retry_later_street(game):
 					return false
 				expected_deaths += 1
-			if exercise_retries and strategy == "growth" and stage == 27:
+			if exercise_retries and strategy == "growth" and stage == Route.FINAL_STAGE:
 				if not await _retry_final_boss(game):
 					return false
+				_expect_track(music, BOSS_SCORE, "final boss after a keyboard retry", true)
 				expected_deaths += 1
 
 			var cash_before: int = game.cash
 			var defeated_before: int = game.enemies_defeated
-			await _fight(game, is_boss)
-			var expected := "won" if stage == Route.STOPS.size() - 1 else "clear"
+			var seen_styles := await _fight(game, is_boss)
+			var expected := "won" if stage == Route.FINAL_STAGE else "clear"
 			if not _expect(game.state == expected and game.enemies.is_empty(),
 					"%s reaches %s (was %s, HP %d)" % [label, expected, game.state, game.hero.hp]):
 				return false
 			if is_street:
+				for style in LOCAL_ENEMIES.get(stage, []):
+					_expect(seen_styles.has(style), "%s encounters the %s during combat" % [label, style])
 				var elite_count := 0
 				var defeated := 0
 				for wave in street.waves:
@@ -500,11 +550,11 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 			_expect(game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
 				"%s consumes any active tactical dishes" % label)
 			_report_stop("fight_clear", game)
-		if stage < Route.STOPS.size() - 1:
+		if next_stage != -1:
 			var street = game.station if stage in [4, 7] else null
 			var cleared_at: float = street.elapsed if street != null else 0.0
 			var idle_before_exit: float = street.idle if street != null else 0.0
-			if not await _right_until(game, stage + 1):
+			if not await _right_until(game, next_stage):
 				return false
 			if street != null:
 				var exit_time: float = street.elapsed - cleared_at
@@ -542,7 +592,7 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 		return false
 	var time: float = main.run_time
 	await _tap(KEY_D)
-	_expect(game.state == "won" and game.stage == 27 and main.run_time == time,
+	_expect(game.state == "won" and game.stage == Route.FINAL_STAGE and main.run_time == time,
 		"right stays at final victory with the finished clock")
 	_report_stop("ending", game)
 	await _tap(KEY_R)

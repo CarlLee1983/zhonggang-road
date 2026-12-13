@@ -24,7 +24,7 @@ static func draw_full(canvas: CanvasItem, font: Font, time: float, run_time: flo
 	_label(canvas, font, "台中港  /  八章完結", Vector2(82, 125), 24, GOLD)
 	_label(canvas, font, "中港直直挵", Vector2(77, 221), 90, CREAM)
 	_label(canvas, font, "全線突破", Vector2(81, 279), 44, GOLD)
-	_label(canvas, font, Route.STOPS.back().line, Vector2(84, 332), 23, CREAM)
+	_label(canvas, font, Route.STOPS[Route.FINAL_STAGE].line, Vector2(84, 332), 23, CREAM)
 	_label(canvas, font, "「走啦，回第二市場吃早餐。我請客！」", Vector2(84, 367), 23, CREAM)
 	if time >= SCORE_REVEAL:
 		var opacity := smoothstep(SCORE_REVEAL, SCORE_REVEAL + 0.4, time)

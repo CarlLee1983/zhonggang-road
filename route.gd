@@ -5,18 +5,31 @@ const TITLES := [
 	"東海夜行", "大肚山之巔", "海線狂潮", "港口決戰",
 ]
 
-const STOPS := [
-	{"name": "台中車站", "chapter": 1, "number": 1, "type": "fight", "boss": "", "line": "阿豪：阿凱說在車站等我，人呢？"},
-	{"name": "第一廣場", "chapter": 1, "number": 2, "type": "fight", "boss": "", "line": "搬貨機撞進廣場，刮落阿凱的吊飾。"},
-	{"name": "綠川", "chapter": 1, "number": 3, "type": "rest", "boss": "", "line": "攤主：你朋友跟著貨車往第二市場去。"},
-	{"name": "第二市場", "chapter": 1, "number": 4, "type": "boss", "boss": "六角霸主", "line": "六角霸主：想查貨車，就先過我這關！"},
-	{"name": "中華路夜市", "chapter": 1, "number": 5, "type": "fight", "boss": "", "line": "失控的搬貨機沿著夜市翻找空箱。"},
-	{"name": "茄苳公園", "chapter": 1, "number": 6, "type": "rest", "boss": "", "line": "樹下的貨單寫著科博館，還畫了個圈。"},
-	{"name": "科博館", "chapter": 1, "number": 7, "type": "boss", "boss": "暴龍零號", "line": "響聲從恐龍模型底下傳來：港區指令接收。"},
+# STOPS is indexed by stable stage ID. ORDER is the order players visit.
+const ORDER := [
+	0, 1, 2, 3, 4, 5, 28, 6,
+	7, 8, 9,
+	10, 11, 12,
+	13, 14, 15,
+	16, 17, 18,
+	19, 20, 21,
+	22, 23, 24,
+	29, 25, 26, 27,
+]
+const FINAL_STAGE := 27
 
-	{"name": "廣三SOGO", "chapter": 2, "number": 1, "type": "fight", "boss": "", "line": "百貨卸貨區，搬貨機還在照表出貨。"},
-	{"name": "頂何厝", "chapter": 2, "number": 2, "type": "rest", "boss": "", "line": "店家：阿凱借電話報案，市府說會派人。"},
-	{"name": "市政府", "chapter": 2, "number": 3, "type": "boss", "boss": "西裝執行長", "line": "執行長：我早叫總公司停機，他們照送。"},
+const STOPS := [
+	{"name": "台中車站", "chapter": 1, "number": 1, "type": "fight", "music": "station", "boss": "", "line": "阿豪：阿凱說在車站等我，人呢？"},
+	{"name": "第一廣場", "chapter": 1, "number": 2, "type": "fight", "music": "plaza", "boss": "", "line": "搬貨機撞進廣場，刮落阿凱的吊飾。"},
+	{"name": "綠川", "chapter": 1, "number": 3, "type": "rest", "music": "river", "boss": "", "line": "攤主：你朋友跟著貨車往第二市場去。"},
+	{"name": "第二市場", "chapter": 1, "number": 4, "type": "boss", "music": "market", "boss": "六角霸主", "line": "六角霸主：想查貨車，就先過我這關！"},
+	{"name": "中華路夜市", "chapter": 1, "number": 5, "type": "fight", "music": "night_market", "boss": "", "line": "失控的搬貨機沿著夜市翻找空箱。"},
+	{"name": "茄苳公園", "chapter": 1, "number": 6, "type": "rest", "music": "park", "boss": "", "line": "樹下的貨單寫著科博館，還畫了個圈。"},
+	{"name": "科博館", "chapter": 1, "number": 8, "type": "boss", "music": "museum", "boss": "暴龍零號", "line": "響聲從恐龍模型底下傳來：港區指令接收。"},
+
+	{"name": "廣三SOGO", "chapter": 2, "number": 1, "type": "fight", "music": "sogo", "boss": "", "line": "百貨卸貨區，搬貨機還在照表出貨。"},
+	{"name": "頂何厝", "chapter": 2, "number": 2, "type": "rest", "music": "dinghe", "boss": "", "line": "店家：阿凱借電話報案，市府說會派人。"},
+	{"name": "市政府", "chapter": 2, "number": 3, "type": "boss", "music": "executive", "boss": "西裝執行長", "line": "執行長：我早叫總公司停機，他們照送。"},
 
 	{"name": "新光三越", "chapter": 3, "number": 1, "type": "fight", "boss": "", "line": "新光後門的貨箱貼著台中港通行證。"},
 	{"name": "大遠百", "chapter": 3, "number": 2, "type": "rest", "boss": "", "line": "警衛：昨晚有人踩輪鞋一路追到秋紅谷。"},
@@ -38,7 +51,17 @@ const STOPS := [
 	{"name": "沙鹿老街", "chapter": 7, "number": 2, "type": "rest", "boss": "", "line": "老闆：那輛車沒停，直直開往梧棲。"},
 	{"name": "梧棲", "chapter": 7, "number": 3, "type": "boss", "boss": "梧棲船長", "line": "船長：拿通行證，趕在貨輪離港前進去！"},
 
-	{"name": "台中港入口", "chapter": 8, "number": 1, "type": "fight", "boss": "", "line": "閘門一開，搬貨機成排堵住貨車道。"},
-	{"name": "海港倉庫", "chapter": 8, "number": 2, "type": "rest", "boss": "", "line": "無線電傳來阿凱的聲音：我在最後一箱！"},
-	{"name": "貨櫃碼頭", "chapter": 8, "number": 3, "type": "boss", "boss": "失控吊櫃機", "line": "吊臂停下，阿豪拉開櫃門救出阿凱。"},
+	{"name": "台中港入口", "chapter": 8, "number": 2, "type": "fight", "boss": "", "line": "閘門一開，搬貨機成排堵住貨車道。"},
+	{"name": "海港倉庫", "chapter": 8, "number": 3, "type": "rest", "boss": "", "line": "無線電傳來阿凱的聲音：我在最後一箱！"},
+	{"name": "貨櫃碼頭", "chapter": 8, "number": 4, "type": "boss", "boss": "失控吊櫃機", "line": "吊臂停下，阿豪拉開櫃門救出阿凱。"},
+
+	{"name": "科博館前廣場", "chapter": 1, "number": 7, "type": "fight", "music": "museum_plaza", "boss": "", "line": "幾具木乃伊踩過廣場，擋住科博館入口。"},
+	{"name": "三井Outlet", "chapter": 8, "number": 1, "type": "fight", "music": "outlet", "boss": "", "line": "顧客四散，踩輪鞋的人追著港區貨車。"},
 ]
+
+
+static func next_stage(stage: int) -> int:
+	var index := ORDER.find(stage)
+	if index == -1 or index + 1 == ORDER.size():
+		return -1
+	return ORDER[index + 1]

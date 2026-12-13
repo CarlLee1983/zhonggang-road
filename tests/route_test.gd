@@ -3,14 +3,14 @@ extends SceneTree
 const Station = preload("res://station.gd")
 const Route = preload("res://route.gd")
 const CHAPTER_STOPS := [
-	["台中車站", "第一廣場", "綠川", "第二市場", "中華路夜市", "茄苳公園", "科博館"],
+	["台中車站", "第一廣場", "綠川", "第二市場", "中華路夜市", "茄苳公園", "科博館前廣場", "科博館"],
 	["廣三SOGO", "頂何厝", "市政府"],
 	["新光三越", "大遠百", "秋紅谷"],
 	["朝馬轉運站", "朝馬路口", "台中交流道"],
 	["澄清醫院", "台中榮總", "東海大學"],
 	["東海商圈", "都會公園", "大肚山"],
 	["靜宜大學", "沙鹿老街", "梧棲"],
-	["台中港入口", "海港倉庫", "貨櫃碼頭"],
+	["三井Outlet", "台中港入口", "海港倉庫", "貨櫃碼頭"],
 ]
 
 var passed := 0
@@ -22,8 +22,8 @@ func _initialize() -> void:
 		"舊城風雲", "不夜商圈", "七期暗潮", "朝馬暴走",
 		"東海夜行", "大肚山之巔", "海線狂潮", "港口決戰",
 	], "eight chapter titles in order")
-	_expect(Route.STOPS.size() == 28, "28 stops")
-	if Route.STOPS.size() == 28:
+	_expect(Route.STOPS.size() == 30, "30 stops")
+	if Route.STOPS.size() == 30:
 		_test_stops()
 		_test_streets()
 	print("Route: %d passed, %d failed" % [passed, failed])
@@ -31,16 +31,26 @@ func _initialize() -> void:
 
 
 func _test_stops() -> void:
-	var intro_types := ["fight", "fight", "rest", "boss", "fight", "rest", "boss"]
-	var chapter_types := ["fight", "rest", "boss"]
+	var intro_types := ["fight", "fight", "rest", "boss", "fight", "rest", "fight", "boss"]
+	var regular_types := ["fight", "rest", "boss"]
+	var port_types := ["fight", "fight", "rest", "boss"]
 	var lines := {}
 	var bosses := {}
-	var stop_index := 0
+	var visited: Array[int] = []
+	var stage := 0
 	for chapter_index in range(CHAPTER_STOPS.size()):
 		var names: Array = CHAPTER_STOPS[chapter_index]
-		var types: Array = intro_types if chapter_index == 0 else chapter_types
+		var types := regular_types
+		if chapter_index == 0:
+			types = intro_types
+		elif chapter_index == CHAPTER_STOPS.size() - 1:
+			types = port_types
 		for stop_in_chapter in range(names.size()):
-			var stop: Dictionary = Route.STOPS[stop_index]
+			if stage < 0 or stage >= Route.STOPS.size() or stage in visited:
+				_expect(false, "every route stage is visited exactly once")
+				return
+			visited.append(stage)
+			var stop: Dictionary = Route.STOPS[stage]
 			var name: String = names[stop_in_chapter]
 			var type: String = types[stop_in_chapter]
 			_expect(stop.get("name") == name and stop.get("chapter") == chapter_index + 1
@@ -59,13 +69,23 @@ func _test_stops() -> void:
 				bosses[boss] = true
 			else:
 				_expect(stop.get("boss") == "", "%s has an empty boss name" % name)
-			stop_index += 1
+			stage = Route.next_stage(stage)
+	_expect(visited == Route.ORDER, "the visited route follows the advertised order")
+	_expect(stage == -1 and visited.back() == Route.FINAL_STAGE and Route.FINAL_STAGE == 27,
+		"貨櫃碼頭 is the terminal stage")
+	_expect(Route.next_stage(-1) == -1 and Route.next_stage(30) == -1, "unknown stages have no successor")
+	_expect(Route.STOPS[28].name == "科博館前廣場" and Route.STOPS[28].music == "museum_plaza",
+		"科博館前廣場 has a stable stage and dedicated score")
+	_expect(Route.STOPS[29].name == "三井Outlet" and Route.STOPS[29].music == "outlet",
+		"三井Outlet has a stable stage and dedicated score")
 	_expect(Route.STOPS[3].boss == "六角霸主", "第二市場 retains 六角霸主")
 	_expect(Route.STOPS[6].boss == "暴龍零號", "科博館 features 暴龍零號")
-	_expect("救出阿凱" in Route.STOPS[27].line, "the final story line resolves the search")
+	_expect("救出阿凱" in Route.STOPS[Route.FINAL_STAGE].line, "the final story line resolves the search")
 
 
 func _test_streets() -> void:
+	var plaza := Station.new(28, 0)
+	_expect(plaza.waves.size() == 3, "科博館前廣場 has three waves")
 	for index in Route.STOPS.size():
 		var stop: Dictionary = Route.STOPS[index]
 		_expect(Station.is_street(index) == (stop.type == "fight"), "%s uses the scrolling street only for street fights" % stop.name)

@@ -4,6 +4,7 @@ const Props = preload("res://boss_props.gd")
 const Battle = preload("res://chapter_boss.gd")
 const SHEETS := [preload("res://assets/chiefs0.png"), preload("res://assets/chiefs1.png")]
 const HeroView = preload("res://hero_view.gd")
+const GroundFx = preload("res://ground_fx.gd")
 const INK := Color("20182b")
 const WHITE := Color("fff6d8")
 const MINT := Color("a6ffe4")
@@ -24,28 +25,105 @@ static func draw_floor(canvas: CanvasItem, battle: Battle, offset: Vector2) -> v
 	var live := battle.phase == "active"
 	if battle.is_ultimate():
 		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.37))
-		var refuge := _local(battle.safe_lane, offset)
-		canvas.draw_rect(refuge, Color(MINT, 0.22))
-		_floor_edge(canvas, refuge, Color(MINT, 0.94))
-	for part: Dictionary in battle.strike_tells():
-		var zone := _local(part.mark, offset)
-		var hue := color if part.group == 0 else WHITE
-		var fill := Color(INK, 0.24 if live else 0.41)
-		var edge := Color(hue, 0.47 if live else 0.88)
+		GroundFx.lane(canvas, _local(battle.safe_lane, offset), MINT, GroundFx.REFUGE)
+
+	var tells := battle.strike_tells()
+	var fronts: Array[Rect2] = []
+	var painted := {}
+	var outbound := Rect2()
+	if live:
+		# A stationary live strike already paints its entire tell.
+		for part: Dictionary in tells:
+			var area := battle.strike_area(part)
+			fronts.append(area)
+			if area == part.mark:
+				painted[part.mark] = true
+
+	for part: Dictionary in tells:
+		var mark: Rect2 = part.mark
+		if painted.has(mark):
+			continue
+		# The anchor returns along the same path with a wider head. Draw the
+		# shared warning once, while still displaying both fronts as they travel.
+		if battle.move == "anchor" and part.group == 0 and tells.size() > 1:
+			var returning: Rect2 = tells[1].mark
+			if returning.encloses(mark):
+				outbound = _local(mark, offset)
+				continue
+		var zone := _local(mark, offset)
+		var tint := _ground_tint(color, part)
+		if live:
+			tint.a *= 0.59
 		if part.from.y != part.to.y and part.from.x != part.to.x:
-			_diagonal_lane(canvas, part, offset, zone, fill, edge)
-		elif zone.has_area():
-			canvas.draw_rect(zone, fill)
-			_floor_edge(canvas, zone, edge)
-		var area := _local(battle.strike_area(part), offset)
-		if area.has_area():
-			canvas.draw_rect(area, Color(hue, 0.38 if part.damage > 0 else 0.13))
-			_floor_edge(canvas, area, Color(hue, 0.92))
+			_diagonal_lane(canvas, part, offset, zone, tint)
+		else:
+			GroundFx.lane(canvas, zone, tint, _ground_style(part), battle.direction)
+		painted[mark] = true
+
+	if outbound.has_area():
+		_anchor_outbound(canvas, outbound, Color(color, 0.58 if live else 0.90))
+
+	for index in fronts.size():
+		var area := fronts[index]
+		if not area.has_area():
+			continue
+		var part := tells[index]
+		var tint := _ground_tint(color, part)
+		if part.damage > 0:
+			tint = tint.lerp(WHITE, 0.40)
+		var progress := clampf((battle.time - float(part.at)) / float(part.length), 0.0, 1.0)
+		var facing := battle.direction
+		if part.from.x != part.to.x:
+			facing = 1 if part.to.x > part.from.x else -1
+		GroundFx.lane(canvas, _local(area, offset), tint, _ground_style(part), facing, progress)
 
 
-static func _diagonal_lane(canvas: CanvasItem, part: Dictionary, offset: Vector2, zone: Rect2,
-		fill: Color, edge: Color) -> void:
-	# A sliding hitbox sweeps the convex hull of its two endpoints, not the whole bounding box.
+static func _anchor_outbound(canvas: CanvasItem, area: Rect2, tint: Color) -> void:
+	# Only the inner track is struck on the outbound pass. Keep the return wash
+	# underneath, and trace the outbound edges with slender broken brush marks.
+	for side: int in [0, 1]:
+		var y := area.position.y + side * area.size.y
+		var inward := 1.0 - 2.0 * side
+		var depth := minf(2.9, area.size.y * 0.15)
+		for span: Vector2 in [Vector2(0.02, 0.36), Vector2(0.40, 0.71), Vector2(0.75, 0.99)]:
+			var start := area.position.x + area.size.x * (span.x + side * 0.008)
+			var width := area.size.x * (span.y - span.x)
+			var points := PackedVector2Array([Vector2(start, y + inward * depth * 0.5),
+				Vector2(start + width * 0.18, y + inward * 0.10),
+				Vector2(start + width * 0.72, y + inward * 0.24),
+				Vector2(start + width, y + inward * depth * 0.44),
+				Vector2(start + width * 0.74, y + inward * depth),
+				Vector2(start + width * 0.20, y + inward * depth * 0.73)])
+			canvas.draw_polygon(points, PackedColorArray([Color(tint, 0.0), tint, tint, Color(tint, 0.0),
+				Color(tint.lerp(WHITE, 0.58), tint.a), tint]))
+
+
+static func _ground_tint(color: Color, part: Dictionary) -> Color:
+	if part.damage == 0:
+		return Color(color, 0.70)
+	if part.effect == "counter":
+		return Color("d9bfed")
+	return color if part.group == 0 else color.lerp(WHITE, 0.54)
+
+
+static func _ground_style(part: Dictionary) -> int:
+	match part.effect:
+		"box", "slam":
+			return GroundFx.IMPACT
+		"spin", "vortex":
+			return GroundFx.SPIN
+		"geyser", "wave", "collapse":
+			return GroundFx.SPRAY
+		"skate", "tire", "wind", "anchor", "hook", "belt":
+			return GroundFx.RUSH
+		"fist":
+			return GroundFx.IMPACT if part.from == part.to else GroundFx.RUSH
+		_:
+			return GroundFx.SWIPE
+
+
+static func _diagonal_lane(canvas: CanvasItem, part: Dictionary, offset: Vector2, zone: Rect2, tint: Color) -> void:
+	# A sliding hitbox sweeps the convex hull of its two endpoints.
 	var corners := PackedVector2Array()
 	var clip := PackedVector2Array()
 	for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
@@ -55,15 +133,7 @@ static func _diagonal_lane(canvas: CanvasItem, part: Dictionary, offset: Vector2
 		clip.append(zone.position + corner * zone.size)
 	var hull := Geometry2D.convex_hull(corners)
 	for polygon in Geometry2D.intersect_polygons(hull, clip):
-		canvas.draw_colored_polygon(polygon, fill)
-		polygon.append(polygon[0])
-		canvas.draw_polyline(polygon, edge, 2.0)
-
-
-static func _floor_edge(canvas: CanvasItem, zone: Rect2, color: Color) -> void:
-	var outline := zone.grow(-1.0)
-	if outline.has_area():
-		canvas.draw_rect(outline, color, false, 2.0)
+		GroundFx.diagonal(canvas, polygon, tint)
 
 
 static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
@@ -156,7 +226,8 @@ static func _phase_change(canvas: CanvasItem, battle: Battle, feet: Vector2, wei
 		7:
 			for index in 5:
 				var splash := feet + Vector2((index - 2) * (17 + 26 * weight), 7)
-				_water(canvas, splash, power * (52 + (index % 2) * 22), Color(color, power), Color(light, power))
+				_water(canvas, splash, 41.0 + index * 3.0, power * (52 + (index % 2) * 22),
+					battle.direction, battle.time + index * 0.31, color, light, power)
 		8:
 			for index in range(battle.tier):
 				_spark(canvas, feet + Vector2((index - 1) * 47, -154 + index * 19), power * (15 + index * 4), light)
@@ -308,14 +379,18 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, feet: Vector2, off
 				var head := front - Vector2(0, 24)
 				Props.anchor(canvas, head, -0.5 * facing, facing, part.effect == "hook")
 			"geyser":
-				_water(canvas, center, 100.0 * sin(progress * PI), color, light)
+				var force := pow(sin(progress * PI), 0.65)
+				_water(canvas, center, minf(76.0, live.size.x * 0.82), lerpf(13.0, 105.0, force),
+					facing, due, color, light, lerpf(0.56, 1.0, force))
 			"wave":
-				for index in 4:
-					_water(canvas, center + Vector2((index - 1.5) * 28.0, 10 * index), 49.0 + 17.0 * index, color, WHITE)
+				var heave := sin(progress * TAU + 0.8)
+				_water(canvas, center - Vector2(facing * live.size.x * 0.18, minf(10.0, live.size.y * 0.14)),
+					live.size.x * 0.67, 51.0 - 12.0 * heave, facing, due + 0.31, color, WHITE, 0.62)
+				_water(canvas, center + Vector2(facing * live.size.x * 0.06, minf(7.0, live.size.y * 0.12)),
+					live.size.x * 0.87, 74.0 + 19.0 * heave, facing, due, color, WHITE, 0.95)
 			"belt":
 				Props.item(canvas, Props.Gear.CRATE, front, Vector2(69, 53), 0.0, facing)
-				for index in 4:
-					_block(canvas, center - Vector2(facing * index * 19, -12), Vector2(9, 4), light)
+				_belt_sparks(canvas, live, facing, due, light)
 			"wind":
 				_wind_edge(canvas, front, facing, minf(live.size.x * 0.44, 58.0), 1.0 - progress * 0.36)
 				_chips(canvas, center, due, light, 7)
@@ -377,7 +452,9 @@ static func _falling_cargo(canvas: CanvasItem, mark: Rect2, many: bool, due: flo
 			var fall := maxf(1.0 + due / 0.70, 0.0)
 			var height := (1.0 - pow(fall, 2.5)) * 595
 			var shadow := Vector2(size.x * (0.23 + 0.67 * fall), 7 + 6 * fall)
-			_block(canvas, point, shadow, Color(INK, 0.7))
+			canvas.draw_set_transform(_pixel(point), 0.0, shadow * 0.5)
+			canvas.draw_circle(Vector2.ZERO, 1.0, Color(INK, 0.7))
+			canvas.draw_set_transform(Vector2.ZERO)
 			Props.item(canvas, Props.Gear.CONTAINER, point - Vector2(0, height + 31), size)
 		else:
 			Props.item(canvas, Props.Gear.CONTAINER, point - Vector2(0, 31), size,
@@ -406,14 +483,76 @@ static func _chain(canvas: CanvasItem, from: Vector2, to: Vector2, color: Color)
 		previous = point
 
 
-static func _water(canvas: CanvasItem, point: Vector2, height: float, color: Color, light: Color) -> void:
-	for index in 5:
-		var rise := height * (1.0 - absf(index - 2.0) * 0.23)
-		var base := point + Vector2((index - 2.0) * 10, 0)
-		canvas.draw_line(_pixel(base), _pixel(base - Vector2(0, rise)), Color(color, 0.77), 10)
-		_block(canvas, base - Vector2(0, rise), Vector2(9, 6), light)
-		if rise > 19.0:
-			_block(canvas, base + Vector2(5, -rise - 13), Vector2(4, 5), Color(WHITE, 0.76))
+static func _water(canvas: CanvasItem, point: Vector2, width: float, height: float,
+		facing: int, age: float, color: Color, light: Color, opacity: float) -> void:
+	if width < 1.0 or height < 5.0 or opacity <= 0.0:
+		return
+	var curl := sin(age * 11.0) * 0.10
+	var crisp := Color("e0fff9")
+	var deep := Color("19536a")
+	var scale := Vector2(width * facing, height)
+	GroundFx.ripple(canvas, point + Vector2(0, 2.0), Vector2(width * 0.47, minf(12.0, width * 0.16)),
+		Color(color, opacity * 0.75), fposmod(age * 0.65, 1.0))
+
+	# The top rolls over into a hollow crest. Heave moves the curl without
+	# changing where the water touches the ground.
+	var shape := PackedVector2Array([
+		Vector2(-0.49, 0), Vector2(-0.34, -0.15), Vector2(-0.26, -0.39),
+		Vector2(-0.19, -0.67), Vector2(-0.07, -0.87), Vector2(0.11 + curl, -0.99),
+		Vector2(0.30 + curl, -0.96), Vector2(0.43 + curl, -0.83), Vector2(0.44 + curl, -0.70),
+		Vector2(0.35 + curl, -0.64), Vector2(0.29 + curl, -0.73), Vector2(0.21 + curl, -0.76),
+		Vector2(0.13 + curl, -0.64), Vector2(0.11, -0.44), Vector2(0.16, -0.24),
+		Vector2(0.33, -0.10), Vector2(0.48, -0.05), Vector2(0.36, 0.02),
+		Vector2(0.10, 0.05), Vector2(-0.18, 0.04),
+	])
+	var silhouette := PackedVector2Array()
+	var tones := PackedColorArray()
+	for i in shape.size():
+		var p := shape[i]
+		var clarity := smoothstep(0.06, 0.89, -p.y)
+		silhouette.append(point + p * scale)
+		var hue := deep.lerp(color, 0.55 + 0.33 * clarity)
+		tones.append(Color(hue.lerp(crisp, 0.23 * clarity), opacity * (0.50 + 0.38 * clarity)))
+	canvas.draw_polygon(silhouette, tones)
+	canvas.draw_polyline(silhouette.slice(2, 10), Color(INK, opacity * 0.64), clampf(width * 0.036, 1.3, 4.3), true)
+
+	var lip := PackedVector2Array()
+	for i in [3, 4, 5, 6, 7, 8, 9, 10, 11]:
+		lip.append(silhouette[i])
+	lip.append(point + Vector2(0.18 + curl, -0.70) * scale)
+	lip.append(point + Vector2(0.09 + curl, -0.77) * scale)
+	lip.append(point + Vector2(-0.04, -0.78) * scale)
+	canvas.draw_colored_polygon(lip, Color(crisp.lerp(light, 0.27), opacity * 0.91))
+
+	var current := PackedVector2Array([
+		point + Vector2(-0.29, -0.04) * scale, point + Vector2(-0.19, -0.28) * scale,
+		point + Vector2(-0.13, -0.59) * scale, point + Vector2(0.025 + curl * 0.55, -0.78) * scale,
+		point + Vector2(-0.062, -0.59) * scale, point + Vector2(-0.11, -0.28) * scale,
+	])
+	canvas.draw_polygon(current, PackedColorArray([Color(color, 0.0), Color(color, opacity * 0.58),
+		Color(crisp, opacity * 0.83), Color(crisp, 0.0), Color(crisp, opacity * 0.72), Color(color, opacity * 0.52)]))
+	for i in 6:
+		var t := fposmod(age * (0.88 + i * 0.13) + i * 0.173, 1.0)
+		var crest := Vector2((0.02 + i * 0.061 + t * 0.20) * facing, -0.60 - 0.19 * sin(t * PI) + t * t * 0.71)
+		var drop := point + crest * Vector2(width, height)
+		var length := (2.5 + i % 3 * 1.8) * (1.0 - 0.4 * t)
+		var ray := Vector2(facing * length, length * (t - 0.45))
+		var foam := PackedVector2Array([drop - ray, drop + Vector2(0, -1.8), drop + ray, drop + Vector2(0, 1.8)])
+		canvas.draw_colored_polygon(foam, Color(crisp, opacity * sin(t * PI) * 0.90))
+
+
+static func _belt_sparks(canvas: CanvasItem, area: Rect2, facing: int, age: float, light: Color) -> void:
+	for i in 3:
+		var travel := 0.14 * sin(age * (11.0 + i * 3.0) + i * 2.7)
+		var leading := 0.84 - i * 0.15 + travel
+		var reach := 0.42 - i * 0.08
+		var y := 0.61 + i * 0.11
+		var points := PackedVector2Array()
+		for p: Vector2 in [Vector2(leading - reach, y + 0.072), Vector2(leading - reach * 0.38, y),
+			Vector2(leading, y - 0.095), Vector2(leading - reach * 0.21, y + 0.064)]:
+			points.append(area.position + area.size * Vector2(p.x if facing > 0 else 1.0 - p.x, p.y))
+		canvas.draw_polygon(points, PackedColorArray([Color(light, 0.0), Color(light, 0.63),
+			Color(WHITE, 0.97 - i * 0.15), Color(INK, 0.71)]))
 
 
 static func _cracks(canvas: CanvasItem, area: Rect2, age: float, light: Color) -> void:

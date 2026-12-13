@@ -4,10 +4,10 @@ const DistrictView = preload("res://district_view.gd")
 const StationView = preload("res://station_view.gd")
 const Route = preload("res://route.gd")
 const Combat = preload("res://combat.gd")
+const Station = preload("res://station.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const ORIGINAL_HALL_ATLAS := preload("res://assets/district1.png")
 const VIEW := Vector2i(1280, 720)
-const CAMERA_END := 2180
 
 var _viewport := SubViewport.new()
 var _canvas := Node2D.new()
@@ -36,7 +36,7 @@ func _run() -> void:
 	_canvas.draw.connect(_draw_scenery)
 	await _check_city_hall()
 	var fingerprints := {}
-	for stage in range(10, 28):
+	for stage in range(10, Route.STOPS.size()):
 		_stage = stage
 		_left = 0
 		_elapsed = 0
@@ -52,7 +52,9 @@ func _run() -> void:
 		_elapsed = 0
 		if Route.STOPS[stage].type == "fight":
 			var sections: Array[int] = [fingerprint]
-			for camera in [1090, CAMERA_END + 4]:
+			var camera_end := int(Combat.Station.new(stage).world_right) - VIEW.x
+			var midpoint := camera_end / 2
+			for camera in [midpoint, camera_end + 4]:
 				_left = camera
 				var section := await _image()
 				_expect(_covered(section), "%s covers camera x=%d including hit shake" % [stop_name, camera])
@@ -60,7 +62,7 @@ func _run() -> void:
 				_expect(not sections.has(signature), "%s changes landmarks as camera advances" % stop_name)
 				sections.append(signature)
 				_left += 32
-				if camera == 1090:
+				if camera == midpoint:
 					var shifted := await _image()
 					_expect(_shared_pixels(section, shifted), "%s landmarks stay anchored to the street" % stop_name)
 			_left = 0
@@ -77,24 +79,62 @@ func _run() -> void:
 	_elapsed = 0.2
 	var later := await _image()
 	_expect(warnings.get_data() == later.get_data(), "street warning bands stay fixed through wind-up")
-	for y in [200, 350, 470, 600]:
-		var interior := warnings.get_region(Rect2i(372, y - 13, 60, 26))
-		var quiet := true
-		for x in 60:
-			for row in 26:
-				var opacity := interior.get_pixel(x, row).a
-				if opacity < 0.2 or opacity > 0.6:
-					quiet = false
-		_expect(quiet, "warning lane at %d has a clear interior without arrows" % y)
-	for row in [Vector2i(350, int(Combat.Station.CART_LANE)), Vector2i(470, int(Combat.Station.CART_LANE)),
-			Vector2i(600, int(Combat.Station.BOX_LANE))]:
-		for y in [row.x - row.y + 1, row.x + row.y - 2]:
-			var continuous := true
-			for x in range(372, 432):
-				continuous = continuous and warnings.get_pixel(x, y).a > 0.82
-			_expect(continuous, "street warning edge is continuous at %d" % y)
-	print("Scenery: original city hall, 18 other stops, 6 continuous streets with backtracking and elite entry, %d failures" % _failures)
+	# Front edge, lane half-width and facing. The skater has only 60 px to roll.
+	for sample in [[250, 180, 23, 1], [400, 135, 54, -1], [550, 92, 25, 1]]:
+		var y: int = sample[0]
+		var reach: int = sample[1]
+		var lane: int = sample[2]
+		var facing: int = sample[3]
+		var origin := 930 if facing == 1 else 929
+		var front := origin + facing * (reach - 1)
+		var bounds := Rect2i(mini(origin, front), y - lane, reach, lane * 2)
+		_expect(_readable_lane(warnings, bounds) and warnings.get_pixel(front + facing, y).a == 0.0,
+			"human warning at %d matches the strike lane and stops at its reach" % y)
+	_expect(warnings.get_region(Rect2i(814, 66, 152, 68)).get_used_rect().size == Vector2i.ZERO,
+		"the two pearl sprays leave the entire close-range gap clear")
+	for direction in [-1, 1]:
+		var left := 966 if direction == 1 else 638
+		_expect(warnings.get_pixel(890 + direction * 260, 100).a == 0.0,
+			"pearl warning ends at the spray reach")
+		_expect(_readable_lane(warnings, Rect2i(left, 66, 176, 68)),
+			"pearl spray shows a continuous lane in direction %d" % direction)
+	var cart_travel := Station.CART_CHARGE_SPEED * Station.CART_CHARGE_TIME
+	var dash_travel := Station.DASH_SPEED * Station.DASH_TIME
+	for sample in [
+		[200, Station.MELEE_LANE, -20.0, Station.MELEE_REACH],
+		[350, Station.CART_LANE, -Station.CART_HALF_WIDTH, cart_travel + Station.CART_HALF_WIDTH],
+		[470, Station.CART_LANE, -Station.CART_HALF_WIDTH, dash_travel + Station.CART_HALF_WIDTH],
+		[600, Station.BOX_LANE, Station.BOX_OFFSET - Station.BOX_HALF_WIDTH,
+			Station.BOX_OFFSET + Station.BOX_RANGE + Station.BOX_HALF_WIDTH],
+	]:
+		var y: int = sample[0]
+		var lane := int(sample[1])
+		var left := roundi(sample[2])
+		var width := roundi(sample[3]) - left
+		_expect(_readable_lane(warnings, Rect2i(340 + left, y - lane, width, lane * 2)),
+			"street warning at %d has readable edges and a translucent interior" % y)
+	print("Scenery: original city hall, 20 other stops, 8 continuous streets with backtracking and elite entry, %d failures" % _failures)
 	quit(int(_failures > 0))
+
+
+func _readable_lane(image: Image, bounds: Rect2i) -> bool:
+	var center_y := bounds.get_center().y
+	var samples := 0
+	var opaque := 0
+	for x in range(bounds.position.x + 4, bounds.end.x - 4):
+		if image.get_pixel(x, center_y).a < 0.08:
+			return false
+		var upper := 0.0
+		var lower := 0.0
+		for offset in range(4):
+			upper = maxf(upper, image.get_pixel(x, bounds.position.y + offset).a)
+			lower = maxf(lower, image.get_pixel(x, bounds.end.y - 1 - offset).a)
+		if minf(upper, lower) < 0.15:
+			return false
+		for y in range(bounds.position.y + 4, bounds.end.y - 4, 3):
+			opaque += int(image.get_pixel(x, y).a > 0.80)
+			samples += 1
+	return opaque < samples * 0.25
 
 
 func _check_city_hall() -> void:
@@ -119,6 +159,14 @@ func _draw_original_hall() -> void:
 
 
 func _draw_warnings() -> void:
+	_street.warning(_canvas, Vector2(930, 250), 0, 1, 1, "mummy", Combat.street_attack("mummy"))
+	_street.warning(_canvas, Vector2(930, 400), 0, -1, 2, "shopper", Combat.street_attack("shopper"))
+	_street.warning(_canvas, Vector2(930, 550), 0, 1, 1, "skater", Combat.street_attack("skater"), 990.0)
+	for direction in [-1, 1]:
+		var pearl := Combat.Fighter.new(Vector2(890, 100), 100, Combat.Station.PEARL_KIND, direction, "pearl")
+		pearl.pose = "warn"
+		pearl.street_move = "pearl"
+		StreetEnemiesView.draw_floor(_canvas, pearl, 0.0, null, _elapsed)
 	_street.warning(_canvas, Vector2(340, 200), 0, 1, 1, "melee", {})
 	_street.warning(_canvas, Vector2(340, 350), 0, 1, Combat.Station.CART_KIND, "dash", {})
 	_street.warning(_canvas, Vector2(340, 470), 0, 1, 1, "dash", {})

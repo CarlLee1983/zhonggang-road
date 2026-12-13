@@ -5,11 +5,13 @@ const Tactics = preload("res://tests/museum_tactics.gd")
 const FRAME := 1.0 / 60.0
 
 var _enter: Callable
+var _advance_to_museum: Callable
 var _expect: Callable
 
 
-func run(enter_museum: Callable, check: Callable) -> void:
+func run(enter_museum: Callable, advance_to_museum: Callable, check: Callable) -> void:
 	_enter = enter_museum
+	_advance_to_museum = advance_to_museum
 	_expect = check
 	_stomp()
 	_pounce_and_tail()
@@ -202,11 +204,11 @@ func _retry() -> void:
 	game.retry_checkpoint()
 	_expect.call(game.stage == 5 and game.state == "rest" and game.museum == null,
 		"retry clears museum hazards and returns to the park")
-	for frame in 300:
-		if game.stage >= 6:
-			break
-		_tick(game, 1, Vector2.RIGHT)
-	_expect.call(game.stage == 6 and not game.museum.enraged and game.museum.meteor_marks().is_empty()
+	_advance_to_museum.call(game)
+	_expect.call(game.stage == 6 and game.museum != null, "the park checkpoint replays the plaza before the museum")
+	if game.museum == null:
+		return
+	_expect.call(not game.museum.enraged and game.museum.meteor_marks().is_empty()
 		and game.enemies[0].hp == game.enemies[0].max_hp, "re-entry restores the museum boss and removes stale craters")
 	game.enemies[0].hp = floori(game.enemies[0].max_hp * 0.5)
 	_until(game, "warn")

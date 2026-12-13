@@ -21,7 +21,8 @@ func _initialize() -> void:
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
 		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
-		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_later_upgrades_and_fight_retry, _test_late_local_enemies, _test_full_campaign,
+		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_museum_assistance_scope, _test_later_upgrades_and_fight_retry, _test_late_local_enemies, _test_pearl_wave, _test_pearl_volley,
+		_test_pearl_interrupt, _test_pearl_gate, _test_pearl_reentry, _test_local_human_strikes, _test_skater_charge, _test_full_campaign,
 	]
 	for test: Callable in tests:
 		if test.call() != true:
@@ -678,15 +679,22 @@ func _enter_museum() -> Combat:
 	_walk_to_exit(game)
 	_fight_encounter(game)
 	_walk_to_exit(game)
-	_walk_to_exit(game)
+	_advance_to_museum(game)
 	return game
+
+
+func _advance_to_museum(game: Combat) -> void:
+	_walk_to_exit(game)
+	if game.stage == 28:
+		_fight_encounter(game)
+		_walk_to_exit(game)
 
 
 func _test_museum_boss() -> bool:
 	var game := _enter_museum()
 	if game.stage != 6 or game.enemies.is_empty():
 		return false
-	MuseumCases.new().run(_enter_museum, _expect)
+	MuseumCases.new().run(_enter_museum, _advance_to_museum, _expect)
 	return true
 
 
@@ -747,6 +755,8 @@ func _test_checkpoint_retry() -> bool:
 			game.buy(4)
 			_expect(game.cash == entry_cash - 420, "the park sells both next-fight snacks")
 		_walk_to_exit(game)
+		_expect(game.stage == 28 and game.checkpoint_stage == 5, "the museum plaza keeps the park checkpoint")
+		_enter_station_wave(game)
 		var initial_hp := game.hero.hp
 		for frame in 360:
 			game.step(FRAME, Vector2.ZERO, false, false, false)
@@ -756,7 +766,12 @@ func _test_checkpoint_retry() -> bool:
 			unprotected_hit = initial_hp - game.hero.hp
 		else:
 			_expect(unprotected_hit > 0 and initial_hp - game.hero.hp == roundi(unprotected_hit * 0.8),
-				"the park defensive snack reduces received damage against the science museum boss")
+				"the park defensive snack reduces received damage in the plaza")
+		_fight_encounter(game)
+		_expect(game.state == "clear" and game.supply_damage_scale == 1.0 and game.supply_attack_scale == 1.0,
+			"clearing the plaza consumes the park's next-fight snacks")
+		_walk_to_exit(game)
+		_expect(game.stage == 6, "the plaza exit reaches the science museum boss")
 		_wait_for_loss(game)
 		_expect(game.state == "lost", "the science museum boss can defeat an undefended hero")
 		game.retry_checkpoint()
@@ -769,9 +784,40 @@ func _test_checkpoint_retry() -> bool:
 	return true
 
 
+func _test_museum_assistance_scope() -> bool:
+	var game := _enter_museum()
+	for attempt in 3:
+		_wait_for_loss(game)
+		_expect(game.stage == 6 and game.state == "lost", "an undefended museum attempt ends in defeat")
+		if attempt < 2:
+			game.retry_boss()
+	_expect(game.can_accept_boss_assistance(), "three museum losses unlock boss assistance")
+	game.retry_boss(true)
+	_expect(game.state == "fight" and game.boss_assisted, "accepting assistance restarts the museum boss")
+	_wait_for_loss(game)
+	_expect(game.state == "lost", "the assisted museum attempt can still end in defeat")
+	game.retry_checkpoint()
+	_expect(game.stage == 5 and game.state == "rest" and not game.is_assisted(),
+		"the assisted boss retry returns to the park without active assistance there")
+	_walk_to_exit(game)
+	_expect(game.stage == 28 and game.station != null and not game.is_assisted(),
+		"leaving the park replays the museum plaza without assistance")
+	_enter_station_wave(game)
+	var health := game.hero.hp
+	for frame in 360:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if game.hero.hp < health:
+			break
+	_expect(health - game.hero.hp == 8, "the mummy deals its full damage while the boss still has assistance")
+	_fight_encounter(game)
+	_walk_to_exit(game)
+	_expect(game.stage == 6 and game.is_assisted(), "assistance is retained for the returning museum boss")
+	return true
+
+
 func _reach_sogo() -> Combat:
 	var game := Combat.new()
-	while game.stage < 7:
+	while game.stage != 7:
 		var stop := game.stage
 		_fight_encounter(game, false, true)
 		_walk_to_exit(game)
@@ -896,7 +942,7 @@ func _test_later_upgrades_and_fight_retry() -> bool:
 	_reach_river(game)
 	game.buy(1)
 	game.buy(2)
-	while game.stage < 8:
+	while game.stage != 8:
 		var current_stage := game.stage
 		_fight_encounter(game, false, true)
 		_walk_to_exit(game)
@@ -1032,6 +1078,130 @@ func _test_late_local_enemies() -> bool:
 	return true
 
 
+func _test_pearl_wave() -> bool:
+	for roll in [0, 1]:
+		var street := Station.new(19, roll)
+		var restaurant: Dictionary = street.waves[1]
+		_expect(restaurant.landmark == "餐館街" and restaurant.foes.size() == 3
+			and restaurant.foes[0][3] == "courier" and restaurant.foes[1][2] == Station.PEARL_KIND
+			and restaurant.foes[1][3] == "pearl"
+			and restaurant.foes[2][3] == ("dash" if roll == 0 else "melee")
+			and restaurant.rear[3] == ("melee" if roll == 0 else "dash"),
+			"restaurant wave %d keeps its courier, fixed pearl machine, alternate, and rear arrival" % roll)
+	return true
+
+
+func _test_pearl_volley() -> bool:
+	for response in ["hold", "close", "cross", "jump", "sidestep"]:
+		var game := _restaurant_wave()
+		var machine := game.enemies[0]
+		machine.pos.x = game.station.forward_limit() - 80.0
+		game.hero.pos = machine.pos - Vector2(190.0, 0.0)
+		game.station.attack_limit = 0
+		for frame in 35:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(machine.pose != "warn", "the pearl volley waits for a street attack slot")
+		game.station.attack_limit = 4
+		for frame in 60:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			if machine.pose == "warn":
+				break
+		_expect(machine.pose == "warn" and machine.street_move == "pearl" and game.hero.hp == 100,
+			"the pearl machine gives a ranged warning before damage (%s)" % response)
+		if machine.pose != "warn":
+			continue
+		var origin := machine.pos
+		var direction := machine.facing
+		var tell_frames := 0
+		while machine.pose == "warn" and tell_frames < 60:
+			var movement := Vector2.ZERO
+			if response == "cross" or (response == "close" and origin.x - game.hero.pos.x > 50.0):
+				movement = Vector2.RIGHT
+			if response == "sidestep":
+				movement = Vector2.DOWN
+			game.step(FRAME, movement, false, false, response == "jump" and tell_frames == 46)
+			tell_frames += 1
+		_expect(tell_frames in [54, 55] and machine.pos == origin and machine.facing == direction
+			and machine.pose == "punch" and game.station.projectiles.is_empty(),
+			"the pearl volley resolves in place at the end of the locked tell (%s)" % response)
+		_expect(game.hero.hp == (88 if response == "hold" else 100),
+			"the pearl volley does 12 damage for holding the lane and misses each counter (%s)" % response)
+	return true
+
+
+func _test_pearl_interrupt() -> bool:
+	var game := _restaurant_wave()
+	var machine := game.enemies[0]
+	machine.pos.x = game.station.forward_limit() - 80.0
+	game.hero.pos = machine.pos - Vector2(100.0, 0.0)
+	game.hero.facing = 1
+	for frame in 60:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if machine.pose == "warn":
+			break
+	if machine.pose != "warn":
+		return false
+	for frame in 48:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(machine.pose == "warn" and game.hero.height == 0.0 and game.hero.hp == 100,
+		"a grounded player is in range at the end of the pearl warning")
+	var hp_before := machine.hp
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(machine.pose == "hurt" and machine.hp == hp_before - 15 and machine.hp > 0,
+		"a nonlethal punch immediately interrupts the pearl warning")
+	for frame in 12:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.hero.hp == 100, "an interrupted pearl volley cannot hit at its original release time")
+	return true
+
+
+func _test_pearl_gate() -> bool:
+	var game := _restaurant_wave()
+	var machine := game.enemies[0]
+	game.hero.pos.y = machine.pos.y
+	for frame in 180:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+	var gap := machine.pos.x - game.hero.pos.x
+	_expect(game.hero.pos.x == game.station.forward_limit() and gap >= 0.0 and gap < 76.0
+		and machine.pose == "idle" and game.hero.hp == 100,
+		"the gate leaves room to enter the pearl machine's blind spot without a retreat loop")
+	var hp_before := machine.hp
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(machine.hp == hp_before - 15, "the player can punch the pearl machine through the open range at the gate")
+	return true
+
+
+func _test_pearl_reentry() -> bool:
+	var game := _restaurant_wave()
+	var machine := game.enemies[0]
+	machine.pos.x = game.station.forward_limit() - 80.0
+	game.hero.pos = machine.pos - Vector2(190.0, 0.0)
+	for frame in 29:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(machine.pose != "warn", "the pearl machine waits through on-screen entry protection")
+	for frame in 5:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(machine.pose == "warn", "the pearl machine can warn once entry protection expires")
+	for frame in 55:
+		game.step(FRAME, Vector2.ZERO, false, false, false, 1400.0)
+	_expect(machine.pose != "punch" and game.hero.hp == 100, "the pearl volley cancels when the machine leaves the view")
+	for frame in 29:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(machine.pose != "warn", "the pearl machine honors entry protection on return")
+	return true
+
+
+func _restaurant_wave() -> Combat:
+	var game := _late_street(19)
+	_fight_encounter(game, false, false, 1)
+	_enter_station_wave(game)
+	var machine := game.enemies[1]
+	game.enemies.assign([machine])
+	game.station.rear_pending = false
+	game.hero.hp = game.hero.max_hp
+	return game
+
+
 func _late_street(stop: int) -> Combat:
 	var game := Combat.new()
 	game.stage = stop
@@ -1040,12 +1210,78 @@ func _late_street(stop: int) -> Combat:
 	return game
 
 
+func _test_local_human_strikes() -> bool:
+	for sample: Array in [[28, "mummy", 1, 0.85, 180.0, 23.0], [29, "shopper", 2, 0.8, 135.0, 54.0]]:
+		for edge: Vector2 in [Vector2(-0.25, -0.25), Vector2(0.25, -0.25), Vector2(-0.25, 0.25)]:
+			var game := _late_street(sample[0])
+			_expect(game.enemies.size() == 1, "%s has a solo introduction" % sample[1])
+			var foe := game.enemies[0]
+			_expect(foe.kind == sample[2] and not foe.elite, "%s is an ordinary humanoid" % sample[1])
+			foe.pos = Vector2(795, 600)
+			game.hero.pos = Vector2(675, 600)
+			for frame in 90:
+				if foe.pose == "warn":
+					break
+				game.step(FRAME, Vector2.ZERO, false, false, false)
+			_expect(foe.pose == "warn" and foe.street_move == sample[1], "%s announces its signature strike" % sample[1])
+			game.hero.pos = foe.pos + Vector2(-float(sample[4]) - edge.x, float(sample[5]) + edge.y)
+			var health := game.hero.hp
+			var warning_frames := roundi(float(sample[3]) / FRAME)
+			for frame in warning_frames - 1:
+				game.step(FRAME, Vector2.ZERO, false, false, false)
+			_expect(foe.pose == "warn" and game.hero.hp == health, "%s is safe through its warning" % sample[1])
+			for frame in 2:
+				game.step(FRAME, Vector2.ZERO, false, false, false)
+			_expect(foe.pose == "punch" and (game.hero.hp < health) == (edge.x < 0.0 and edge.y < 0.0),
+				"%s hits inside its announced reach and lane" % sample[1])
+	return true
+
+
+func _test_skater_charge() -> bool:
+	for lane: float in [24.75, 25.25]:
+		var game := _late_street(29)
+		_fight_encounter(game, false, false, 1)
+		_enter_station_wave(game)
+		var foe := game.enemies[0]
+		_expect(foe.kind == 1 and foe._style == "skater" and not foe.elite,
+			"Outlet wave two opens with an ordinary skater")
+		game.enemies.assign([foe])
+		foe.pos = Vector2(1330, 600)
+		game.hero.pos = Vector2(1210, 600)
+		for frame in 90:
+			if foe.pose == "warn":
+				break
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(foe.pose == "warn" and foe.street_move == "skater", "the skater announces a charge")
+		game.hero.pos.y = foe.pos.y + lane
+		var origin := foe.pos
+		var health := game.hero.hp
+		for frame in 35:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(foe.pose == "warn" and foe.pos == origin and game.hero.hp == health,
+			"the skater holds still for its 0.6-second warning")
+		for frame in 19:
+			if foe.pose not in ["warn", "charge"]:
+				break
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(foe.pose == "idle" and is_equal_approx(origin.x - foe.pos.x, 157.95) and foe.pos.y == origin.y,
+			"the skater travels its full charge down the announced lane")
+		_expect((game.hero.hp < health) == (lane < 25.0), "the skater hits only inside the announced lane")
+	return true
+
+
 func _test_full_campaign() -> bool:
 	var game := Combat.new()
 	var rest_stages := [2, 5, 8, 11, 14, 17, 20, 23, 26]
 	var boss_stages := [3, 6, 9, 12, 15, 18, 21, 24, 27]
-	for stage in range(28):
+	for stage in [0, 1, 2, 3, 4, 5, 28, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 29, 25, 26, 27]:
 		_expect(game.stage == stage and game.hero.hp > 0, "the campaign reaches stop %d alive" % stage)
+		if game.stage != stage:
+			return false
+		if stage in [28, 29]:
+			var wave_count := 3 if stage == 28 else 5
+			_expect(game.station != null and game.station.waves.size() == wave_count,
+				"stop %d opens a street with %d waves" % [stage, wave_count])
 		if stage in rest_stages:
 			_expect(game.state == "rest" and game.enemies.is_empty(), "stop %d is a safe rest" % stage)
 			_expect(game.checkpoint_stage == stage, "stop %d becomes the current checkpoint" % stage)
@@ -1064,7 +1300,7 @@ func _test_full_campaign() -> bool:
 			_expect(game.state == outcome and game.hero.hp > 0, "stop %d can be defeated without shopping (%s at %d HP)" % [stage, game.state, game.hero.hp])
 			if game.state != outcome:
 				return false
-		if stage < 27:
+		if stage != 27:
 			_walk_to_exit(game)
 	game.retry_checkpoint()
 	game.step(FRAME, Vector2.RIGHT, false, false, false)

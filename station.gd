@@ -20,6 +20,7 @@ const GURNEY_KIND := 11
 const COURIER_KIND := 12
 const BROADCAST_KIND := 13
 const CONTAINER_KIND := 14
+const PEARL_KIND := 15
 const BOOST_RADIUS := 245.0
 const BOOST_TIME := 3.4
 const BROADCAST_RADII := Vector2(145.0, 68.0)
@@ -28,6 +29,8 @@ const QUAKE_LANE := 64.0
 const QUAKE_HALF_WIDTH := 24.0
 const TOW_TURN_SPEED := 144.0
 const SOGO_STOP := 7
+const MUSEUM_PLAZA_STOP := 28
+const OUTLET_STOP := 29
 const BOX_SPEED := 455.0
 const BOX_RANGE := 342.0
 const BOX_LANE := 22.0
@@ -115,13 +118,31 @@ const SOGO_WAVES := [
 	]},
 ]
 
+const MUSEUM_PLAZA_WAVES := [
+	{"at": 760.0, "gate": 860.0, "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
+		[Vector2(1090, 600), 48, 1, "mummy"],
+	]},
+	{"at": 1410.0, "gate": 1510.0, "landmark": "廣場步道", "foes": [
+		[Vector2(1740, 565), 49, 1, "mummy"],
+	], "alternates": [
+		[Vector2(1800, 638), 47, 1, "melee"], [Vector2(1800, 638), 42, 1, "dash"],
+	]},
+	{"at": 2070.0, "gate": 2160.0, "landmark": "科博館入口", "foes": [
+		[Vector2(2340, 565), 51, 1, "mummy"], [Vector2(2330, 640), 49, 1, "mummy"],
+	], "alternates": [
+		[Vector2(2400, 597), 44, 1, "melee"], [Vector2(2400, 597), 46, 2, "melee"],
+	]},
+]
+
 # Each later street opens with a solo introduction. Subsequent groups list
 # fixed foes followed by two possible additions and, where flagged, a rear arrival.
 const LOCAL_UNITS := {
 	"patrol": [106, PATROL_KIND, "patrol"], "tow": [99, TOW_KIND, "tow"],
 	"gurney": [94, GURNEY_KIND, "gurney"], "courier": [88, COURIER_KIND, "courier"],
 	"broadcast": [96, BROADCAST_KIND, "broadcast"], "container": [136, CONTAINER_KIND, "container"],
+	"pearl": [86, PEARL_KIND, "pearl"],
 	"melee": [64, 1, "melee"], "dash": [68, 1, "dash"], "heavy": [86, 2, "heavy"],
+	"shopper": [74, 2, "shopper"], "skater": [62, 1, "skater"],
 	"loader": [85, LOADER_KIND, "loader"], "speaker": [104, SPEAKER_KIND, "pulse"],
 	"stall": [101, STALL_KIND, "stall"], "cart": [100, CART_KIND, "melee"],
 }
@@ -130,7 +151,7 @@ const LONG_LAYOUTS := {
 		"groups": [
 			[["heavy", "melee"], ["dash", "loader"]],
 			[["patrol", "loader"], ["melee", "dash"], true],
-			[["patrol", "dash", "melee"], ["heavy", "loader"]],
+			[["patrol", "skater", "melee"], ["heavy", "loader"]],
 		]},
 	13: {"intro": "客運拖車機", "local": "tow", "landmarks": ["客運大廳", "候車棚", "聯排月台", "調度區"],
 		"groups": [
@@ -146,7 +167,7 @@ const LONG_LAYOUTS := {
 		]},
 	19: {"intro": "暴走外送機", "local": "courier", "landmarks": ["夜間食街", "餐館街", "窄巷", "取餐處", "商圈出口"],
 		"groups": [
-			[["courier", "heavy"], ["dash", "melee"], true],
+			[["courier", "pearl"], ["dash", "melee"], true],
 			[["patrol", "gurney", "melee"], ["loader", "dash"]],
 			[["courier", "loader", "heavy"], ["patrol", "dash"], true],
 			[["courier", "tow", "melee"], ["stall", "heavy"]],
@@ -164,6 +185,13 @@ const LONG_LAYOUTS := {
 			[["container", "loader", "gurney"], ["patrol", "courier"]],
 			[["broadcast", "courier", "tow"], ["dash", "heavy"], true],
 			[["container", "broadcast", "cart"], ["stall", "tow"]],
+		]},
+	OUTLET_STOP: {"intro": "提袋購物客", "local": "shopper", "landmarks": ["商場入口", "露天步道", "購物廣場", "港景迴廊", "臨港出口"],
+		"groups": [
+			[["skater", "shopper"], ["melee", "skater"]],
+			[["shopper", "patrol", "skater"], ["melee", "loader"], true],
+			[["skater", "skater", "shopper"], ["dash", "shopper"]],
+			[["shopper", "skater", "loader"], ["skater", "patrol"]],
 		]},
 }
 
@@ -207,6 +235,7 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 		1: layout = PLAZA_WAVES
 		4: layout = NIGHT_WAVES
 		SOGO_STOP: layout = SOGO_WAVES
+		MUSEUM_PLAZA_STOP: layout = MUSEUM_PLAZA_WAVES
 	waves = layout.duplicate(true)
 	for i in waves.size():
 		var wave: Dictionary = waves[i]
@@ -218,7 +247,7 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 
 
 static func is_street(stop: int) -> bool:
-	return stop in [0, 1, 4, SOGO_STOP] or LONG_LAYOUTS.has(stop)
+	return stop in [0, 1, 4, SOGO_STOP, MUSEUM_PLAZA_STOP] or LONG_LAYOUTS.has(stop)
 
 
 func _long_waves(layout: Dictionary, roll: int) -> Array:
@@ -235,7 +264,7 @@ func _long_waves(layout: Dictionary, roll: int) -> Array:
 		var wave := {"at": at, "gate": at + 32.0, "landmark": layout.landmarks[i + 1], "foes": []}
 		for j in codes.size():
 			var x := at + 192.0 + j * 44.0
-			var elite: bool = i == layout.groups.size() - 1 and j == 0
+			var elite: bool = i == layout.groups.size() - 1 and j == 0 and LOCAL_UNITS[codes[j]][1] >= CART_KIND
 			wave.foes.append(_spawn(codes[j], x, lanes[j], elite))
 		if group.size() == 3:
 			wave.rear = _spawn("melee" if pick == 0 else "dash", 0.0, 568.0 if pick == 0 else 638.0)

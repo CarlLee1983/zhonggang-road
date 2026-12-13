@@ -1,4 +1,4 @@
-"""Build the six western chapters and the credits with Python 3 and FFmpeg.
+"""Build the western chapters, outlet and credits with Python 3 and FFmpeg.
 
 Run without arguments to rebuild everything, or pass a stop prefix or "ending".
 Stems share a sixteenth-note grid and exactly the same number of frames.
@@ -89,6 +89,21 @@ CHAPTERS = (
             (((0, 19, 5), (6, 22, 3), (10, 24, 6)), ((0, 20, 5), (7, 19, 3), (11, 15, 5)),
              ((0, 19, 4), (5, 22, 3), (9, 27, 7)), ((0, 26, 4), (5, 23, 3), (9, 19, 6))),
             (0, 3, 6, 8, 13, 15)),
+)
+
+# Outlet: a bright gated lead skips across a four-on-the-floor house rhythm.
+OUTLET = Chapter(
+    "outlet", "", "", (128,), 59,
+    ((0, 3, 7, 14), (8, 4, 7, 11), (3, 4, 7, 9), (7, 4, 7, 10)),
+    (((1, 19, 2), (4, 14, 2), (7, 15, 3), (12, 14, 3)),
+     ((0, 15, 2), (3, 19, 3), (7, 22, 2), (11, 19, 2), (14, 15, 2)),
+     ((2, 14, 2), (6, 17, 3), (10, 21, 2), (13, 17, 3)),
+     ((0, 15, 2), (4, 11, 4), (9, 14, 2), (12, 11, 3))),
+    (((0, 24, 3), (6, 22, 3), (12, 19, 4)),
+     ((0, 20, 3), (5, 19, 3), (10, 15, 5)),
+     ((0, 17, 2), (4, 21, 2), (8, 26, 5), (14, 24, 2)),
+     ((0, 23, 4), (6, 21, 3), (11, 18, 2), (14, 14, 2))),
+    (0, 4, 8, 12),
 )
 
 # Each section orders chord degrees, keeping the chapter motif present through
@@ -349,6 +364,8 @@ if __name__ == "__main__":
         for location, name in enumerate((chapter.street, chapter.rest, chapter.boss)):
             if not requested or name in requested:
                 render_stop(chapter, style, name, location)
+    if not requested or OUTLET.street in requested:
+        render_stop(OUTLET, 0, OUTLET.street, 0)
     if not requested or "ending" in requested:
         credits(False).save("ending_score")
         credits(True).save("ending_coda")

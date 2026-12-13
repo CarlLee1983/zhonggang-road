@@ -4,6 +4,7 @@ const Props = preload("res://boss_props.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const ATLAS = preload("res://assets/chiefs0.png")
 const HeroView = preload("res://hero_view.gd")
+const GroundFx = preload("res://ground_fx.gd")
 const INK := Color("1b1728")
 const GOLD := Color("ffc66d")
 const PEARL := Color("fff5d9")
@@ -15,50 +16,55 @@ static func draw_floor(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector
 	if battle.phase not in ["warn", "active"]:
 		return
 	var marks := battle.danger_zones()
-	if battle.move == "banknotes":
-		_banknote_floor(canvas, battle, _local(marks[0], offset), _local(battle.safe_lane, offset))
-		return
-
 	var live := battle.phase == "active"
-	for index in marks.size():
-		var mark := _local(marks[index], offset)
-		if not mark.has_area():
-			continue
-		var color: Color = [GOLD, ROSE, PEARL][index]
-		match battle.move:
-			"briefcase":
-				var strike := battle.time < ExecutiveBoss.CASE_SWING if index == 0 else battle.time >= ExecutiveBoss.CASE_SLAM
-				_lane(canvas, mark, color, live and strike)
-			"cards":
-				_lane(canvas, mark, color, false)
+	match battle.move:
+		"shoe":
+			GroundFx.lane(canvas, _local(marks[0], offset), GOLD, GroundFx.SWIPE, battle.direction,
+				_progress(battle) if live else -1.0)
+		"briefcase":
+			_briefcase_floor(canvas, battle, _local(marks[0], offset), _local(marks[1], offset))
+		"cards":
+			for index in marks.size():
+				var color: Color = [GOLD, ROSE, PEARL][index]
+				var mark := _local(marks[index], offset)
+				GroundFx.lane(canvas, mark, Color(color, 0.60) if live else color, GroundFx.RUSH, battle.direction)
 				if live:
 					var front := _local(battle.card_front(index), offset)
-					if front.has_area():
-						canvas.draw_rect(front, Color(color, 0.73))
-			_:
-				_lane(canvas, mark, color, live)
+					var age := battle.time - ExecutiveBoss.CARD_SPACING * index
+					var progress := clampf(age * ExecutiveBoss.CARD_SPEED / maxf(mark.size.x, 1.0), 0.0, 1.0)
+					GroundFx.lane(canvas, front, color.lerp(PEARL, 0.48), GroundFx.RUSH, battle.direction, progress)
+		"banknotes":
+			_banknote_floor(canvas, battle, _local(marks[0], offset), _local(battle.safe_lane, offset))
 
 
-static func _lane(canvas: CanvasItem, mark: Rect2, color: Color, lit: bool) -> void:
-	canvas.draw_rect(mark, Color(INK, 0.55 if lit else 0.37))
-	if lit:
-		canvas.draw_rect(mark, Color(color, 0.29))
-	var outline := mark.grow(-1.0)
-	if outline.has_area():
-		canvas.draw_rect(outline, Color(color, 0.86), false, 2.0)
+static func _briefcase_floor(canvas: CanvasItem, battle: ExecutiveBoss, sweep: Rect2, slam: Rect2) -> void:
+	var live := battle.phase == "active"
+	var facing := battle.direction
+	var swing_age := battle.time / ExecutiveBoss.CASE_SWING if live and battle.time < ExecutiveBoss.CASE_SWING else -1.0
+	var slam_age := -1.0
+	if live and battle.time >= ExecutiveBoss.CASE_SLAM:
+		slam_age = (battle.time - ExecutiveBoss.CASE_SLAM) / (battle.duration() - ExecutiveBoss.CASE_SLAM)
+	# These two tells overlap. Let the current strike sit above the other mark.
+	if slam_age >= 0.0:
+		GroundFx.lane(canvas, sweep, Color(GOLD, 0.42), GroundFx.SWIPE, facing)
+		GroundFx.lane(canvas, slam, ROSE.lerp(PEARL, 0.40), GroundFx.IMPACT, facing, slam_age)
+	else:
+		GroundFx.lane(canvas, slam, Color(ROSE, 0.58), GroundFx.IMPACT, facing)
+		GroundFx.lane(canvas, sweep, GOLD if swing_age >= 0.0 else Color(GOLD, 0.82), GroundFx.SWIPE, facing, swing_age)
 
 
 static func _banknote_floor(canvas: CanvasItem, battle: ExecutiveBoss, mark: Rect2, safe: Rect2) -> void:
 	canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.33))
-	var burst := false
+	var burst := -1.0
 	if battle.phase == "active":
 		for start: float in ExecutiveBoss.BURSTS:
 			var age := battle.time - start
-			burst = burst or (age >= 0.0 and age < ExecutiveBoss.BURST_WINDOW)
-	canvas.draw_rect(mark, Color(ROSE, 0.22 if burst else 0.10))
-	canvas.draw_rect(safe, Color(MINT, 0.21))
-	var boundary_y := safe.end.y - 3.0 if safe.get_center().y < mark.get_center().y else safe.position.y
-	canvas.draw_rect(Rect2(safe.position.x, boundary_y, safe.size.x, 3), MINT)
+			if age + ExecutiveBoss.EPSILON >= 0.0 and age + ExecutiveBoss.EPSILON < ExecutiveBoss.BURST_WINDOW:
+				burst = maxf(0.0, age / ExecutiveBoss.BURST_WINDOW)
+				break
+	var tint := ROSE.lerp(PEARL, 0.30) if burst >= 0.0 else Color(ROSE, 0.86)
+	GroundFx.lane(canvas, mark, tint, GroundFx.SPRAY, battle.direction, burst)
+	GroundFx.lane(canvas, safe, MINT, GroundFx.REFUGE)
 
 
 static func draw_chief(canvas: CanvasItem, battle: ExecutiveBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
@@ -228,7 +234,9 @@ static func _rain(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) ->
 		if fall > -fall_time and fall < 0.0:
 			var lift := 690.0 * pow(-fall / fall_time, 1.27)
 			var center := shadow - Vector2(lift * 0.10, lift)
-			_block(canvas, shadow, Vector2(13 + 11 * (1.0 + fall), 5), Color(INK, 0.60))
+			canvas.draw_set_transform(_pixel(shadow), 0.0, Vector2(6.5 + 5.5 * (1.0 + fall), 2.5))
+			canvas.draw_circle(Vector2.ZERO, 1.0, Color(INK, 0.60))
+			canvas.draw_set_transform(Vector2.ZERO)
 			Props.item(canvas, Props.Gear.BANKNOTE, center, Vector2(28, 16),
 				sin(index + fall * 13) * 0.67, 1, Color(Color.WHITE, 0.91))
 			_block(canvas, center - Vector2(3, 19), Vector2(3, 15), Color(PEARL, 0.38))

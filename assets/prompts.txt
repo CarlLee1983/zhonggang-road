@@ -92,3 +92,24 @@ Four by four running study for the original hero. Preserve the teal letter jacke
 
 boss-gear.png (transparent)
 Four by four pixel-art prop atlas. Polished arcade shading, heavy dark outlines, side views, transparent gutters. Burgundy executive case, silver mechanic wrench, bound wooden oar, tire, ship anchor, hanging crane hook, striped boom, telescoping rod, freight container, wooden crate, boxing glove, roller boot, gold card, green note, cracked meteor and jade feather. Long items horizontal, handles on the left.
+
+museum-outlet.png (two continuous street panoramas)
+Side-scrolling pixel-art street atlas, two stacked strips. Upper strip: natural science museum plaza, a dinosaur skeleton, fossil banners, a glass atrium and a pharaoh statue in bright daylight. Lower strip: MITSUI OUTLET PARK alongside Taichung Harbor, palm trees, striped awnings, a glowing Ferris wheel and container cranes at coral sunset. Flat empty pavement below both sidewalks.
+
+Street fighters and local enemies (ImageGen built-in, transparent)
+Use the existing arcade hero and street art for scale, bold ink contours, warm top light and deep plum shadows. Draw the full body facing right, including shoes and hands. No backdrop, captions, floor shadows or loose accessories. The first four rows of each sheet hold two resting poses, two windups, eight locomotion drawings, contact and follow-through, hit and knock-out. The two sprinters and the inline skater each have four more poses in a fifth row, for a six-frame charge from first contact to recovery. Register the supporting foot in each 288 by 180 cell at (102, 174). The longest attack is the mummy's linen, which extends 180 game pixels forward.
+
+mob-mummy.png   Layered ivory linen, turquoise eyes, blue and gold collar, trailing wraps. Wind up the bound fist and snap a loose strip forward in a wave.
+mob-shopper.png   Swept chestnut bob, dark glasses, coral jacket, cuffed jeans, red sneakers. Strut with a star-print pink shopping bag, twist through the swing and let the bag fall forward.
+mob-skater.png   Cyan helmet, orange scarf, knee pads, blue skates. Push from one skate into a crouch, tuck the arms back and brake toe-up.
+mob-sun.png   Blond hair, red floral shirt, white tee and dark trousers. Open stride, planted forward punch.
+mob-plum.png   Swept purple hair, dark glasses and a violet tracksuit. Alternate the arm swing and extend a straight punch.
+mob-jade.png   Rounded emerald helmet, burnt-orange scarf, cargo trousers. Drop low and drive out of the sprint.
+mob-violet.png   Purple cap and gloves, high magenta ponytail and yellow jacket. Gather the legs under the hips, then spring forward.
+mob-bruiser.png   Broad construction worker, orange hard hat, goggles, striped gloves and boots. Shift weight into a deliberate step, raise the glove high and land a heavy punch.
+
+pearl-sealer.png (ImageGen built-in, transparent)
+Arcade machine on golden rollers carrying a cup of milk tea, a printed foil roll, a bolted crossbar, a metal sealing head and a brass nozzle. A four by four sheet with tread travel, feeding, sealing, firing and lifting. Composite the original painted parts into 168 by 144 frames. Keep the cup and tread in place as the piston lowers.
+
+loader-parcel.png (ImageGen built-in, transparent)
+A single honey-brown cardboard parcel for the street forklift. Slightly visible top and side, cream tape stripe, folded corners, small shipping label, dark indigo outline. Size the box to 38 by 34 game pixels for both the loaded fork and the moving package.

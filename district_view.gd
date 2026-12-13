@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Station := preload("res://station.gd")
 const SOGO := preload("res://assets/sogo-night.png")
 const REST := preload("res://assets/dinghecuo-night.png")
 const LANDMARKS := [
@@ -7,8 +8,11 @@ const LANDMARKS := [
 	preload("res://assets/district3.png"), preload("res://assets/district4.png"),
 	preload("res://assets/district5.png"),
 ]
-# Long streets are single continuous textures, with the curb clear of the fight lanes.
+# The two plazas share an atlas. The other street textures are full panoramas.
+const PLAZAS := preload("res://assets/museum-outlet.png")
 const PANORAMAS := {
+	Station.MUSEUM_PLAZA_STOP: PLAZAS,
+	Station.OUTLET_STOP: PLAZAS,
 	10: preload("res://assets/shinkong-street.png"),
 	13: preload("res://assets/chaoma-street.png"),
 	16: preload("res://assets/chengching-street.png"),
@@ -43,8 +47,23 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float) -> voi
 static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: float) -> void:
 	var offset := roundf(left)
 	var backdrop: Texture2D = PANORAMAS[stage]
-	canvas.draw_texture_rect(backdrop, Rect2(-12 - offset, -8, 3484, 736), false)
 	canvas.draw_set_transform(Vector2(-offset, 0))
+	if stage == Station.MUSEUM_PLAZA_STOP:
+		canvas.draw_texture_rect_region(backdrop, Rect2(-12, -16, 2524, 742), Rect2(0, 0, 1672, 466))
+		_breeze(canvas, Rect2(25, 351, 2390, 133), Color("e8f299"), elapsed)
+	elif stage == Station.OUTLET_STOP:
+		# Extend the first shopfront to the left so the wheel keeps its proportions.
+		canvas.draw_texture_rect_region(backdrop, Rect2(602, -8, 2870, 736), Rect2(0, 471, 1672, 470))
+		canvas.draw_set_transform(Vector2(602 - offset, 0), 0, Vector2(-1, 1))
+		canvas.draw_texture_rect_region(backdrop, Rect2(0, -8, 614, 736), Rect2(0, 471, 358, 470))
+		canvas.draw_set_transform(Vector2(-offset, 0))
+		for bulb in 24:
+			var angle := TAU * bulb / 24.0
+			var light := Vector2(2807, 183) + Vector2(cos(angle) * 166, sin(angle) * 153)
+			_lamp(canvas, light.round(), Color("fff6ac"), elapsed - bulb / 12.0, 0.5)
+		_reflections(canvas, Rect2(3010, 397, 448, 62), Color("ffcf84"), elapsed)
+	else:
+		canvas.draw_texture_rect(backdrop, Rect2(-12, -8, 3484, 736), false)
 	match stage:
 		10: # Covered pickup and loading docks
 			_chase(canvas, Vector2(2510, 333), 13, 57, Color("ffe5af"), elapsed)
