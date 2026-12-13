@@ -1,6 +1,6 @@
-# 中港路
+# 中港直直挵
 
-[在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · 桌面鍵盤操作，首次載入約 62 MiB，請等候遊戲畫面出現。
+[在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · 桌面鍵盤操作，請等候遊戲畫面出現。
 
 阿豪回到台中，阿凱卻沒來車站接他。跟著貨車留下的線索，從舊城區一路往西，找出讓港區機器失控的原因。
 
@@ -16,14 +16,24 @@
 | 逛攤位 | 靠近單車按 E，按 1～5 選購。E 或 Esc 離開 |
 | 查看路線、暫停或繼續 | P 或 Esc。暫停時用 ↑、↓ 選音量，←、→ 調整 |
 | 靜音或恢復聲音 | M |
-| 戰敗後重試 | C，重打舊城街戰本站或當前頭目。其他街戰請依畫面提示 |
+| 戰敗後重試 | C，從本站第一波重打街戰，或立即再戰當前頭目 |
 | 頭目戰敗後返回補給 | B，回到上一個補給點重新選購 |
 | 接受援助 | 同場連敗三次後可按 E 滿血重試，該場受到傷害降低 15% |
 | 從車站重新開始 | R，清除本輪進度 |
 
-台中車站、第一廣場和中華路夜市各有三波街戰。交戰時可以折返，清場後繼續前進，看到 GO → 就能往下一站。上下移動可離開行李車的直線衝刺，拉開距離可閃過音箱的音波，繞到攤販車背後可越過攤棚。夜市出現左箭頭時，有敵人即將從背後來襲。每波清場即得 $60、回復最多 5 HP，本站通關再得 $120、回復最多 10 HP。街戰重試會從第一波開始，回到進站時的金錢、能力與補給效果，生命至少回復至上限的 70%。其他站清場後照箭頭往右走，擊敗最後一名頭目即進入結局。
+連按或長按 J，命中後依序打出左拳、右拳、上勾拳。揮空、被擋、受擊、改用重踢或停頓太久，下次會從左拳開始。敵人出招前，地面會浮現攻擊範圍。弧光預告揮擊，裂紋預告重擊，兩道擦痕則標出衝刺路線。
 
-補給可跳過，抵達補給點時生命不足七成即回復至七成。擊敗頭目立即得 $300、回復最多 30 HP。立即再戰會回到頭目進場時的生命、金錢、能力與補給效果。返回補給點會回滿生命，還原購物前的現金、能力、購買紀錄與消耗品，可重新選購。所有進度只保留在本輪，關閉遊戲後不會存檔。
+八章共有 30 站，包括 12 場街戰、9 個補給點與 9 位頭目。前兩章每站街戰三波，第三至第五章四波，第六至第八章五波。往右走到地標會觸發增援，交戰時仍可退回已清場的路段。看到 GO → 後持續往右即可過關。畫面左上方顯示「背後增援」時，留意從後方進場的敵人。
+
+每波清場立即得 $60、回復最多 5 HP。街戰通關額外得 $120、回復最多 10 HP，擊敗菁英另有 $50。街戰失敗後重回本站第一波，保留同一輪敵人編排，還原進站時的金錢、能力與補給效果，生命至少回復至上限的 70%。
+
+茄苳公園買的單場補給會用在科博館前廣場。廣場的木乃伊會甩出繃帶，看到抬手就上下換線。暴龍戰若按 B 回公園，必須再過一次廣場。三井 Outlet 的購物客會揮動提袋，留意兩側的輪鞋客，等他們滑過再反擊。
+
+遇到廣三 SOGO 的搬運機時，上下移動可躲開紙箱。東海商圈第二波會遇到珍奶封膜機。看到地面出現一排水滴狀光點時，可以往前貼近機身、上下換線，或在珍珠噴出前跳起。
+
+頭目戰先看起手和地面提示，等攻擊落空再上前。遇到移動的震波，留意亮起的前緣。大招期間若出現薄荷綠波紋，就往那條安全帶移動。失控吊櫃機有三個階段，後期加入雙貨櫃夾擊和失控輸送帶。
+
+補給可跳過，抵達補給點時生命不足七成即回復至七成。擊敗頭目立即得 $300、回復最多 30 HP。立即再戰會回到頭目進場時的生命、金錢、能力與補給效果。返回補給點會回滿生命，還原購物前的現金、能力、購買紀錄與消耗品，可重新選購。同一場連敗三次後可接受援助，滿血再戰且當場減傷 15%。
 
 | 餐點 | 價格 | 效果 |
 | --- | ---: | --- |
@@ -33,41 +43,66 @@
 | 大腸包小腸 | 150 | 下一場戰鬥受到的傷害降低 20%，本站一次 |
 | 台中太陽餅 | 180 | 下一場戰鬥造成的傷害提高 20%，本站一次 |
 
-兩種戰術小吃可以同時生效，重試保留效果，通關後用完。
+兩種戰術小吃可以同時生效，立即再戰會保留效果，通關後用完。
+
+擊敗失控吊櫃機後可查看通關時間、擊敗敵人數、死亡次數和剩餘金錢。通關時間包含探索、補給與劇情。失敗挑戰另計，暫停及等待重試的時間不計。按 R 從台中車站再出發，會清除本輪成績與成長，並重新抽選沿途的敵人編排。關閉遊戲後不會存檔。
 
 ## 八章路線
 
 | 章節 | 地點 | 頭目 |
 | --- | --- | --- |
-| 舊城風雲 | 台中車站、第一廣場、綠川、第二市場、中華路夜市、茄苳公園、科博館 | 六角霸主、暴龍零號 |
+| 舊城風雲 | 台中車站、第一廣場、綠川、第二市場、中華路夜市、茄苳公園、科博館前廣場、科博館 | 六角霸主、暴龍零號 |
 | 不夜商圈 | 廣三 SOGO、頂何厝、市政府 | 西裝執行長 |
 | 七期暗潮 | 新光三越、大遠百、秋紅谷 | 輪鞋飛燕 |
 | 朝馬暴走 | 朝馬轉運站、朝馬路口、台中交流道 | 扳手師傅 |
 | 東海夜行 | 澄清醫院、台中榮總、東海大學 | 蒙面拳師 |
 | 大肚山之巔 | 東海商圈、都會公園、大肚山 | 山風之靈 |
 | 海線狂潮 | 靜宜大學、沙鹿老街、梧棲 | 梧棲船長 |
-| 港口決戰 | 台中港入口、海港倉庫、貨櫃碼頭 | 失控吊櫃機 |
+| 港口決戰 | 三井Outlet、台中港入口、海港倉庫、貨櫃碼頭 | 失控吊櫃機 |
 
 本作以現代台灣大道為靈感，沿用「中港路」作為遊戲路名。場景、距離、地標和角色均經過改編。
 
 ## 驗證
 
-從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
+從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。主角、小怪、頭目與街景的畫面測試需要圖形視窗。街景測試會檢查科博館前廣場和第三至八章共 20 站的畫面與街道折返。全程鍵盤測試分別採用不購物、選擇性購物、買齊永久升級三種玩法。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
 
 ```sh
 godot --headless --import
 godot --headless --script tests/camera_test.gd
 godot --headless --script tests/route_test.gd
 godot --headless --script tests/combat_test.gd
+godot --headless --script tests/combo_test.gd
+godot --headless --fixed-fps 60 --script tests/combo_input_test.gd
 godot --headless --script tests/music_test.gd
 godot --headless --script tests/font_test.gd
+godot --headless --script tests/chapter_boss_test.gd
+godot --headless --fixed-fps 60 --script tests/ending_test.gd
+godot --mute-audio --script tests/scenery_test.gd
+godot --mute-audio --script tests/hero_visual_test.gd
+godot --mute-audio --script tests/mob_visual_test.gd
+godot --mute-audio --script tests/boss_visual_test.gd
 godot --headless --fixed-fps 60 --script tests/play_test.gd
 godot --path .
 ```
 
-開發版在終端機以 `[station]` 記錄首章街戰開場、遭遇、清場、出口及戰敗。有效時間包含戰鬥與前進至新路段的時間，停留、折返及重試各自記錄。
+開發版在終端機以 `[station]` 記錄各站街戰開場、遭遇、清場、出口及戰敗。有效時間包含戰鬥與前進至新路段的時間，停留、折返及重試各自記錄。
 
-route.gd 定義路線與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。sound.gd 播放舊城七站的原創配樂與環境音，依戰況混音並合成音效。可用 Python 3 與 FFmpeg 執行 `python3 assets/audio/render_station.py` 重建七站音軌，或加上素材前綴（例如 `market`）只重建單站。美術素材與生成提示詞位於 assets。
+route.gd 的 ORDER 決定行進順序，STOPS 以固定站點編號索引地點與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。美術素材與生成提示詞位於 assets。
+
+## 配樂與音效
+
+街戰、補給和頭目戰使用 PeriTune（Sei Mutsuki）的四首配樂。詳見[曲目、來源與改編說明](assets/audio/peritune/CREDITS.txt)及 [CC BY 4.0 授權](https://creativecommons.org/licenses/by/4.0/deed.zh-hant)。
+
+| 場景 | 曲目 | 速度 |
+| --- | --- | --- |
+| 台中車站、第一廣場、科博館前廣場、朝馬轉運站、澄清醫院、靜宜大學 | Battle_Fun | 保留原調，185 降至 148 BPM |
+| 中華路夜市、廣三 SOGO、新光三越、東海商圈、三井 Outlet、台中港入口 | Cyberpunk_City | 138 BPM |
+| 九個補給點 | Chinatown | 132 BPM |
+| 九場頭目戰 | Rapid5 | 180 BPM |
+
+`sound.gd` 依站點切換環境音與起始樂句。街戰與頭目戰的主曲、打擊重音及低血量心跳同步循環，增援或變階段時不重頭播放。貨櫃碼頭第三階段會短暫響起車站旋律。保留各頭目的進場與勝利短曲、結局曲和尾奏。
+
+四首配樂及配套音軌放在 `assets/audio/peritune/`，可直接匯入。以下 Python 3 與 FFmpeg 腳本重建原有環境音、短曲、結局和最初的合成配樂，會保留這個目錄。執行 `python3 assets/audio/render_station.py` 重建第一章八站音軌（含 `museum_plaza`），或加上素材前綴（例如 `market`）只重建單站。不夜商圈的三站使用 `python3 assets/audio/render_night_district.py`，可指定 `sogo`、`dinghe` 或 `executive`。第三至八章請用 `python3 assets/audio/render_west.py`，可指定單站檔名前綴（如 `outlet`）或 `ending` 重建結局曲和尾奏。
 
 ## GitHub Pages
 
@@ -79,8 +114,15 @@ godot --headless --import
 godot --headless --export-release Web build/web/index.html
 godot --headless --main-pack build/web/index.pck --quit-after 300
 cp assets/fonts/OFL.txt build/web/
+cp assets/audio/peritune/CREDITS.txt build/web/music-credits.txt
+git show origin/gh-pages:GODOT-LICENSE.txt > build/web/GODOT-LICENSE.txt
+git show origin/gh-pages:GODOT-COPYRIGHT.txt > build/web/GODOT-COPYRIGHT.txt
 touch build/web/.nojekyll
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
 ```
 
-在瀏覽器開啟 http://127.0.0.1:8080/，確認繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。發布時以測過的 build/web 內容更新 gh-pages，保留對應引擎版本的 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 main 的來源 SHA。推送 main 不會自行更新網站。
+載入畫面使用 `web_shell.html` 內嵌的「中港直直挵」向量字標，並附上配樂署名與授權連結。Web 匯出會略過已由 PeriTune 配樂取代的舊合成分軌，原始音檔仍保留在專案中。
+
+在瀏覽器開啟 http://127.0.0.1:8080/，確認載入進度、繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。暫時阻擋 `index.js` 後重新整理，應顯示失敗提示。解除阻擋並重試應能進入遊戲。
+
+發布時以測過的 `build/web` 內容更新 `gh-pages`。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。

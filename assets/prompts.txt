@@ -59,3 +59,57 @@ Ultrawide flat side-view panorama of 中華路夜市 after dark. Start under the
 
 neon-speaker.png / runaway-stall.png (imagegen, luggage-cart.png as a style reference)
 Two isolated transparent arcade sprites facing right. A purple anthropomorphic speaker cabinet has cyan subwoofers, angry eyes, a pink equalizer and metal fists. A wheeled orange food cart has a folding striped canopy, angry yellow eyes, a grill and a spatula. Keep the sprite silhouettes distinct and separated.
+
+Chapters 3–8 street panoramas (ImageGen built-in)
+Create one continuous 3:1 pixel art background for a Taichung side-scrolling brawler. The existing district atlas crops are references solely for side-on camera, 16-bit clustered pixel style and palette complexity. Connect the following left, middle and right landmarks in a single skyline, with a curb aligned at 65% of scene height. Constrain all objects, civilians and traffic above the curb. Keep the bottom 35% plain, continuous muted asphalt for combat. Omit text, numbers, HUD and panel breaks. Render each scene separately and resize for 2× nearest sampling in-game.
+
+shinkong-street.png
+Stepped cobalt Shin Kong Mitsukoshi glass towers with gold entrance, delivery shutters and crated loading dock, then gold-edged covered pickup bay and blue street lights at lavender sunset.
+
+chaoma-street.png
+White bow-truss glass ticket hall, multicolored coaches docked at steel platforms, then dispatch garage gantry lights and shaded wash bay in blue afternoon.
+
+chengching-street.png
+Pale Cheng Ching hospital tower with red cross and drop-off, low cyan transfer corridor with oxygen cylinders behind hedges, then two parked ambulances beside a warm triage wing at pink dusk.
+
+tunghai-market-street.png
+Tunghai night food arcade with lanterns, old brick student alleys with teal neon and rooftop water tanks, then takeaway awnings and scooters behind rails at indigo night.
+
+providence-street.png
+Providence University's upward triangular white chapel, red brick academic arcade with hillside gardens and cream stairs, then broadcast plaza, clock tower and palms at cerulean morning.
+
+harbor-street.png
+Taichung Port white-truss entry and authorization booths, containers and roadside railing under a yellow gantry, then a rust-orange inspection shed with striped barriers and floodlights at fiery dusk.
+
+hero-actions.png (transparent, based on the hero row of fighters.png)
+4x4 sprite atlas. Same right-facing hero, spiky black hair, teal varsity jacket, ivory sleeves, white tee, charcoal pants, red sneakers. Two rows of running, then guard, jab, cross, rising hook, high kick, chamber, jump and recoil. Complete shaded pixel-art silhouettes, no ground shadows or effects.
+
+street-machines.png (transparent, based on the street roster and SOGO gameplay)
+Four by four right-facing arcade pixel-art mechanical sprites with crisp shaded metal panels, expressive visor lights, tires, tracks, pistons and tubing. Yellow and crimson forklifts with lowered and raised forks, then regular and elite pairs of patrol rovers, tow trucks, medical gurneys, delivery scooters, broadcast robots and container trucks.
+
+hero-run.png (transparent, based on hero-actions.png)
+Four by four running study for the original hero. Preserve the teal letter jacket, ivory sleeves, spiky hair and red sneakers. Complete poses showing contact, compression, passing, push-off and flight in opposite strides, with alternating arm swings and lifted knees.
+
+boss-gear.png (transparent)
+Four by four pixel-art prop atlas. Polished arcade shading, heavy dark outlines, side views, transparent gutters. Burgundy executive case, silver mechanic wrench, bound wooden oar, tire, ship anchor, hanging crane hook, striped boom, telescoping rod, freight container, wooden crate, boxing glove, roller boot, gold card, green note, cracked meteor and jade feather. Long items horizontal, handles on the left.
+
+museum-outlet.png (two continuous street panoramas)
+Side-scrolling pixel-art street atlas, two stacked strips. Upper strip: natural science museum plaza, a dinosaur skeleton, fossil banners, a glass atrium and a pharaoh statue in bright daylight. Lower strip: MITSUI OUTLET PARK alongside Taichung Harbor, palm trees, striped awnings, a glowing Ferris wheel and container cranes at coral sunset. Flat empty pavement below both sidewalks.
+
+Street fighters and local enemies (ImageGen built-in, transparent)
+Use the existing arcade hero and street art for scale, bold ink contours, warm top light and deep plum shadows. Draw the full body facing right, including shoes and hands. No backdrop, captions, floor shadows or loose accessories. The first four rows of each sheet hold two resting poses, two windups, eight locomotion drawings, contact and follow-through, hit and knock-out. The two sprinters and the inline skater each have four more poses in a fifth row, for a six-frame charge from first contact to recovery. Register the supporting foot in each 288 by 180 cell at (102, 174). The longest attack is the mummy's linen, which extends 180 game pixels forward.
+
+mob-mummy.png   Layered ivory linen, turquoise eyes, blue and gold collar, trailing wraps. Wind up the bound fist and snap a loose strip forward in a wave.
+mob-shopper.png   Swept chestnut bob, dark glasses, coral jacket, cuffed jeans, red sneakers. Strut with a star-print pink shopping bag, twist through the swing and let the bag fall forward.
+mob-skater.png   Cyan helmet, orange scarf, knee pads, blue skates. Push from one skate into a crouch, tuck the arms back and brake toe-up.
+mob-sun.png   Blond hair, red floral shirt, white tee and dark trousers. Open stride, planted forward punch.
+mob-plum.png   Swept purple hair, dark glasses and a violet tracksuit. Alternate the arm swing and extend a straight punch.
+mob-jade.png   Rounded emerald helmet, burnt-orange scarf, cargo trousers. Drop low and drive out of the sprint.
+mob-violet.png   Purple cap and gloves, high magenta ponytail and yellow jacket. Gather the legs under the hips, then spring forward.
+mob-bruiser.png   Broad construction worker, orange hard hat, goggles, striped gloves and boots. Shift weight into a deliberate step, raise the glove high and land a heavy punch.
+
+pearl-sealer.png (ImageGen built-in, transparent)
+Arcade machine on golden rollers carrying a cup of milk tea, a printed foil roll, a bolted crossbar, a metal sealing head and a brass nozzle. A four by four sheet with tread travel, feeding, sealing, firing and lifting. Composite the original painted parts into 168 by 144 frames. Keep the cup and tread in place as the piston lowers.
+
+loader-parcel.png (ImageGen built-in, transparent)
+A single honey-brown cardboard parcel for the street forklift. Slightly visible top and side, cream tape stripe, folded corners, small shipping label, dark indigo outline. Size the box to 38 by 34 game pixels for both the loaded fork and the moving package.

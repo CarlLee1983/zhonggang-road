@@ -1,8 +1,9 @@
 extends RefCounted
 
 const MarketBoss = preload("res://market_boss.gd")
+const GroundFx = preload("res://ground_fx.gd")
 const BOSS = preload("res://assets/boss.png")
-const FIGHTERS = preload("res://assets/fighters.png")
+const HeroView = preload("res://hero_view.gd")
 const FRAMES := [
 	Rect2(70, 98, 430, 518), Rect2(560, 98, 445, 518),
 	Rect2(1048, 98, 565, 518), Rect2(1640, 98, 532, 518),
@@ -19,45 +20,32 @@ const MINT := Color("93fff0")
 static func draw_floor(canvas: CanvasItem, battle: MarketBoss, offset: Vector2) -> void:
 	if battle.phase not in ["warn", "active"]:
 		return
-	var tornado := battle.move == "tornado"
-	if tornado:
-		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(COAL, 0.22))
+	var style := GroundFx.SWIPE
+	var tint := GOLD
+	match battle.move:
+		"palms":
+			style = GroundFx.IMPACT
+		"sidekick":
+			style = GroundFx.RUSH
+		"tornado":
+			style = GroundFx.SPIN
+			tint = Color("ffa34e")
+			canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(COAL, 0.22))
+
+	var live := -1.0
+	if battle.is_live():
+		var attack: Dictionary = MarketBoss.ATTACKS[battle.move]
+		var age := battle.time - float(attack.pulses[battle.next_pulse])
+		live = clampf(age / float(attack.window), 0.0, 1.0)
+
 	var zone := Rect2(battle.zone.position - offset, battle.zone.size)
-	var live := battle.is_live()
-	var swept := live and battle.move == "sidekick"
-	canvas.draw_rect(zone, Color(COAL, 0.52 if live and not swept else 0.44))
-	var margin := 4.0
-	var stripe := LIT if live and not swept else Color(GOLD, 0.87)
-	# Broken, inset edges keep the exact lane readable through feet and particles.
-	for x in range(ceili(zone.position.x), ceili(zone.end.x), 20):
-		var width := minf(12.0, zone.end.x - x)
-		canvas.draw_rect(Rect2(x, zone.position.y, width, margin), stripe)
-		canvas.draw_rect(Rect2(x, zone.end.y - margin, width, margin), stripe)
-	if not tornado:
-		for x: float in [zone.position.x, zone.end.x - margin]:
-			canvas.draw_rect(Rect2(x, zone.position.y, margin, zone.size.y), stripe)
-	if swept:
-		var sweep := Rect2(battle.live_zone().position - offset, battle.live_zone().size)
-		canvas.draw_rect(sweep, Color(GOLD, 0.33))
-		var front_x := sweep.end.x - margin if battle.direction > 0 else sweep.position.x
-		canvas.draw_rect(Rect2(front_x, sweep.position.y, margin, sweep.size.y), LIT)
-	if tornado and live:
-		for index in 17:
-			var wind_x := fposmod(index * 149.0 + battle.time * 970.0, zone.size.x - 68.0)
-			var position := zone.position + Vector2(wind_x, 8.0 + fposmod(index * 23.0, zone.size.y - 16.0))
-			canvas.draw_line(_snap(position), _snap(position + Vector2(60.0, -4.0)), Color(LIT, 0.66), 3.0)
-	var pulse := 0.73 + 0.24 * sin(battle.time * 23.0)
-	var sign_x: int = battle.direction
-	if tornado:
-		sign_x = 0
-	for x in range(ceili(zone.position.x + 18), floori(zone.end.x - 18), 36):
-		var center := Vector2(x, zone.get_center().y)
-		var tint := Color(LIT if live else GOLD, pulse)
-		if tornado:
-			_guidance(canvas, center + Vector2(0, -15), Vector2.UP, tint)
-			_guidance(canvas, center + Vector2(0, 15), Vector2.DOWN, tint)
-		else:
-			_guidance(canvas, center, Vector2(sign_x, 0), tint)
+	if battle.move == "sidekick" and battle.phase == "active":
+		GroundFx.lane(canvas, zone, Color(tint, 0.58), style, battle.direction)
+		if live >= 0.0:
+			var front := battle.live_zone()
+			GroundFx.lane(canvas, Rect2(front.position - offset, front.size), LIT, style, battle.direction, live)
+	else:
+		GroundFx.lane(canvas, zone, tint.lerp(LIT, 0.54) if live >= 0.0 else tint, style, battle.direction, live)
 
 
 static func draw_chief(canvas: CanvasItem, battle: MarketBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
@@ -121,19 +109,13 @@ static func draw_effects(canvas: CanvasItem, battle: MarketBoss, boss, hero, off
 	match battle.phase:
 		"warn":
 			var pulse := 0.78 + sin(battle.time * 20.0) * 0.20
-			var aim := feet + Vector2(sign_x * 42.0, -225)
 			match battle.move:
 				"palms":
-					for index in 2:
-						_guidance(canvas, aim + Vector2(sign_x * index * 17.0, index * 7.0), Vector2(sign_x, 0), Color(LIT, pulse))
+					_particles(canvas, feet + Vector2(sign_x * 45.0, -115), battle.time, LIT, 7)
 				"roundhouse":
 					_arc(canvas, feet + Vector2(0, -75), sign_x, 96, battle.time * 3.0, Color(GOLD, pulse), 4.0)
-					for index in 3:
-						_guidance(canvas, aim + Vector2(sign_x * index * 18.0, 0), Vector2(sign_x, 0), Color(LIT, pulse))
 				"sidekick":
 					_particles(canvas, feet - Vector2(sign_x * 28.0, 8), battle.time, EMBER, 9)
-					_guidance(canvas, aim, Vector2(sign_x, 0), LIT)
-					_guidance(canvas, aim + Vector2(sign_x * 24, 0), Vector2(sign_x, 0), GOLD)
 				"tornado":
 					_spiral(canvas, feet, battle.time, pulse)
 		"active":
@@ -180,8 +162,7 @@ static func draw_effects(canvas: CanvasItem, battle: MarketBoss, boss, hero, off
 	elif battle.result == "dodge":
 		var ghost := center - Vector2(sign_x * (13.0 + age * 105.0), 0.0)
 		canvas.draw_set_transform(_snap(ghost), 0.0, Vector2(hero.facing, 1))
-		canvas.draw_texture_rect_region(FIGHTERS, Rect2(-90, -166, 180, 180),
-			Rect2(362, 0, 362, 362), Color(MINT, battle.result_time * 1.9))
+		HeroView.draw_afterimage(canvas, Color(MINT, battle.result_time * 1.9))
 		canvas.draw_set_transform(Vector2.ZERO)
 		for index in 4:
 			var p := center - Vector2(sign_x * (20.0 + age * 160.0 + index * 12.0), 28.0 + index * 11.0)
@@ -193,16 +174,6 @@ static func _sprite(canvas: CanvasItem, feet: Vector2, column: int, sign_x: int,
 	var frame: Rect2 = FRAMES[column]
 	canvas.draw_texture_rect_region(BOSS, Rect2(Vector2(-PIVOTS[column], -510) * 0.43, frame.size * 0.43), frame, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
-
-
-static func _guidance(canvas: CanvasItem, center: Vector2, toward: Vector2, color: Color) -> void:
-	var side := toward.orthogonal()
-	var points := PackedVector2Array([
-		_snap(center - toward * 5.0 + side * 7.0), _snap(center + toward * 5.0),
-		_snap(center - toward * 5.0 - side * 7.0),
-	])
-	canvas.draw_polyline(points, COAL, 7.0)
-	canvas.draw_polyline(points, color, 3.0)
 
 
 static func _arc(canvas: CanvasItem, center: Vector2, sign_x: int, radius: float, angle: float, color: Color, width: float, span := 1.92) -> void:

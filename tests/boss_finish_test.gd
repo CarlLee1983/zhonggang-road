@@ -1,0 +1,73 @@
+extends SceneTree
+
+const Combat = preload("res://combat.gd")
+const DT := 1.0 / 60.0
+var failures := 0
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _expect(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL ", label)
+
+
+func _run() -> void:
+	var scene := preload("res://main.tscn").instantiate()
+	root.add_child(scene)
+	scene.set_physics_process(false)
+	var game: Combat = scene.game
+	for stage in [3, 6, 9, 12, 15, 18, 21, 24, 27]:
+		scene.paused = false
+		game.reset()
+		game.started = true
+		game.stage = stage
+		game._load_encounter()
+		scene._set_scene_music()
+		game.hero.pos.x = 530
+		game.hero.hp = 84
+		var boss := game.enemies[0]
+		boss.pos.x = 629
+		boss.hp = 1
+		Input.action_press("kick")
+		scene._physics_process(DT)
+		Input.action_release("kick")
+		var strike := scene.sound.get_node("kick") as AudioStreamPlayer
+		_expect(strike.playing, "last kick rings through the victory music at %d" % stage)
+		_expect(game.state == ("won" if stage == 27 else "clear"), "final blow resolves at %d" % stage)
+		_expect(game.cash == 300 and game.hero.hp == 100 and game.enemies_defeated == 1, "one capped reward")
+		var clock: float = scene.run_time
+		Input.action_press("east")
+		for tick in 120:
+			if tick == 64:
+				var card := await _capture()
+				_expect(card.get_pixel(640, 208).r > 0.8 and card.get_pixel(640, 208).b < 0.5,
+					"gold victory ribbon appears after landing")
+				_expect(scene.finish != null and scene.finish.reward == "+$300     +16 HP", "card reports the actual reward")
+			if tick == 24:
+				scene.paused = true
+				var before := await _capture()
+				for wait in 12:
+					scene._physics_process(DT)
+				var after := await _capture()
+				_expect(hash(before.get_data()) == hash(after.get_data()), "pause holds the scene")
+				scene.paused = false
+			scene._physics_process(DT)
+		_expect(game.hero.pos.x == 530 and game.stage == stage and scene.run_time == clock,
+			"boss finish holds the exit and clock at %d" % stage)
+		_expect(scene.ending_time == 0, "credits wait for the final fall")
+		for tick in 20:
+			scene._physics_process(DT)
+		Input.action_release("east")
+		_expect(game.hero.pos.x > 530 if stage < 27 else scene.ending_time > 0, "control or ending resumes")
+		_expect(game.cash == 300 and game.enemies_defeated == 1, "no duplicate payout")
+	print("Boss finishes: nine final blows, pause, exit, rewards, ending, %d failures" % failures)
+	quit(int(failures > 0))
+
+
+func _capture() -> Image:
+	await RenderingServer.frame_post_draw
+	return root.get_texture().get_image()

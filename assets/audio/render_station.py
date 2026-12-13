@@ -132,6 +132,11 @@ BATTLE_SCORES = {
         (0, 2, 4, None, 7, 9, 7, 4), (2, None, 4, 7, 9, None, 4, None),
         (4, 7, 9, 12, None, 9, 7, 4), (2, 4, None, 2, 0, 2, 0, None),
     )),
+    # A chime in A minor answers the rising station motif with a falling phrase.
+    "museum_plaza": (108, (5, 2, 6, 3, 5, 13, 6, 7), (
+        (0, 3, 7, None, 10, 7, 3, None), (3, None, 7, 10, 15, None, 14, 10),
+        (14, 10, 5, None, 2, 5, 10, None), (9, None, 5, 2, 0, 2, None, None),
+    )),
     "market": (136, (0, 0, 2, 3, 0, 2, 5, 3), (
         (0, 0, None, 3, 0, None, 6, 5), (0, 0, 7, None, 10, 7, 6, None),
         (3, 3, None, 5, 3, None, 8, 5), (7, None, 10, 7, 6, 3, 1, None),
@@ -175,6 +180,7 @@ def battle_score(name):
     melody, color, tonic, bass_steps, kick_steps = {
         "plaza": (arcade, guitar, 67, (0, 3, 6, 8, 11, 15), (0, 4, 8, 12)),
         "night_market": (organ, gong, 67, (0, 6, 8, 10, 14), (0, 6, 8, 13)),
+        "museum_plaza": (bell, gong, 69, (0, 4, 7, 8, 11, 14), (0, 7, 8, 14)),
         "market": (guitar, arcade, 55, (0, 2, 5, 8, 10, 13), (0, 3, 6, 8, 11, 14)),
         "museum": (organ, gong, 49, (0, 4, 7, 8, 12), (0, 7, 10)),
     }[name]
@@ -264,7 +270,7 @@ def ambience(name):
         if name == "river":
             # Water texture modulated by uneven ripples.
             sample = (.055 + .02 * sin(tau * 3.125 * t)) * (fast + .32 * noise)
-        elif name == "park":
+        elif name in ("park", "museum_plaza"):
             # Leaves and short bird chirps.
             chirp = sin(tau * (1110 * t + 14 * sin(tau * 1.375 * t)))
             sample = .055 * fast + .018 * max(0, sin(tau * .625 * t)) ** 12 * chirp
@@ -327,6 +333,6 @@ def render_stop(name):
 
 
 if __name__ == "__main__":
-    for stop in sys.argv[1:] or ("station", "plaza", "river", "market", "night_market", "park", "museum"):
+    for stop in sys.argv[1:] or ("station", "plaza", "river", "market", "night_market", "park", "museum_plaza", "museum"):
         for part, samples in render_stop(stop).items():
             save_ogg(f"{stop}_{part}", samples)
