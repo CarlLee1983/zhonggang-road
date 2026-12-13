@@ -51,6 +51,23 @@
 
 擊敗失控吊櫃機後可查看通關時間、擊敗敵人數、死亡次數和剩餘金錢。通關時間包含探索、補給與劇情。失敗挑戰另計，暫停及等待重試的時間不計。按 R 從台中車站再出發，會清除本輪成績與成長，並重新抽選沿途的敵人編排。關閉遊戲後不會存檔。
 
+## 綠川彩蛋《雙十路，輸的請紅茶》
+
+第一章第 3 站綠川，往左走到石椅的底片旁，落地按 E 進入。往右走可以照常買補給、前往第二市場。彩蛋期間主線計時暫停，離開後回到原地，不花錢、不扣血、不消耗補給。
+
+四車跑兩圈，每圈 2.16 公里。按住 J 起跑及催油，←、→ 或 A、D 轉向，K 煞車。彎中按住方向與 Shift 甩尾，維持 Shift 時可調整方向。冒藍火後放開 Shift 會加速，等到橘火再放能衝更久。起跑有半杯紅茶，乾淨過彎再加半杯，滿杯按空白鍵衝刺。
+
+| 路段 | 觀察重點 |
+| --- | --- |
+| 雙十路 | 紅茶店前起跑，在高架橋下熟悉左右彎，最後回來搶終點內線。 |
+| 中清路 | 長直線的施工錐左右錯開。注意上方的障礙方位與距離，提早換線，再接匝道彎。 |
+| 水湳機場 | 沿跑道燈看清行李車的位置，繞開後找黃色箭頭加速帶。 |
+| 中華路夜市 | 穿過立體燈籠與騎樓街屋，在兩個反向彎間留意紅白橫紋，閃開鹽酥雞、糖葫蘆和烤玉米攤車。 |
+
+擦撞會減速，可以繼續追。P 或 Esc 暫停及繼續，M 靜音，V 切換減少動態。完賽按 C 重賽，第一名可按 E 看紀念底片。未暫停時按 B 隨時回綠川。拿過第一名後，再到石椅按 E 就能重看底片或按 C 重賽。按 R 仍會從台中車站重開整輪，清除本輪紀念。
+
+本關以 1995 年的雙十路紅茶店與車隊記憶、舊中清路的交通及水湳機場為靈感。地點的串接、障礙與比賽是遊戲虛構。[攝影者的雙十路記述](https://www.flickr.com/photos/httpwwwtsaimtcomphotos/albums/72157632227566905/)與[台中市政府的機場聯外道路紀錄](https://www.taichung.gov.tw/8868/8872/9962/921186)提供時代背景。
+
 ## 八章路線
 
 | 章節 | 地點 | 頭目 |
@@ -74,6 +91,10 @@
 godot --headless --import
 godot --headless --script tests/camera_test.gd
 godot --headless --script tests/route_test.gd
+godot --headless --script tests/race_test.gd
+godot --headless --fixed-fps 60 --script tests/race_entry_test.gd
+godot --headless --script tests/race_audio_test.gd
+godot --mute-audio --script tests/race_visual_test.gd
 godot --headless --script tests/combat_test.gd
 godot --headless --script tests/combo_test.gd
 godot --headless --fixed-fps 60 --script tests/combo_input_test.gd

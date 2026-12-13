@@ -17,7 +17,14 @@ const MarketFx = preload("res://market_boss_fx.gd")
 const MuseumFx = preload("res://museum_boss_fx.gd")
 const ExecutiveFx = preload("res://executive_boss_fx.gd")
 const ChapterBossFx = preload("res://chapter_boss_fx.gd")
+const Race = preload("res://race.gd")
+const RaceView = preload("res://race_view.gd")
+const RaceAudio = preload("res://race_audio.gd")
+const RIVER_STOP := 2
 const STALL_X := 930.0
+const RACE_KEYS := ["west", "east", "north", "south", "punch", "kick", "hop",
+	"interact", "checkpoint", "return_to_shop", "race_drift", "race_reduced",
+	"item1", "item2", "item3", "item4", "item5"]
 const HeroView = preload("res://hero_view.gd")
 const SHEET = preload("res://assets/fighters.png")
 const VOLUME_LABELS := ["主音量", "背景音樂", "戰鬥音效", "環境音效"]
@@ -33,6 +40,7 @@ const KEYS = {
 	"item4": [KEY_4], "item5": [KEY_5],
 	"mute": [KEY_M],
 	"retry": [KEY_R], "pause_game": [KEY_P], "back": [KEY_ESCAPE],
+	"race_drift": [KEY_SHIFT], "race_reduced": [KEY_V],
 }
 
 var scenery := Node2D.new()
@@ -63,9 +71,17 @@ var transition := 0.0
 var wait_for_release := false
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
 var _attack_tap := ""
+var race: Race
+var race_album := false
+var race_won := false
+var race_reduced := false
+var _race_view := RaceView.new()
+var _race_audio := RaceAudio.new()
+var _race_held: Array[String] = []
 
 func _ready() -> void:
 	add_child(sound)
+	add_child(_race_audio)
 	add_child(scenery)
 	scenery.z_index = -2
 	scenery.draw.connect(_draw_scenery)
@@ -107,6 +123,9 @@ func _pause_on_focus_loss() -> void:
 	if game.started and is_instance_valid(sound) and sound.is_node_ready():
 		paused = true
 		sound.set_paused(true)
+		if race != null:
+			_clear_race_input()
+			_race_audio.update(race, true)
 
 
 func _set_scene_music(retry: bool = false) -> void:
@@ -116,6 +135,11 @@ func _set_scene_music(retry: bool = false) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	for action: String in _race_held.duplicate():
+		if event.is_action_released(action) and not Input.is_action_pressed(action):
+			_race_held.erase(action)
+	if race != null or not _race_held.is_empty():
+		return
 	if event.is_action_pressed("punch"):
 		_attack_tap = "punch"
 	elif event.is_action_pressed("kick"):
@@ -126,11 +150,17 @@ func _physics_process(dt: float) -> void:
 	var attack_tap := _attack_tap
 	_attack_tap = ""
 	queue_redraw()
-	scenery.queue_redraw()
-	chief.queue_redraw()
 	if Input.is_action_just_pressed("mute"):
 		quiet = not quiet
 		sound.set_quiet(quiet)
+	for action: String in _race_held.duplicate():
+		if not Input.is_action_pressed(action):
+			_race_held.erase(action)
+	if race != null and not Input.is_action_just_pressed("retry"):
+		_step_race(dt)
+		return
+	scenery.queue_redraw()
+	chief.queue_redraw()
 	var boss_retry := game.can_retry_boss()
 	var assisted_retry := (game.can_accept_street_assistance() or game.can_accept_boss_assistance()) \
 		and Input.is_action_just_pressed("interact")
@@ -145,6 +175,9 @@ func _physics_process(dt: float) -> void:
 		elif retry:
 			game.retry_checkpoint(assisted_retry)
 		else:
+			if race != null:
+				_leave_race()
+			race_won = false
 			game.reset()
 			run_time = 0.0
 			failed_attempt_time = 0.0
@@ -195,6 +228,11 @@ func _physics_process(dt: float) -> void:
 			if Input.is_action_pressed(action):
 				return
 		wait_for_release = false
+	if not _race_held.is_empty():
+		return
+	if not shopping and _near_river_bench() and Input.is_action_just_pressed("interact"):
+		_enter_race()
+		return
 	if game.state == "won":
 		ending_time += dt
 	elif game.started and game.state != "lost":
@@ -432,6 +470,93 @@ func _update_chapter_boss_sound(previous_phase: String, previous_feedback: int, 
 	sound.set_chapter_boss_mix(battle.tier, ultimate_warning, health, dt)
 
 
+func _near_river_bench() -> bool:
+	return game.stage == RIVER_STOP and game.state == "rest" and game.hero.height == 0.0 \
+		and game.hero.pos.x >= 110.0 and game.hero.pos.x <= 230.0
+
+
+func _clear_race_input() -> void:
+	_attack_tap = ""
+	for action: String in buffered:
+		buffered[action] = 0.0
+	_race_held.clear()
+	for action: String in RACE_KEYS:
+		if Input.is_action_pressed(action):
+			_race_held.append(action)
+
+
+func _race_pressed(action: String) -> bool:
+	return action not in _race_held and Input.is_action_pressed(action)
+
+
+func _race_tapped(action: String) -> bool:
+	return action not in _race_held and Input.is_action_just_pressed(action)
+
+
+func _enter_race() -> void:
+	_race_view.attach(self)
+	race = Race.new()
+	race_album = race_won
+	_clear_race_input()
+	sound.set_paused(true)
+	scenery.visible = false
+	chief.visible = false
+
+
+func _leave_race() -> void:
+	_race_audio.stop()
+	race = null
+	race_album = false
+	_clear_race_input()
+	sound.set_paused(false)
+	scenery.visible = true
+	chief.visible = true
+	scenery.queue_redraw()
+	chief.queue_redraw()
+
+
+func _step_race(dt: float) -> void:
+	if Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("back"):
+		paused = not paused
+		_clear_race_input()
+		if not paused:
+			# A release while the race was paused cannot award a drift boost.
+			race.p.drift = 0.0
+			race.p.charge = 0.0
+		_race_audio.update(race, true)
+		return
+	if paused:
+		return
+	if _race_tapped("return_to_shop") or (race_album and _race_tapped("interact")):
+		_leave_race()
+		return
+	if _race_tapped("race_reduced"):
+		race_reduced = not race_reduced
+	if (race_album or race.mode == "finish") and _race_tapped("checkpoint"):
+		race_album = false
+		_race_audio.stop()
+		race.start()
+		_clear_race_input()
+	elif race_album:
+		return
+	elif race.mode == "finish" and race.position == 1 and _race_tapped("interact"):
+		race_album = true
+		_clear_race_input()
+		_race_audio.stop()
+		return
+	elif race.mode == "ready" and _race_tapped("punch"):
+		race.start()
+	else:
+		var was_finished := race.mode == "finish"
+		var steer := float(_race_pressed("east")) - float(_race_pressed("west"))
+		race.step(dt, steer, _race_pressed("punch"), _race_pressed("kick"),
+			_race_pressed("race_drift"), _race_tapped("hop"))
+		if not was_finished and race.mode == "finish":
+			race_won = race_won or race.position == 1
+			_clear_race_input()
+	_race_audio.update(race, false)
+
+
 func _near_stall() -> bool:
 	return game.state == "rest" and absf(game.hero.pos.x - STALL_X) <= 180
 
@@ -498,7 +623,9 @@ func _draw_scenery() -> void:
 		DistrictView.draw(scenery, game.stage, roundf(camera_x) - _shake(), elapsed)
 	elif game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
-		scenery.draw_texture_rect(RIVER if game.stage == 2 else MARKET, rect, false)
+		scenery.draw_texture_rect(RIVER if game.stage == RIVER_STOP else MARKET, rect, false)
+		if game.stage == RIVER_STOP:
+			_draw_river_bench(rect.position.x)
 	else:
 		var index := game.stage - 4
 		var quadrant := OLD_CITY_DISTRICTS.get_size() / 2
@@ -522,7 +649,26 @@ func _draw_scenery() -> void:
 		scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
 		scenery.draw_set_transform(Vector2.ZERO)
 
+func _draw_river_bench(left: float) -> void:
+	var bench := Vector2(roundf(left + 147.0), 442.0)
+	var shimmer := 0.65 + 0.25 * sin(elapsed * 3.0)
+	var tint := MINT if race_won else GOLD
+	scenery.draw_rect(Rect2(bench - Vector2(98, 9), Vector2(196, 27)), Color(tint, shimmer * 0.15))
+	scenery.draw_line(bench - Vector2(89, 4), bench + Vector2(94, -4), Color(tint, shimmer), 3)
+	var film := Rect2(bench + Vector2(-19, -57), Vector2(38, 27))
+	scenery.draw_rect(film.grow(3), INK)
+	scenery.draw_rect(film, tint)
+	scenery.draw_rect(film.grow(-5), INK)
+	for i in 4:
+		var x := film.position.x + 4 + i * 9
+		scenery.draw_rect(Rect2(x, film.position.y + 1, 3, 2), INK)
+		scenery.draw_rect(Rect2(x, film.end.y - 3, 3, 2), INK)
+
+
 func _draw() -> void:
+	if race != null:
+		_race_view.draw(self, font, race, paused, race_album, race_reduced)
+		return
 	if game.state == "won" and ending_time >= EndingView.CUT:
 		EndingView.draw_full(self, font, ending_time, run_time, game.enemies_defeated, game.deaths, game.cash)
 		if paused:
@@ -733,7 +879,10 @@ func _hud() -> void:
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
 		_right("往%s  →" % Route.STOPS[Route.next_stage(game.stage)].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
-		_center("靠近單車按 E 買小吃，或直接往右前進", 694, 22)
+		var rest_hint := "靠近單車按 E 買小吃，或直接往右前進"
+		if _near_river_bench():
+			rest_hint = "E  看紀念圖　 →  繼續" if race_won else "E  看底片　 →  繼續"
+		_center(rest_hint, 694, 22)
 	if not shopping and not paused and game.state not in ["won", "lost"] and visit_time < 4.0:
 		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
 		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
