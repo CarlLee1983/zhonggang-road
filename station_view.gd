@@ -5,6 +5,7 @@ const MachineFx = preload("res://mob_machine_fx.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
+const StationHumansView = preload("res://station_humans_view.gd")
 const Station = preload("res://station.gd")
 const GroundFx = preload("res://ground_fx.gd")
 const DistrictView = preload("res://district_view.gd")
@@ -42,15 +43,17 @@ func evade(feet: Vector2, direction: int) -> void:
 	_evade_time = 0.24
 
 
-func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool) -> void:
-	bursts.append({"feet": feet, "kind": kind, "direction": direction, "style": style, "elite": elite, "age": 0.0})
+func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool, stop := -1) -> void:
+	var station_human := StationHumansView.applies(stop, kind)
+	bursts.append({"station_human": station_human, "duration": StationHumansView.DEFEAT_TIME if station_human else BURST_LENGTH,
+		"feet": feet, "kind": kind, "direction": direction, "style": style, "elite": elite, "age": 0.0})
 
 
 func tick(dt: float) -> void:
 	_evade_time = maxf(0.0, _evade_time - dt)
 	for i in range(bursts.size() - 1, -1, -1):
 		bursts[i].age += dt
-		if bursts[i].age >= BURST_LENGTH:
+		if bursts[i].age >= bursts[i].duration:
 			bursts.remove_at(i)
 
 
@@ -336,6 +339,9 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.station_human:
+			StationHumansView.defeat(canvas, feet - Vector2(left, 0), burst.kind, burst.style, direction, burst.age)
+			continue
 		var origin := feet + Vector2(direction * 126 * age - left, -sin(age * PI) * 106 - 25)
 		canvas.draw_set_transform(origin.round(), direction * age * 1.9, Vector2(-direction, 1))
 		var tint := Color(1.0, 0.83, 0.70, 1.0 - age)

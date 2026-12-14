@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Combat = preload("res://combat.gd")
+const StationHumansView = preload("res://station_humans_view.gd")
 const Station = preload("res://station.gd")
 const GroundFx = preload("res://ground_fx.gd")
 const LocalHumansView = preload("res://local_humans_view.gd")
@@ -29,7 +30,10 @@ static func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: f
 	BossVfx.draw(canvas, MachineFx.SHEET, center, frame, facing, 0.0, Vector2.ONE, Color("8cdfff"))
 
 
-static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1) -> void:
+	if StationHumansView.applies(stop, foe.kind):
+		StationHumansView.draw(canvas, feet, foe, time)
+		return
 	if foe.kind == Station.PEARL_KIND:
 		PearlSealerView.draw(canvas, feet, foe.facing, foe.pose, foe._pose_time, time, Combat.street_attack("pearl"))
 		MachineFx.draw(canvas, feet, foe.kind, foe.facing, foe.pose, foe._pose_time, time, foe.street_move, foe.elite)

@@ -491,7 +491,7 @@ func _physics_process(dt: float) -> void:
 					away = 1 if targets[i].pos.x >= game.hero.pos.x else -1
 				else:
 					sound.cue("station_defeat")
-				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite)
+				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage)
 	if game.hero.hp < hp:
 		_kick_landed = false
 		buffered.punch = maxf(0.0, buffered.punch - _kick_buffer_extension)
@@ -956,7 +956,7 @@ func _draw() -> void:
 			_draw_punch_power(fighter.pos.round() - offset)
 		elif fighter.kind in [1, 2]:
 			var feet := fighter.pos - offset
-			StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
+			StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed, game.stage)
 			if fighter.has_armor():
 				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			var bar := feet + Vector2(-38, -187)
