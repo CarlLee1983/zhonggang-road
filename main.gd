@@ -788,15 +788,7 @@ func _draw_scenery() -> void:
 		if game.station.active:
 			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
 		for enemy: Combat.Fighter in game.enemies:
-			if enemy.kind >= Station.PATROL_KIND:
-				StreetEnemiesView.draw_floor(scenery, enemy, left, game.station, elapsed)
-			elif enemy.pose == "warn":
-				station_view.warning(scenery, enemy.pos, left, enemy.facing, enemy.kind, enemy.street_move,
-					Combat.street_attack(enemy.street_move), game.station.enemy_right,
-					game.station.enemy_left)
-				if enemy._style == "heavy":
-					var charge := 1.0 - enemy._pose_time / float(Combat.STATION_ROLES.heavy.warn)
-					station_view.heavy_debris(scenery, enemy.pos - Vector2(left, 0), charge)
+			StreetEnemiesView.draw_floor(scenery, enemy, left)
 			StreetEnemiesView.draw_contact(scenery, enemy, left)
 		return
 	if game.stage >= 8:
@@ -945,7 +937,7 @@ func _draw() -> void:
 			if fighter.kind >= Station.PATROL_KIND:
 				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
 				if fighter.has_armor():
-					station_view.armor_sparks(self, feet, fighter.facing, elapsed)
+					StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			else:
 				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move, fighter._boxes_left)
 			var bar := feet + Vector2(-39, -159)
@@ -966,7 +958,7 @@ func _draw() -> void:
 			var feet := fighter.pos - offset
 			StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
 			if fighter.has_armor():
-				station_view.armor_sparks(self, feet, fighter.facing, elapsed)
+				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			var bar := feet + Vector2(-38, -187)
 			draw_rect(Rect2(bar, Vector2(76, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * fighter.hp / fighter.max_hp, 7)), Color("ff644b"))

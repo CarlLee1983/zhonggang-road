@@ -5,8 +5,9 @@ const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
 const StationView = preload("res://station_view.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
-const CELL := Vector2i(400, 244)
-const CELL_FEET := Vector2i(CELL.x / 2, CELL.y - 19)
+# Leave space for the full 90 px pulse radius below the feet.
+const CELL := Vector2i(400, 324)
+const CELL_FEET := Vector2i(CELL.x / 2, CELL.y - 99)
 const COLUMNS := 6
 const DT := 1.0 / 60.0
 const DRIVE_SAMPLE := 0.08
@@ -21,9 +22,8 @@ var _spawn_styles: Dictionary = {}
 var _keys: Array = []
 var _time := 0.0
 var _failures := 0
-var _lane_foe: Combat.Fighter
-var _lane_station := Station.new(13)
-var _lane_camera_x := 0.0
+var _floor_foe: Combat.Fighter
+var _floor_camera_x := 0.0
 var _quake_pos := Vector2.ZERO
 var _quake_facing := 0
 var _pearl_foe: Combat.Fighter
@@ -87,6 +87,8 @@ func _run() -> void:
 	_check_machine_surfaces(idle, "idle")
 	_check_machine_surfaces(warning, "wind-up")
 	var attack := await _check_attacks(idle)
+	_check_attack_pixels(idle, warning, attack)
+	await _check_contact()
 	await _check_elite_loader_throw(attack)
 	await _check_loader_fork_travel()
 	await _check_canopy_reach()
@@ -109,13 +111,11 @@ func _run() -> void:
 		_expect(defeat.save_png(arguments[0] + "-defeat.png") == OK, "writes defeat contact sheet")
 		print(_keys)
 	await _check_pearl_spray()
-	await _check_pearl_lane()
-	await _check_charge_lane()
+	await _check_clear_windup_floor()
 	await _check_quake_front()
 	await _check_broadcast_ripple()
-	await _check_early_lanes()
 	await _check_cargo_handoff()
-	print("Mob visuals: %d wave variants, %d silhouettes, movement, attack and defeat, guard, facing and floor warnings, %d failures"
+	print("Mob visuals: %d wave variants, %d silhouettes, movement, attack and defeat, guard, facing and clear wind-up floors, %d failures"
 		% [_spawn_styles.size(), _keys.size(), _failures])
 	quit(int(_failures > 0))
 
@@ -142,25 +142,33 @@ func _add_spawn(spawn: Array) -> void:
 
 
 func _check_attacks(idle: Image) -> Image:
+	# Show each move on its release frame, matching Combat's pose countdowns.
 	for foe: Combat.Fighter in _cases.values():
 		match foe.street_move:
 			"loader":
 				foe.pose = "throw"
+				foe._pose_time = Station.BOX_INTERVAL
 			"dash", "skater", "tow", "gurney", "courier":
 				foe.pose = "charge"
+				foe._pose_time = Combat.charge_time(foe)
 			"broadcast":
 				foe.pose = "broadcast"
+				foe._pose_time = 0.42
 			"container":
 				foe.pose = "quake"
+				foe._pose_time = 0.45
 			"pulse":
 				foe.pose = "pulse"
+				foe._pose_time = 0.38
 			"stall":
 				foe.pose = "canopy"
+				foe._pose_time = 0.84
 			_:
 				foe.pose = "punch"
+				foe._pose_time = 0.22
 		if foe.kind == Station.CART_KIND:
 			foe.pose = "charge"
-		foe._pose_time = 0.19
+			foe._pose_time = Combat.charge_time(foe)
 	var image := await _image()
 	_check_machine_surfaces(image, "attack")
 	for i in _keys.size():
@@ -169,6 +177,52 @@ func _check_attacks(idle: Image) -> Image:
 			_expect(hash(image.get_region(_portrait(i)).get_data()) != hash(idle.get_region(_portrait(i)).get_data()),
 				"%s changes visibly while attacking" % _keys[i])
 	return image
+
+
+func _check_attack_pixels(idle: Image, warning: Image, attack: Image) -> void:
+	# Isolate the opaque highlights so a change of body pose alone cannot pass.
+	var highlights := {"01": Color("fff8d6"), "09": Color("fff5bd")}
+	for key in highlights:
+		var portrait := _portrait(_keys.find(key))
+		var color: Color = highlights[key]
+		var baseline := _highlight_blocks(idle.get_region(portrait), color)
+		_expect(_highlight_blocks(warning.get_region(portrait), color) >= baseline + 3,
+			"%s wind-up shows pixel highlights" % key)
+		_expect(_highlight_blocks(attack.get_region(portrait), color) >= baseline + 3,
+			"%s strike shows pixel highlights" % key)
+
+
+func _highlight_blocks(tile: Image, color: Color) -> int:
+	var blocks := 0
+	var target := color.to_rgba32()
+	for y in tile.get_height() - 1:
+		for x in tile.get_width() - 1:
+			if tile.get_pixel(x, y).to_rgba32() == target and tile.get_pixel(x + 1, y).to_rgba32() == target \
+					and tile.get_pixel(x, y + 1).to_rgba32() == target and tile.get_pixel(x + 1, y + 1).to_rgba32() == target:
+				blocks += 1
+	return blocks
+
+
+func _check_contact() -> void:
+	_floor_foe = Combat.Fighter.new(Vector2(820, 100), 90, 1, 1, "melee")
+	_floor_foe.pose = "punch"
+	_floor_foe._pose_time = 0.19
+	_floor_camera_x = 500.0
+	var right := await _image()
+	var bounds := right.get_used_rect()
+	_expect(bounds.has_area() and Rect2i(160, 60, 160, 80).encloses(bounds),
+		"strike kicks up dust behind the camera-relative feet")
+	_floor_foe.facing = -1
+	_floor_camera_x = 400.0
+	var left := await _image()
+	var reflected := left.get_region(Rect2i(420, 60, 160, 80))
+	reflected.flip_x()
+	_expect(right.get_region(Rect2i(160, 60, 160, 80)).get_data() == reflected.get_data(),
+		"strike dust mirrors around the feet as the camera moves")
+	_floor_foe._pose_time = 0.02
+	_expect(not (await _image()).get_used_rect().has_area(), "strike dust clears before recovery")
+	_floor_foe = null
+	_floor_camera_x = 0.0
 
 
 func _check_elite_loader_throw(forks: Image) -> void:
@@ -992,67 +1046,39 @@ func _press_bottom(image: Image, feet: Vector2i, facing: int) -> int:
 	return bottom
 
 
-func _check_pearl_lane() -> void:
-	var feet := Vector2i(320, 100)
-	_lane_foe = Combat.Fighter.new(Vector2(feet), 86, Station.PEARL_KIND, 1, "pearl")
-	_lane_foe.pose = "warn"
-	_lane_foe.street_move = "pearl"
-	for facing in [1, -1]:
-		_lane_foe.facing = facing
-		_lane_foe._pose_time = 0.85
-		_time = 0.0
-		var early := await _image()
-		_lane_foe._pose_time = 0.07
-		_time = 0.27
-		var late := await _image()
-		var expected := Rect2i(feet.x + (76 if facing == 1 else -252), feet.y - 34, 176, 68)
-		_expect(early.get_used_rect() == expected,
-			"pearl warning facing %d spans its 76–252 px reach and 68 px lane" % facing)
-		_expect(early.get_data() == late.get_data(), "pearl warning facing %d stays locked during wind-up" % facing)
-		_expect_lane_art(early, expected, "pearl facing %d" % facing)
-	_lane_foe = null
-
-
-func _check_charge_lane() -> void:
-	var feet := Vector2i(600, 100)
-	for sample in [
-		[Station.TOW_KIND, "tow", 25, false], [Station.TOW_KIND, "tow", 25, true],
-		[Station.GURNEY_KIND, "gurney", 25, false], [Station.COURIER_KIND, "courier", 25, false],
-		[Station.CONTAINER_KIND, "container", 64, false],
-	]:
-		var return_pass: bool = sample[3]
-		var lane: int = sample[2]
-		for facing: int in [1, -1]:
-			var label := "%s%s facing %d" % [sample[1], " return" if return_pass else "", facing]
-			_lane_foe = Combat.Fighter.new(Vector2(feet), 100, sample[0], facing, sample[1])
-			_lane_foe.pose = "warn"
-			_lane_foe.street_move = sample[1]
-			_lane_foe.rush_return = return_pass
-			_lane_foe._rush_lane = 145.0
-			var speed := Combat.charge_speed(_lane_foe)
-			var travel := speed * Combat.charge_time(_lane_foe)
-			var back := Station.QUAKE_HALF_WIDTH if sample[1] == "container" else Station.CART_HALF_WIDTH
-			var front := back + (Station.QUAKE_REACH if sample[1] == "container" else travel)
-			var left := roundi(feet.x - (back if facing == 1 else front))
-			var bounds := Rect2i(left, feet.y - lane, roundi(front + back), lane * 2)
-			var rise := PackedInt32Array()
-			if return_pass:
-				for x in range(bounds.position.x, bounds.end.x):
-					var distance := clampf((x + 0.5 - feet.x) * facing, 0.0, travel)
-					rise.append(roundi(minf(45.0, distance * Station.TOW_TURN_SPEED / speed)))
-			var used := bounds
-			if return_pass:
-				used.size.y += 45
-			_time = 0.0
-			_lane_foe._pose_time = 0.45
-			var first := await _image()
-			_time = 0.18
-			_lane_foe._pose_time = 0.09
-			var later := await _image()
-			_expect(first.get_data() == later.get_data(), label + " warning stays fixed through wind-up")
-			_expect(first.get_used_rect() == used, label + " warning matches its hit bounds")
-			_expect_lane_art(first, bounds, label, rise)
-	_lane_foe = null
+func _check_clear_windup_floor() -> void:
+	var original_size := _viewport.size
+	_viewport.size = Vector2i(1100, 240)
+	_floor_camera_x = 300.0
+	for source: Array in _spawn_styles:
+		var kind: int = source[0]
+		var style: String = source[1]
+		_floor_foe = Combat.Fighter.new(Vector2(850, 120), 100, kind, 1, style)
+		_floor_foe.elite = source[2]
+		_floor_foe.pose = "warn"
+		var moves := [style]
+		if _floor_foe.elite:
+			moves.append("forks")
+		if style == "patrol":
+			moves.append("riposte")
+		if style == "tow":
+			moves.append("return")
+		for move: String in moves:
+			_floor_foe.rush_return = move == "return"
+			_floor_foe._rush_lane = 165.0
+			_floor_foe.street_move = style if _floor_foe.rush_return else move
+			var strike := Combat.street_attack(_floor_foe.street_move)
+			var duration := Station.CART_WARN if kind == Station.CART_KIND else float(strike.get("warn", Station.MELEE_WARN))
+			for facing in [-1, 1]:
+				_floor_foe.facing = facing
+				for fraction in [0.85, 0.17]:
+					_floor_foe._pose_time = duration * fraction
+					var frame := await _image()
+					_expect(not frame.get_used_rect().has_area(),
+						"%s move %s facing %d keeps the floor clear at %.2f remaining" % [source, move, facing, fraction])
+	_floor_foe = null
+	_floor_camera_x = 0.0
+	_viewport.size = original_size
 
 
 func _check_quake_front() -> void:
@@ -1076,14 +1102,14 @@ func _check_quake_front() -> void:
 
 
 func _check_broadcast_ripple() -> void:
-	_lane_foe = Combat.Fighter.new(Vector2.ZERO, 100, Station.BROADCAST_KIND, 1, "broadcast")
-	_lane_foe.pose = "broadcast"
+	_floor_foe = Combat.Fighter.new(Vector2.ZERO, 100, Station.BROADCAST_KIND, 1, "broadcast")
+	_floor_foe.pose = "broadcast"
 	for feet: Vector2i in [Vector2i(420, 598), Vector2i(914, 633), Vector2i(1220, 675), Vector2i(1060, 585)]:
-		_lane_foe.pos = Vector2(feet)
-		_lane_foe._pose_time = 0.42
+		_floor_foe.pos = Vector2(feet)
+		_floor_foe._pose_time = 0.42
 		var first := await _image()
 		var start := first.get_used_rect()
-		_lane_foe._pose_time = 0.35
+		_floor_foe._pose_time = 0.35
 		var later := await _image()
 		var spread := later.get_used_rect()
 		_expect(start.size.x >= 3 and start.size.y >= 2 and Rect2i(feet - Vector2i(3, 2), Vector2i(6, 4)).encloses(start),
@@ -1091,107 +1117,14 @@ func _check_broadcast_ripple() -> void:
 		_expect(spread.size.x > start.size.x and spread.size.y > start.size.y
 			and Rect2i(feet - Vector2i(34, 16), Vector2i(68, 32)).encloses(spread),
 			"broadcast ripple expands within range around %s" % feet)
-	_lane_foe = null
-
-
-func _check_early_lanes() -> void:
-	var original_size := _viewport.size
-	_viewport.size = Vector2i(900, 200)
-	var dash_travel := Station.DASH_SPEED * Station.DASH_TIME
-	for sample in [
-		[1, "dash", dash_travel], [2, "dash", dash_travel], [1, "skater", dash_travel],
-		[Station.CART_KIND, "melee", Station.CART_CHARGE_SPEED * Station.CART_CHARGE_TIME],
-		[1, "mummy", 0.0], [2, "shopper", 0.0],
-		[Station.LOADER_KIND, "loader", 0.0], [Station.ELITE_KIND, "loader", 0.0],
-		[Station.ELITE_KIND, "forks", 0.0],
-	]:
-		var kind: int = sample[0]
-		var role: String = sample[1]
-		var travel: float = sample[2]
-		var strike := Combat.street_attack(role)
-		for facing in [1, -1]:
-			# Use different gaps at each boundary so an incorrect side cannot look symmetric.
-			var gap := 17 if facing == 1 else 43
-			for clipped in ([false, true] if travel > 0.0 else [false]):
-				var world_x := 820.0
-				if clipped:
-					world_x = _lane_station.enemy_right - gap if facing == 1 else _lane_station.enemy_left + gap
-				_lane_camera_x = maxf(0.0, world_x - 420.0)
-				_lane_foe = Combat.Fighter.new(Vector2(world_x, 100), 100, kind, facing, role)
-				_lane_foe.street_move = role
-				_lane_foe.pose = "warn"
-				var start := -20.0
-				var end := float(strike.get("reach", 0.0))
-				var lane := float(strike.get("lane", 0.0))
-				if travel > 0.0:
-					start = -Station.CART_HALF_WIDTH
-					end = (gap if clipped else travel) + Station.CART_HALF_WIDTH
-					lane = Station.CART_LANE
-				elif role == "loader":
-					start = Station.BOX_OFFSET - Station.BOX_HALF_WIDTH
-					end = Station.BOX_OFFSET + Station.BOX_RANGE + Station.BOX_HALF_WIDTH
-					lane = Station.BOX_LANE
-				var feet_x := roundi(world_x - _lane_camera_x)
-				var left := roundi(feet_x + (start if facing == 1 else -end))
-				var expected := Rect2i(left, 100 - int(lane), roundi(end - start), int(2.0 * lane))
-				var label := "%02d %s facing %d%s" % [kind, role, facing, " near the boundary" if clipped else ""]
-				await _expect_early_lane(expected, label)
-	_lane_foe = null
-	_lane_camera_x = 0.0
-	_viewport.size = original_size
-
-
-func _expect_early_lane(expected: Rect2i, label: String) -> void:
-	var duration := float(Combat.street_attack(_lane_foe.street_move).get("warn", Station.CART_WARN))
-	_lane_foe._pose_time = duration * 0.85
-	_time = 0.08
-	var first := await _image()
-	_lane_foe._pose_time = duration * 0.17
-	_time = 0.42
-	var later := await _image()
-	_expect(first.get_used_rect() == expected,
-		"%s warning matches hit bounds %s (got %s)" % [label, expected, first.get_used_rect()])
-	_expect(first.get_data() == later.get_data(), "%s warning stays fixed through wind-up" % label)
-	_expect_lane_art(first, expected, label)
-
-
-func _expect_lane_art(image: Image, bounds: Rect2i, label: String, rise := PackedInt32Array()) -> void:
-	var filled := true
-	var continuous := true
-	var follows_lane := true
-	var interior := bounds.grow(-4)
-	var center := interior.get_center()
-	if not rise.is_empty():
-		center.y += rise[center.x - bounds.position.x]
-	var reference := image.get_pixelv(center)
-	var different := 0
-	for x in range(interior.position.x, interior.end.x):
-		var offset_y := 0 if rise.is_empty() else rise[x - bounds.position.x]
-		var top := bounds.position.y + offset_y
-		var bottom := bounds.end.y + offset_y
-		var upper_edge := 0.0
-		var lower_edge := 0.0
-		for offset in range(4):
-			upper_edge = maxf(upper_edge, image.get_pixel(x, top + offset).a)
-			lower_edge = maxf(lower_edge, image.get_pixel(x, bottom - 1 - offset).a)
-		continuous = continuous and minf(upper_edge, lower_edge) >= 0.15
-		if not rise.is_empty():
-			# A subpixel slope can round either way. A filled-in safe corner cannot.
-			follows_lane = follows_lane and image.get_pixel(x, top - 2).a == 0.0 \
-				and image.get_pixel(x, bottom + 1).a == 0.0
-		for y in range(interior.position.y + offset_y, interior.end.y + offset_y):
-			var pixel := image.get_pixel(x, y)
-			filled = filled and pixel.a >= 0.08
-			if absf(pixel.a - reference.a) >= 0.03 or absf(pixel.get_luminance() * pixel.a
-					- reference.get_luminance() * reference.a) >= 0.03:
-				different += 1
-	_expect(filled, label + " warning has an unbroken shaded interior")
-	_expect(continuous and follows_lane, label + " warning keeps both sides of the hit lane readable")
-	_expect(different >= interior.get_area() * 0.08,
-		label + " warning has visibly layered color across its interior")
+	_floor_foe = null
 
 
 func _draw_mobs() -> void:
+	if _floor_foe != null:
+		StreetEnemiesView.draw_floor(_canvas, _floor_foe, _floor_camera_x)
+		StreetEnemiesView.draw_contact(_canvas, _floor_foe, _floor_camera_x)
+		return
 	if _quake_facing != 0:
 		StreetEnemiesView.quake(_canvas, _quake_pos, _quake_facing, _time)
 		return
@@ -1206,13 +1139,6 @@ func _draw_mobs() -> void:
 		return
 	if _pearl_foe != null:
 		StreetEnemiesView.draw_enemy(_canvas, _pearl_foe.pos, _pearl_foe, _time)
-		return
-	if _lane_foe != null:
-		if _lane_foe.kind >= Station.PATROL_KIND:
-			StreetEnemiesView.draw_floor(_canvas, _lane_foe, _lane_camera_x, _lane_station, _time)
-		elif _lane_foe.pose == "warn":
-			_station_view.warning(_canvas, _lane_foe.pos, _lane_camera_x, _lane_foe.facing, _lane_foe.kind,
-				_lane_foe.street_move, Combat.street_attack(_lane_foe.street_move), _lane_station.enemy_right, _lane_station.enemy_left)
 		return
 	for i in _keys.size():
 		var foe: Combat.Fighter = _cases[_keys[i]]
@@ -1245,7 +1171,7 @@ func _cell(index: int) -> Vector2i:
 
 
 func _portrait(index: int) -> Rect2i:
-	return Rect2i(_cell(index), Vector2i(CELL.x, CELL.y - 33))
+	return Rect2i(_cell(index), Vector2i(CELL.x, CELL_FEET.y - 14))
 
 
 func _image() -> Image:

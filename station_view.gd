@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Combat = preload("res://combat.gd")
+const MachineFx = preload("res://mob_machine_fx.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
@@ -96,38 +97,6 @@ func gate(canvas: CanvasItem, x: float, time: float) -> void:
 		canvas.draw_rect(Rect2(x, y, 9, 4), Color(GOLD, opacity))
 
 
-func warning(canvas: CanvasItem, world_feet: Vector2, left: float, facing: int, kind: int, role: String, strike: Dictionary, right := Station.ENEMY_RIGHT, enemy_left := Station.START_X) -> void:
-	var feet := world_feet - Vector2(left, 0)
-	if kind == Station.SPEAKER_KIND:
-		GroundFx.disc(canvas, feet, Station.PULSE_RADII, MINT)
-		return
-	if role == "loader":
-		_cargo_warning(canvas, feet, facing)
-		return
-	var is_cart := kind == Station.CART_KIND
-	var charging := is_cart or role == "dash" or strike.has("rush")
-	var front := float(strike.get("reach", Station.MELEE_REACH))
-	if charging:
-		var travel := float(strike.rush) * float(strike.duration) if strike.has("rush") else -1.0
-		front = Station.charge_distance(world_feet.x, facing, kind, right, enemy_left, travel) + Station.CART_HALF_WIDTH
-	var rear := Station.CART_HALF_WIDTH if charging else 20.0
-	var lane := Station.CART_LANE if charging else float(strike.get("lane", Station.MELEE_LANE))
-	var x := feet.round().x - (rear if facing > 0 else front)
-	var area := Rect2(x, feet.round().y - lane, front + rear, lane * 2)
-	var tint := Color("ff934e") if charging else Color("ff634b")
-	var style := GroundFx.IMPACT if role in ["heavy", "stall", "forks"] else GroundFx.SWIPE
-	GroundFx.lane(canvas, area, tint, GroundFx.RUSH if charging else style, facing)
-
-
-func _cargo_warning(canvas: CanvasItem, feet: Vector2, facing: int) -> void:
-	var start := Station.BOX_OFFSET - Station.BOX_HALF_WIDTH
-	var length := Station.BOX_RANGE + Station.BOX_HALF_WIDTH * 2.0
-	var lane := Station.BOX_LANE
-	var x := feet.round().x + (start if facing > 0 else -start - length)
-	var area := Rect2(x, feet.round().y - lane, length, lane * 2)
-	GroundFx.lane(canvas, area, Color("ffba73"), GroundFx.RUSH, facing)
-
-
 func cargo(canvas: CanvasItem, feet: Vector2, direction: int, time: float, distance := 0.0,
 		jump: HeroView.Silhouette = null) -> void:
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 6.0 / Station.BOX_HALF_WIDTH))
@@ -175,42 +144,17 @@ func _draw_uncovered(canvas: CanvasItem, jump: HeroView.Silhouette, area: Rect2,
 			start = x + 1
 
 
-func heavy_debris(canvas: CanvasItem, feet: Vector2, charge: float) -> void:
-	for i in 8:
-		var side := -1 if i % 2 == 0 else 1
-		var lift := sin(charge * PI * 0.86) * (12.0 + 5.0 * (i % 3))
-		var grounded := (feet + Vector2(side * (16.0 + i * 6.0), (i % 3) * 5.0)).round()
-		var point := grounded + Vector2(side * charge * 13.0, -lift).round()
-		var size := 5.0 + 2.0 * (i % 3)
-		canvas.draw_colored_polygon(PackedVector2Array([
-			grounded, grounded + Vector2(size * 0.56, -2), grounded + Vector2(size, 1),
-			grounded + Vector2(size * 0.35, 4),
-		]), Color(INK, 0.65))
-		canvas.draw_polygon(PackedVector2Array([
-			point, point + Vector2(size * 0.64, -3), point + Vector2(size, 1),
-			point + Vector2(size * 0.35, 5),
-		]), PackedColorArray([Color("8c747d"), Color("d9baa2"), Color("5b414c"), Color("513542")]))
-
-
-func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
-	var center := feet + Vector2(69 * facing, -106)
-	for i in 8:
-		var ray := Vector2.RIGHT.rotated(TAU * i / 8.0 + PI / 8.0)
-		var flight := fposmod(time * 38.0 + i * 7.0, 13.0)
-		var inner := (center + ray * (13.0 + flight)).round()
-		var outer := (center + ray * (32.0 + flight)).round()
-		canvas.draw_line(inner, outer, INK, 6.0)
-		canvas.draw_line(inner, outer, Color("9fdcf7"), 3.0)
-		canvas.draw_rect(Rect2(outer - Vector2(2, 2), Vector2(4, 4)), Color.WHITE)
-
-
 func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose: String, remaining: float, time: float, street_move: String, boxes_left := 0) -> void:
 	if kind in [Station.LOADER_KIND, Station.ELITE_KIND]:
 		_loader(canvas, feet, kind == Station.ELITE_KIND, facing, pose, remaining, time, street_move, boxes_left)
-		return
-	if kind == Station.CART_KIND:
+	elif kind == Station.CART_KIND:
 		cart(canvas, feet, facing, pose, time)
-		return
+	else:
+		_speaker_or_stall(canvas, feet, kind, facing, pose, remaining, time)
+	MachineFx.draw(canvas, feet, kind, facing, pose, remaining, time, street_move, kind == Station.ELITE_KIND)
+
+
+func _speaker_or_stall(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose: String, remaining: float, time: float) -> void:
 	var speaker := kind == Station.SPEAKER_KIND
 	var warning_now := pose == "warn"
 	var attacking := pose in ["pulse", "canopy"]
@@ -319,16 +263,7 @@ func _loader(canvas: CanvasItem, feet: Vector2, elite: bool, facing: int, pose: 
 	if carrying:
 		var tray := StreetMachineView.tray_height(elite, raised)
 		canvas.draw_texture(PARCEL, Vector2(Station.BOX_OFFSET, roundf(tray) - PARCEL_HALF.y) - PARCEL_HALF)
-	if pose == "throw":
-		for i in 4:
-			canvas.draw_rect(Rect2(45 + i * 12, -26 - i * 4, 9, 3), SMOKE)
-	elif pose == "punch" and forks:
-		var strike_height := StreetMachineView.tray_height(elite, raised) - 8.0
-		for i in 4:
-			canvas.draw_rect(Rect2(71 + reach + 11 * i, strike_height - 3 * i, 13, 3), GOLD)
 	canvas.draw_set_transform(Vector2.ZERO)
-	if tell and forks:
-		heavy_debris(canvas, feet, windup)
 
 
 func _draw_local_texture(canvas: CanvasItem, kind: int, tint: Color, elite := false) -> void:
@@ -352,20 +287,6 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 	var warning_now := pose == "warn"
 	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
 	canvas.draw_circle(Vector2.ZERO, 68, Color("151126aa"))
-	canvas.draw_set_transform(feet)
-	if charging:
-		for i in 5:
-			var phase := fposmod(time * 9.0 + i / 5.0, 1.0)
-			var site := Vector2((-53 - phase * 74) * facing, -phase * 32 - i * 2).round()
-			var size := 4.0 + phase * 10.0
-			var dust := PackedVector2Array([site, site + Vector2(-facing * size, -size * 0.30),
-				site + Vector2(-facing * size * 2.5, -size * 0.14),
-				site + Vector2(-facing * size * 0.84, size * 0.39)])
-			var opacity := 1.0 - phase
-			canvas.draw_polygon(dust, PackedColorArray([
-				Color(SMOKE, 0.76 * opacity), Color(SMOKE, 0.60 * opacity),
-				Color(SMOKE, 0.0), Color(GOLD, 0.37 * opacity),
-			]))
 	# The source gutter contains faint stray pixels above the actual handle.
 	var frame := Rect2(0, 170, CART.get_width(), CART.get_height() - 170)
 	var scale := 184.0 / CART.get_width()

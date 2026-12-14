@@ -11,11 +11,8 @@ const FIRE_FRAMES := 4
 const FIRE_TIME := 0.22
 
 const INK := Color("24172b")
-const CREAM := Color("ffdfa9")
-const MILK := Color("fff3d5")
-const CARAMEL := Color("a85c46")
-const BRASS := Color("d69258")
-const COCOA := Color("623748")
+const BossVfx = preload("res://boss_vfx.gd")
+const CONTACT := preload("res://assets/fx/mob_contact_vfx.png")
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, remaining: float, time: float, strike: Dictionary) -> void:
@@ -43,10 +40,14 @@ static func draw(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, r
 			tint = Color("ffd2d0")
 	canvas.draw_set_transform(feet.round() + Vector2(shift * facing, 0), tilt * facing, Vector2(facing, 1))
 	_draw_frame(canvas, frame, tint)
-	if release > 0.0:
-		canvas.draw_set_transform(feet, 0, Vector2(facing, 1))
-		_spray(canvas, release, float(strike["min_reach"]), float(strike["reach"]), float(strike["lane"]))
 	canvas.draw_set_transform(Vector2.ZERO)
+	if release > 0.0:
+		# The full lane is struck immediately. Later cells only disperse the pearls.
+		var start := float(strike.min_reach)
+		var end := float(strike.reach)
+		var center := feet + Vector2((start + end) * 0.5 * facing, -55)
+		var scale := Vector2((end - start) / 176.0, float(strike.lane) / 34.0)
+		BossVfx.draw(canvas, CONTACT, center, 12 + frame - FIRE_START, facing, 0.0, scale)
 
 
 static func texture(canvas: CanvasItem, tint: Color) -> void:
@@ -56,30 +57,3 @@ static func texture(canvas: CanvasItem, tint: Color) -> void:
 static func _draw_frame(canvas: CanvasItem, frame: int, tint: Color) -> void:
 	var cell := Vector2(frame % COLUMNS, floori(float(frame) / COLUMNS))
 	canvas.draw_texture_rect_region(ATLAS, Rect2(FRAME_ORIGIN, FRAME_SIZE), Rect2(cell * FRAME_SIZE, FRAME_SIZE), tint)
-
-
-static func _spray(canvas: CanvasItem, release: float, start: float, end: float, lane: float) -> void:
-	# The hit is resolved at release. Show the full spread immediately, then let it disperse.
-	var fade := smoothstep(0.0, 0.35, release)
-	var drift := 1.0 - release
-	for i in 23:
-		var coverage := i / 22.0
-		var spread := ((i * 7) % 13 - 6) / 6.0
-		var size := 1.3 + 0.3 * float(i % 3 == 0)
-		var edge := end - ceilf(size * 5.0)
-		var x := minf(edge, lerpf(start + 26.0, edge, coverage) + drift * 20.0)
-		var y := -55.0 + spread * lane * lerpf(0.14, 0.9, coverage) + drift * drift * 15.0
-		var point := Vector2(x, y).round()
-		_bead(canvas, point, size, Color(1.0, 1.0, 1.0, fade))
-		canvas.draw_rect(Rect2(point + Vector2(-10, -2), Vector2(3, 2)), Color(MILK, fade * 0.85))
-	canvas.draw_rect(Rect2(start + 14, -63, 10, 13), Color(CREAM, release))
-	canvas.draw_rect(Rect2(start + 19, -60, 12, 6), Color(MILK, release))
-
-
-static func _bead(canvas: CanvasItem, point: Vector2, size: float, tint: Color) -> void:
-	canvas.draw_rect(Rect2(point + Vector2(-5, -3) * size, Vector2(10, 6) * size), INK * tint)
-	canvas.draw_rect(Rect2(point + Vector2(-3, -5) * size, Vector2(6, 10) * size), INK * tint)
-	canvas.draw_rect(Rect2(point + Vector2(-3, -3) * size, Vector2(6, 6) * size), COCOA * tint)
-	canvas.draw_rect(Rect2(point + Vector2(0, 2) * size, Vector2(3, 2) * size), CARAMEL * tint)
-	canvas.draw_rect(Rect2(point + Vector2(-3, -3) * size, Vector2(4, 2) * size), BRASS * tint)
-	canvas.draw_rect(Rect2(point + Vector2(-2, -3) * size, Vector2(2, 2) * size), MILK * tint)

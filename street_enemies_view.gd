@@ -12,13 +12,10 @@ const IVORY := Color("fff2d2")
 const MINT := Color("79ffee")
 const ELITE_PINK := Color("ff9bea")
 const EMBER := Color("ff9f73")
-const AMBER := Color("ffc47a")
-const QUAKE_KNOTS := [
-	Vector2(-1.0, -0.30), Vector2(-0.81, -0.38), Vector2(-0.57, 0.23),
-	Vector2(-0.42, 0.08), Vector2(-0.23, 0.62), Vector2(-0.06, 0.40),
-	Vector2(0.17, 0.78), Vector2(0.32, 0.31), Vector2(0.58, 0.43),
-	Vector2(0.78, -0.09), Vector2(1.0, -0.32),
-]
+const HumanFx = preload("res://mob_human_fx.gd")
+const MachineFx = preload("res://mob_machine_fx.gd")
+const BossVfx = preload("res://boss_vfx.gd")
+const CONTACT := preload("res://assets/fx/mob_contact_vfx.png")
 
 
 static func boost(canvas: CanvasItem, feet: Vector2, time: float) -> void:
@@ -26,9 +23,16 @@ static func boost(canvas: CanvasItem, feet: Vector2, time: float) -> void:
 	GroundFx.ripple(canvas, feet.round(), Vector2(69, 17), Color(MINT, 0.74), phase)
 
 
+static func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
+	var center := feet + Vector2(-22 * facing, -80)
+	var frame := 8 + posmod(floori(time * 16.0), 2)
+	BossVfx.draw(canvas, MachineFx.SHEET, center, frame, facing, 0.0, Vector2.ONE, Color("8cdfff"))
+
+
 static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
 	if foe.kind == Station.PEARL_KIND:
 		PearlSealerView.draw(canvas, feet, foe.facing, foe.pose, foe._pose_time, time, Combat.street_attack("pearl"))
+		MachineFx.draw(canvas, feet, foe.kind, foe.facing, foe.pose, foe._pose_time, time, foe.street_move, foe.elite)
 		return
 	if foe.kind < Station.CART_KIND:
 		_draw_human(canvas, feet, foe, time)
@@ -111,10 +115,8 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 	canvas.draw_set_transform(feet.round() + Vector2(0, lift), 0.0, Vector2(foe.facing, 1))
 	StreetMachineView.drive(canvas, foe.kind, tint, foe.elite, -spin if reverse else spin, load, hinge)
 	_machine_signal(canvas, foe, time, moving, load)
-	if foe.pose == "punch":
-		for i in 4:
-			canvas.draw_rect(Rect2(62 + i * 15, -52 - i * 4, 15, 6), IVORY if i == 0 else GOLD)
 	canvas.draw_set_transform(Vector2.ZERO)
+	MachineFx.draw(canvas, feet, foe.kind, foe.facing, foe.pose, foe._pose_time, time, foe.street_move, foe.elite)
 
 
 static func _machine_signal(canvas: CanvasItem, foe: Combat.Fighter, time: float, moving: bool, load: float) -> void:
@@ -167,15 +169,17 @@ static func _draw_human(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, 
 	if foe.pose == "hurt":
 		tint = Color("ffb9a2") if local_style else Color(1.5, 0.62, 0.62, 0.8)
 	canvas.draw_set_transform(feet.round(), 0.0, Vector2(foe.facing, 1))
-	LocalHumansView.draw(canvas, foe.kind, foe._style, LocalHumansView.pose_frame(foe, time), tint)
+	var frame := LocalHumansView.pose_frame(foe, time)
+	LocalHumansView.draw(canvas, foe.kind, foe._style, frame, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
+	HumanFx.draw(canvas, feet, foe, frame)
 
 
 static func human_texture(canvas: CanvasItem, kind: int, style: String, age: float, tint: Color) -> void:
 	LocalHumansView.draw(canvas, kind, style, LocalHumansView.defeat_frame(age), tint)
 
 
-static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float, station: Station, _time: float) -> void:
+static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:
 	var feet := (foe.pos - Vector2(left, 0)).round()
 	if foe.pose == "entry":
 		var progress := 1.0 - foe._pose_time / Station.ELITE_ENTRY
@@ -188,136 +192,34 @@ static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float, sta
 			var expansion := clampf(progress * 1.4 - i * 0.20, 0.02, 1.0)
 			GroundFx.ripple(canvas, feet, Station.BROADCAST_RADII * expansion,
 				Color(MINT, 1.0 - progress), expansion)
-		return
-	if foe.pose != "warn":
-		return
-	if foe.street_move == "broadcast":
-		GroundFx.disc(canvas, feet, Station.BROADCAST_RADII, AMBER)
-		return
-	var strike := Combat.street_attack(foe.street_move)
-	if foe.street_move == "pearl":
-		_lane(canvas, feet, foe.facing, strike.min_reach, strike.reach, strike.lane, AMBER, GroundFx.SPRAY)
-	elif strike.has("rush"):
-		_rush_warning(canvas, feet, foe, station)
-	elif foe.street_move == "container":
-		_lane(canvas, feet, foe.facing, -Station.QUAKE_HALF_WIDTH,
-			Station.QUAKE_REACH + Station.QUAKE_HALF_WIDTH, Station.QUAKE_LANE, EMBER, GroundFx.IMPACT)
-	else:
-		var lane := float(strike.get("lane", Station.MELEE_LANE))
-		var reach := float(strike.get("reach", 0.0))
-		_lane(canvas, feet, foe.facing, -20.0, reach, lane, EMBER, GroundFx.SWIPE)
 
 
 static func draw_contact(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:
-	var charging := foe.pose == "charge"
-	if charging:
-		if foe.kind == Station.CART_KIND:
-			return
-	elif foe.pose != "punch" and foe.pose != "canopy":
-		return
-	var machine := foe.kind >= Station.CART_KIND
-	var weighted := machine or foe._style == "heavy"
-	var duration := 0.84 if foe.pose == "canopy" else 0.22
-	if charging:
-		duration = Combat.charge_time(foe)
-	var age := maxf(0.0, duration - foe._pose_time)
-	var strength := 0.88 if weighted else 0.67
-	if not charging:
-		strength *= 1.0 - smoothstep(0.01, 0.19 if weighted else 0.16, age)
-		if strength <= 0.0:
-			return
-	var direction := Vector2(foe.facing, 1)
 	var feet := (foe.pos - Vector2(left, 0)).round()
-	var ground := feet + Vector2(-46.0 if machine else -26.0, 9.0) * direction
-	var reach := 50.0 if machine else 42.0
-	if charging:
-		reach += 17.0 + 8.0 * sin(age * 22.0)
-	_contact_sweep(canvas, ground, direction, reach, 1.0 if charging else 3.5, strength)
-	if charging and (machine or foe._style == "skater"):
-		var second := ground + Vector2(-12.0, -7.0) * direction
-		_contact_sweep(canvas, second, direction, reach * 0.71, -2.0, strength * 0.65)
-	for i in (4 if weighted else 3):
-		var footfall := fposmod(age * 9.0 + i * 0.23, 1.0) if charging else minf(age * 4.8 + i * 0.16, 1.0)
-		var chip := ground + Vector2(-reach * (0.24 + 0.60 * footfall), (i % 3 - 1) * 5.0 + footfall * 4.0) * direction
-		var radius := 2.0 + 0.65 * (i % 3)
-		var tint := Color(AMBER, strength * sin(PI * footfall) * 0.55)
-		canvas.draw_colored_polygon(PackedVector2Array([chip + Vector2(-radius * 1.8, 0.5) * direction,
-			chip + Vector2(-radius * 0.25, -radius * 0.64) * direction,
-			chip + Vector2(radius, 0.0) * direction, chip + Vector2(0.0, radius * 0.49)]), tint)
-
-
-static func _contact_sweep(canvas: CanvasItem, start: Vector2, direction: Vector2, reach: float,
-		bend: float, strength: float) -> void:
-	var shade := Color(INK, 0.48 * strength)
-	var spark := Color(AMBER, 0.63 * strength)
-	var dust := Color(AMBER, 0.25 * strength)
-	canvas.draw_polygon(PackedVector2Array([
-		start + Vector2(-reach, bend) * direction,
-		start + Vector2(-reach * 0.66, bend - 1.5) * direction,
-		start + Vector2(-reach * 0.31, -2.6) * direction, start,
-		start + Vector2(-reach * 0.27, 4.3) * direction,
-		start + Vector2(-reach * 0.62, bend + 3.1) * direction,
-	]), PackedColorArray([Color(dust, 0.0), dust, spark, shade, shade, dust]))
-
-
-static func _rush_warning(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, station: Station) -> void:
-	var speed := Combat.charge_speed(foe)
-	var travel := Station.charge_distance(foe.pos.x, foe.facing, foe.kind, station.enemy_right,
-		station.enemy_left, speed * Combat.charge_time(foe))
-	var back := Station.CART_HALF_WIDTH
-	var lane := Station.CART_LANE
-	var shift := foe._rush_lane - foe.pos.y
-	if foe.rush_return and travel > 0.0 and not is_zero_approx(shift):
-		# The rear stays level, the body of the pass bends, then the nose levels out.
-		var turn := minf(travel, absf(shift) * speed / Station.TOW_TURN_SPEED)
-		var rise := signf(shift) * turn / speed * Station.TOW_TURN_SPEED
-		var rear_seam := GroundFx.JOIN_RIGHT if foe.facing == 1 else GroundFx.JOIN_LEFT
-		var nose_seam := GroundFx.JOIN_LEFT if foe.facing == 1 else GroundFx.JOIN_RIGHT
-		_lane(canvas, feet, foe.facing, -back, 0.0, lane, AMBER, GroundFx.RUSH, 0.0, rear_seam)
-		_lane(canvas, feet, foe.facing, 0.0, turn, lane, AMBER, GroundFx.RUSH, rise, rear_seam | nose_seam)
-		var end_of_turn := feet + Vector2(turn * foe.facing, rise)
-		_lane(canvas, end_of_turn, foe.facing, 0.0, travel + back - turn, lane, AMBER, GroundFx.RUSH, 0.0, nose_seam)
-	else:
-		_lane(canvas, feet, foe.facing, -back, travel + back, lane, AMBER, GroundFx.RUSH)
+	var frame: int
+	match foe.pose:
+		"charge":
+			frame = posmod(floori((Combat.charge_time(foe) - foe._pose_time) * 18.0), 4)
+		"punch", "canopy":
+			var age := (0.84 if foe.pose == "canopy" else 0.22) - foe._pose_time
+			var heavy := foe._style == "heavy" or foe.street_move == "forks"
+			var duration := 0.19 if heavy else 0.16
+			if age >= duration:
+				return
+			frame = clampi(floori(age / duration * 4), 0, 3)
+			if heavy:
+				BossVfx.draw(canvas, CONTACT, feet, 4 + frame, foe.facing)
+				return
+		_:
+			return
+	var heel := 46 if foe.kind >= Station.CART_KIND else 26
+	BossVfx.draw(canvas, CONTACT, feet + Vector2(-heel * foe.facing, 3), frame, foe.facing)
 
 
 static func quake(canvas: CanvasItem, feet: Vector2, direction: int, time: float) -> void:
-	var half_width := Station.QUAKE_HALF_WIDTH
-	var lane := Station.QUAKE_LANE
-	_quake_glow(canvas, feet, Vector2(half_width, lane), direction, time)
-	var crest := PackedVector2Array()
-	var glow := PackedVector2Array()
-	var ash := PackedVector2Array()
-	var trailing := PackedVector2Array()
-	for knot: Vector2 in QUAKE_KNOTS:
-		var y := knot.x * lane
-		var taper := 1.0 - absf(knot.x)
-		var tremor := 3.8 * sin(time * 9.0 + knot.x * 12.0) * taper
-		var x := knot.y * half_width + tremor
-		crest.append(feet + Vector2(x * direction, y))
-		ash.append(feet + Vector2(lerpf(x, -half_width, 0.035 + 0.66 * taper) * direction, y))
-		trailing.append(feet + Vector2((x - 0.35 - 6.0 * taper) * direction, y))
-		glow.append(feet + Vector2(lerpf(x, half_width, 0.08 + 0.32 * taper) * direction, y))
-	for i in range(crest.size() - 1):
-		# Each strip has a soft trailing edge and an incandescent lip along the crack.
-		canvas.draw_polygon(PackedVector2Array([ash[i], ash[i + 1], crest[i + 1], crest[i]]),
-			PackedColorArray([Color(INK, 0.03), Color(INK, 0.03), Color(INK, 0.88), Color(INK, 0.88)]))
-		canvas.draw_polygon(PackedVector2Array([glow[i], glow[i + 1], crest[i + 1], crest[i]]),
-			PackedColorArray([Color(EMBER, 0.03), Color(EMBER, 0.03), Color(EMBER, 0.73), Color(EMBER, 0.73)]))
-		canvas.draw_polygon(PackedVector2Array([trailing[i], trailing[i + 1], crest[i + 1], crest[i]]),
-			PackedColorArray([Color(EMBER, 0.25), Color(EMBER, 0.25), IVORY, IVORY]))
-	for i in range(1, crest.size() - 1):
-		var drift := 0.52 + 0.33 * sin(time * 11.0 + i * 2.7)
-		var x := lerpf(crest[i].x, feet.x - half_width * direction, drift * 0.65)
-		var chip := Vector2(x, crest[i].y + 5.0 * sin(i * 2.7 + time * 7.0))
-		var scale := 1.7 + float(i % 3) * 0.55
-		var shard := PackedVector2Array([
-			chip + Vector2(-scale * 1.4 * direction, 0.0),
-			chip + Vector2(scale * 0.4 * direction, -scale * 0.85),
-			chip + Vector2(scale * direction, scale * 0.3),
-			chip + Vector2(-scale * 0.25 * direction, scale * 0.72),
-		])
-		canvas.draw_colored_polygon(shard, Color(AMBER if i % 3 == 0 else EMBER, 0.32 + drift * 0.48))
+	# The moving hit area stays legible behind the narrower pixel fissure.
+	_quake_glow(canvas, feet, Vector2(Station.QUAKE_HALF_WIDTH, Station.QUAKE_LANE), direction, time)
+	BossVfx.draw(canvas, CONTACT, feet, 8 + posmod(floori(time * 16.0), 4), direction)
 
 
 static func _quake_glow(canvas: CanvasItem, feet: Vector2, half_size: Vector2, direction: int, time: float) -> void:
@@ -348,11 +250,3 @@ static func _quake_glow(canvas: CanvasItem, feet: Vector2, half_size: Vector2, d
 				var at := (i - 1) * 4 + j
 				triangles.append_array(PackedInt32Array([at, at + 1, at + 4, at + 1, at + 5, at + 4]))
 	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), triangles, points, colors)
-
-
-static func _lane(canvas: CanvasItem, feet: Vector2, direction: int, start: float, end: float,
-		lane: float, tint: Color, style: int, rise: float = 0.0, join: int = 0) -> void:
-	var x := feet.x + (start if direction == 1 else -end)
-	var y := feet.y - lane + (rise if direction == -1 else 0.0)
-	GroundFx.lane(canvas, Rect2(x, y, end - start, lane * 2.0), tint, style, direction,
-		-1.0, direction * rise, join)
