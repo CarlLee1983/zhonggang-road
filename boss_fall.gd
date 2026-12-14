@@ -7,16 +7,15 @@ const SETTLE := 1.06
 const GOLD := Color("f5bf59")
 const BRIGHT := Color("fff1b0")
 const INK := Color("241c2a")
-const MARKET := preload("res://assets/boss.png")
+const MARKET_SHEET := preload("res://assets/bosses/market_boss.png")
 const CHIEFS_EARLY := preload("res://assets/chiefs0.png")
 const CHIEFS_LATE := preload("res://assets/chiefs1.png")
 
 # Tight crops of each boss's guard frame at its existing combat scale.
 # The outline points track the silhouette's floor contact and screen edges as it turns.
 const BODIES := {
-	3: [MARKET, Rect2(89, 115, 392, 496), Rect2(-86.4, -212.0, 168.6, 213.3), [
-		Vector2(-86, -62), Vector2(-74, 1), Vector2(-47, -196), Vector2(-39, -204), Vector2(-13, -212),
-		Vector2(14, -201), Vector2(59, -145), Vector2(82, 0)]],
+	3: [MARKET_SHEET, Rect2(1147, 930, 194, 206), Rect2(-109.0, -206.0, 194.0, 206.0), [
+		Vector2(-109, -166), Vector2(-101, -188), Vector2(-67, -206), Vector2(-50, -202), Vector2(64, -144), Vector2(84, -45), Vector2(74, -35), Vector2(56, -23), Vector2(-35, -1), Vector2(-107, -83)]],
 	6: [CHIEFS_EARLY, Rect2(17, 26, 259, 267), Rect2(-124.2, -241.3, 228.2, 238.2), [
 		Vector2(-124, -111), Vector2(-103, -7), Vector2(-97, -3), Vector2(-22, -224), Vector2(7, -238),
 		Vector2(44, -241), Vector2(80, -12), Vector2(87, -218), Vector2(104, -197)]],
@@ -56,7 +55,7 @@ static func draw(canvas: CanvasItem, stage: int, feet: Vector2, facing: int, dir
 	var source: Rect2 = body[1]
 	var target: Rect2 = body[2]
 	var pivot := Vector2(0, target.get_center().y)
-	var mirror := Vector2(-facing if stage == 3 else facing, 1)
+	var mirror := Vector2(facing, 1)
 
 	var flight := clampf((time - STAGGER) / (IMPACT - STAGGER), 0.0, 1.0)
 	var settle := clampf((time - IMPACT) / (SETTLE - IMPACT), 0.0, 1.0)

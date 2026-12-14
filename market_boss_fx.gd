@@ -1,16 +1,10 @@
 extends RefCounted
 
-const BossMotion = preload("res://boss_motion.gd")
+const BossView = preload("res://boss_view.gd")
 const Ink = preload("res://strike_ink.gd")
 const MarketBoss = preload("res://market_boss.gd")
 const GroundFx = preload("res://ground_fx.gd")
-const BOSS = preload("res://assets/boss.png")
 const HeroView = preload("res://hero_view.gd")
-const FRAMES := [
-	Rect2(70, 98, 430, 518), Rect2(560, 98, 445, 518),
-	Rect2(1048, 98, 565, 518), Rect2(1640, 98, 532, 518),
-]
-const PIVOTS := [220.0, 223.0, 344.0, 347.0]
 const PIXEL := 3.0
 const COAL := Color("231a2b")
 const LIT := Color("fff6c4")
@@ -57,43 +51,42 @@ static func draw_chief(canvas: CanvasItem, battle: MarketBoss, boss, offset: Vec
 	var tint := Color("fff0c8") if battle.enraged else Color.WHITE
 	if hit:
 		tint = Color(1.38, 0.66, 0.53)
-	var column := 0
+	var frame := BossView.IDLE_A
 	var tilt := 0.0
 	var lift := 0.0
 	match battle.phase:
 		"approach":
-			var gait := BossMotion.gait(3, elapsed)
-			column = int(gait > 0.0)
-			lift = 2.0 * absf(gait)
+			if elapsed > 0.0 and boss.pose != "idle":
+				frame = BossView.walk_frame(3, elapsed)
+			else:
+				frame = BossView.IDLE_A
 		"warn", "active":
 			var attack_pose := _attack_pose(battle, feet, progress)
 			var attack_feet: Vector2 = attack_pose[0]
-			column = attack_pose[1]
+			frame = attack_pose[1]
 			tilt = attack_pose[2]
 			if battle.phase == "active" and battle.move == "sidekick":
 				var lift_height := feet.y - attack_feet.y
 				for index in range(4, 0, -1):
 					var distance := minf(absf(boss.pos.x - battle.origin.x), index * 24.0)
 					var afterimage := feet - Vector2(battle.direction * distance, lift_height * (1.0 - index * 0.10))
-					_sprite(canvas, afterimage, column, boss.facing, 0.16, Color(GOLD, 0.28 - 0.042 * index))
+					_sprite(canvas, afterimage, frame, boss.facing, 0.10, Color(GOLD, 0.28 - 0.042 * index))
 			feet = attack_feet
 		"recover":
-			tilt = (0.16 if battle.move == "palms" else 0.32) * (1.0 - progress)
-			lift = -17.0 * (1.0 - smoothstep(0.0, 0.92, progress))
-			column = 1 if progress < 0.26 else 0
+			frame = BossView.RECOVER if progress < 0.72 else BossView.IDLE_B
 			if battle.move == "tornado":
-				tilt += sin(battle.time * 7.0) * 0.09 * (1.0 - progress)
+				tilt = sin(battle.time * 7.0) * 0.07 * (1.0 - progress)
 		"enrage":
-			tilt = sin(battle.time * 46.0) * 0.07
-			lift = 16.0 * sin(progress * PI)
+			frame = BossView.WINDUP_A if progress < 0.35 else BossView.STRIKE_A
+			tilt = sin(battle.time * 46.0) * 0.05
+			lift = 10.0 * sin(progress * PI)
 			tint = Color(LIT.lerp(EMBER, absf(sin(battle.time * 32.0))))
 	feet.y -= lift
-	_sprite(canvas, feet, column, boss.facing, tilt, tint,
-		battle.phase, progress, elapsed, hit)
+	_sprite(canvas, feet, frame, boss.facing, tilt, tint)
 
 
 static func _attack_pose(battle: MarketBoss, feet: Vector2, progress: float) -> Array:
-	var column := 0
+	var frame := BossView.IDLE_A
 	var tilt := 0.0
 	var lift := 0.0
 	match battle.phase:
@@ -101,29 +94,37 @@ static func _attack_pose(battle: MarketBoss, feet: Vector2, progress: float) -> 
 			var strain := smoothstep(0.0, 0.8, progress)
 			match battle.move:
 				"palms":
-					tilt = -0.1 - strain * 0.14
-					column = 2 if progress > 0.64 else 0
+					frame = BossView.IDLE_B if progress < 0.25 else BossView.WINDUP_A
+					tilt = -0.06 * strain
 				"roundhouse":
-					tilt = -0.08 * strain - 0.22 * smoothstep(0.72, 1.0, progress)
-					lift = -7.0 * strain
-					column = int(progress > 0.72)
+					frame = BossView.IDLE_B if progress < 0.25 else BossView.WINDUP_B
+					tilt = -0.07 * strain
 				"sidekick":
-					tilt = 0.07 * strain + 0.16 * smoothstep(0.60, 1.0, progress)
-					lift = -16.0 * strain
-					column = int(progress > 0.60)
+					frame = BossView.IDLE_B if progress < 0.20 else BossView.WINDUP_B
+					lift = -6.0 * strain
+					tilt = 0.06 * strain
 				"tornado":
-					tilt = sin(battle.time * 28.0) * strain * 0.1
-					lift = 5.0 * sin(progress * PI)
-			feet.x -= battle.direction * (7.0 * strain + roundf(sin(battle.time * 42.0) * strain * 3.0))
+					frame = BossView.WINDUP_A if int(battle.time * 12.0) % 2 == 0 else BossView.WINDUP_B
+					tilt = sin(battle.time * 28.0) * strain * 0.06
+					lift = 3.0 * sin(progress * PI)
+			feet.x -= battle.direction * (5.0 * strain + roundf(sin(battle.time * 42.0) * strain * 2.0))
 		"active":
-			column = 2 if battle.move == "palms" else 3
-			if battle.move == "roundhouse" or battle.move == "tornado":
-				tilt = 0.1 * sin(battle.time * 44.0)
-				lift = 8.0 * absf(sin(battle.time * 32.0))
-			elif battle.move == "sidekick":
-				lift = 48.0 * sin(progress * PI)
+			match battle.move:
+				"palms":
+					frame = BossView.WINDUP_A if (progress >= 0.35 and progress < 0.52) else BossView.STRIKE_A
+				"roundhouse":
+					frame = BossView.STRIKE_B
+					lift = 4.0 * absf(sin(battle.time * 32.0))
+				"sidekick":
+					frame = BossView.STRIKE_B
+					lift = 44.0 * sin(progress * PI)
+				"tornado":
+					var spin := [BossView.STRIKE_B, BossView.WINDUP_B, BossView.STRIKE_A, BossView.WINDUP_A]
+					frame = spin[int(battle.time * 18.0) % 4]
+					tilt = 0.06 * sin(battle.time * 44.0)
+					lift = 6.0 * absf(sin(battle.time * 32.0))
 	feet.y -= lift
-	return [feet, column, tilt]
+	return [feet, frame, tilt]
 
 
 static func draw_effects(canvas: CanvasItem, battle: MarketBoss, boss, hero, offset: Vector2, elapsed: float) -> void:
@@ -163,14 +164,8 @@ static func draw_effects(canvas: CanvasItem, battle: MarketBoss, boss, hero, off
 			canvas.draw_line(_snap(p), _snap(p - Vector2(sign_x * 34.0, -4.0)), Color(MINT, battle.result_time * 4.0), 4.0)
 
 
-static func _sprite(canvas: CanvasItem, feet: Vector2, column: int, sign_x: int, tilt: float, tint: Color,
-		phase := "", progress := 0.0, elapsed := 0.0, hit := false) -> void:
-	canvas.draw_set_transform(feet.round(), tilt * sign_x, Vector2(-sign_x, 1))
-	var frame: Rect2 = FRAMES[column]
-	var dest := Rect2(Vector2(-PIVOTS[column], -510) * 0.43, frame.size * 0.43)
-	BossMotion.draw(canvas, BOSS, dest, frame, tint,
-		phase, progress, elapsed, 3, hit, column)
-	canvas.draw_set_transform(Vector2.ZERO)
+static func _sprite(canvas: CanvasItem, feet: Vector2, frame: int, sign_x: int, tilt: float, tint: Color) -> void:
+	BossView.draw(canvas, 3, feet, frame, sign_x, tilt, tint)
 
 
 static func _arc(canvas: CanvasItem, center: Vector2, sign_x: int, radius: float, angle: float, color: Color, width: float, span := 1.92) -> void:

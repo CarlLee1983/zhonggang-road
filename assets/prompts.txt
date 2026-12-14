@@ -127,3 +127,11 @@ Row 0: 4-frame athletic run cycle. Row 1: windup / stance & load-up. Row 2: stri
 Pitchers (mitt): pitcher.png (#1 cream/red, navy-blue cap, 154 px), pitcher_2.png (#2 teal/gold, 158 px), pitcher_3.png (#3 crimson/navy, cream cap, 148 px).
 Batters (wood/painted bat): batter_a.png (#7 cream/blue, red helmet, 152 px), batter_b.png (#8 navy/gold, 160 px), batter_c.png (#5 royal-blue/red, 155 px), batter_d.png (#6 cream/teal, 150 px).
 Cleanup sluggers (stocky mob-bruiser proportions, winged jaw-guard helmet, gold bat): slugger_a.png (#4 plum/gold, 166 px), slugger_b.png (#9 gold/crimson, 168 px).
+
+Boss sprite sheets (ImageGen + assets/bosses/normalize_boss_sheets.py, transparent 4x4 1440x1152)
+16-bit Neo-Geo arcade brawler chibi pixel-art sprite sheets matching hero-actions.png proportions, bold dark ink outlines, and 3-tone cel shading. 4 columns by 4 rows (360x288 cells, ALL poses right-facing, shared foot anchor (176, 272), hard binary alpha, <= 96 colors per sheet).
+Row 0: idle guard A, idle weight-shift B, heavy windup A, crouched/chambered windup B.
+Row 1: 4-frame right-leg-lead walk/run half-cycle (contact, compression, passing, push-off).
+Row 2: 4-frame left-leg-lead walk/run half-cycle (opposite contact, compression, passing, push-off).
+Row 3: strike A, strike B, exhausted recover, hurt/KO recoil (frame 15).
+market_boss.png (六角霸主, stage 3, 212 px standing height, matching boss.png Hawaiian shirt brawler design).

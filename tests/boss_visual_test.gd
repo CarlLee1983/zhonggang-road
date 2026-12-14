@@ -1,5 +1,6 @@
 extends SceneTree
 
+const BossView = preload("res://boss_view.gd")
 const Market = preload("res://market_boss.gd")
 const Museum = preload("res://museum_boss.gd")
 const Executive = preload("res://executive_boss.gd")
@@ -85,6 +86,8 @@ func _run() -> void:
 				_expect(fingerprint != last, "%s changes in %s" % [move, pose[0]])
 				last = fingerprint
 				_poses += 1
+		if BossView.has_sheet(stage):
+			await _check_boss_sheet_motion(stage)
 		if PROPS.has(stage):
 			await _check_grip(stage)
 		if stage in [15, 24, 27]:
@@ -482,6 +485,50 @@ func _prop_center(index: int, label: String, min_shades := 80) -> Vector2:
 	return center / maxi(1, count)
 
 
+func _check_boss_sheet_motion(stage: int) -> void:
+	_floor.visible = false
+	_canvas.visible = false
+	_with_effects = false
+	_prepare(PREVIEW[stage], 1)
+	_boss.pose = "walk"
+	_pose("approach", 0.0)
+	var fps := float(BossView.WALK_FPS.get(stage, 9.0))
+	var walk_hashes := {}
+	var sample_walk_hash := 0
+	for i in BossView.WALK_COUNT:
+		_elapsed = (float(i) + 0.5) / fps
+		var frame := await _capture()
+		var h := hash(frame.get_data())
+		walk_hashes[h] = true
+		if i == 2:
+			sample_walk_hash = h
+	_expect(walk_hashes.size() >= 6, "stage %d multi-frame walk produces %d distinct frames" % [stage, walk_hashes.size()])
+
+	_elapsed = -0.05
+	var intro_frame := await _capture()
+	var intro_rect := intro_frame.get_used_rect()
+	_expect(intro_rect.size.y >= 150, "stage %d intro guard pose is visible" % stage)
+	_expect(hash(intro_frame.get_data()) != sample_walk_hash, "stage %d intro guard holds IDLE_A instead of walk stride" % stage)
+
+	_prepare(PREVIEW[stage], -1)
+	_boss.pose = "walk"
+	_pose("approach", 0.0)
+	_elapsed = -0.05
+	var left_frame := await _capture()
+	var left_rect := left_frame.get_used_rect()
+	_expect(absf(float(intro_rect.end.y) - 600.0) <= 4.0 and absf(float(left_rect.end.y) - 600.0) <= 4.0,
+		"stage %d feet stay grounded at y=600 in both directions" % stage)
+	var right_cx := float(intro_rect.position.x + intro_rect.end.x) * 0.5
+	var left_cx := float(left_rect.position.x + left_rect.end.x) * 0.5
+	_expect(absf(right_cx + left_cx - 1280.0) <= 8.0,
+		"stage %d sprite mirrors symmetrically around x=640" % stage)
+
+	_elapsed = 0.85
+	_floor.visible = true
+	_canvas.visible = true
+	_with_effects = true
+
+
 func _save_preview(directory: String, stage: int) -> void:
 	_with_arena = true
 	_prepare(PREVIEW[stage], 1)
@@ -490,6 +537,24 @@ func _save_preview(directory: String, stage: int) -> void:
 		var frame := await _capture()
 		_expect(frame.save_png(directory.path_join("%02d-%s.png" % [stage, pose[0]])) == OK,
 			"stage %d preview saved" % stage)
+	if BossView.has_sheet(stage):
+		_boss.pose = "walk"
+		_pose("approach", 0.0)
+		_elapsed = -0.05
+		var idle_frame := await _capture()
+		_expect(idle_frame.save_png(directory.path_join("%02d-idle.png" % stage)) == OK,
+			"stage %d idle preview saved" % stage)
+		var fps := float(BossView.WALK_FPS.get(stage, 9.0))
+		for i in [0, 2, 4, 6]:
+			_elapsed = (float(i) + 0.5) / fps
+			var walk_frame := await _capture()
+			_expect(walk_frame.save_png(directory.path_join("%02d-walk-%d.png" % [stage, i])) == OK,
+				"stage %d walk-%d preview saved" % [stage, i])
+		_elapsed = 0.85
+		_pose("recover", 0.35)
+		var rec_frame := await _capture()
+		_expect(rec_frame.save_png(directory.path_join("%02d-recover.png" % stage)) == OK,
+			"stage %d recover preview saved" % stage)
 	_with_arena = false
 
 
