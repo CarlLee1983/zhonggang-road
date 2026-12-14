@@ -3,6 +3,7 @@ extends RefCounted
 ## Ground marks consume the combat geometry. Dust, fragments and arcs are decorative.
 
 const BossMotion = preload("res://boss_motion.gd")
+const BossVfx = preload("res://boss_vfx.gd")
 const Ink = preload("res://strike_ink.gd")
 
 const Props = preload("res://boss_props.gd")
@@ -224,6 +225,9 @@ static func draw_effects(canvas: CanvasItem, battle: MuseumBoss, boss, hero, off
 		var tilt := float(attack_pose[2]) * battle.direction
 		_strike_ink(canvas, battle, _pixel(attack_pose[0]), tilt, progress)
 	match battle.phase:
+		"warn":
+			if battle.move == "meteors":
+				_meteor_plumes(canvas, battle, offset)
 		"active":
 			match battle.move:
 				"stomp":
@@ -231,26 +235,59 @@ static func draw_effects(canvas: CanvasItem, battle: MuseumBoss, boss, hero, off
 					if front.has_area():
 						var point := front.get_center() - offset
 						for index in range(3):
-							var step := Vector2(-sign_x * (index * 5.0), (index - 1) * front.size.y * 0.30)
-							_eruption(canvas, point + step, sign_x, battle.time, index)
-					if battle.time < 0.24:
-						_landing(canvas, feet, sign_x, battle.time)
+							var step := Vector2(-sign_x * (index * 16.0), (index - 1) * front.size.y * 0.32)
+							var spike_frame := 5 if index != 1 else 6
+							BossVfx.draw(canvas, BossVfx.MUSEUM, point + step + Vector2(0, -34.0),
+								spike_frame, int(sign_x), 0.0, Vector2(0.75, 0.75))
+						BossVfx.draw(canvas, BossVfx.MUSEUM, point + Vector2(0, -28.0), 7, int(sign_x),
+							0.0, Vector2(0.85, 0.85))
+					if battle.time < 0.30:
+						var blast_fade := 1.0 - battle.time / 0.30
+						BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(49.0 * sign_x, -68.0), 4,
+							int(sign_x), 0.0, Vector2.ONE, Color(1.0, 1.0, 1.0, blast_fade))
+						BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(36.0 * sign_x, -12.0), 14,
+							int(sign_x), 0.0, Vector2.ONE, Color(1.0, 1.0, 1.0, blast_fade))
+						BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(132.0 * sign_x, -166.0),
+							8 if battle.time < 0.14 else 9, int(sign_x), -0.18,
+							Vector2.ONE, Color(1.0, 1.0, 1.0, blast_fade))
 				"pounce":
+					if battle.time < 0.22:
+						var origin_pt := battle.origin - offset
+						BossVfx.draw(canvas, BossVfx.MUSEUM, origin_pt + Vector2(0, -8.0), 14,
+							int(sign_x), 0.0, Vector2(0.85, 0.85), Color(1.0, 1.0, 1.0, 1.0 - battle.time / 0.22))
 					var age := battle.time - 0.42
 					if age >= 0.0:
-						_landing(canvas, feet, sign_x, age)
+						var land_fade := clampf(1.0 - age / 0.24, 0.0, 1.0)
+						BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(29.0 * sign_x, -46.0), 4,
+							int(sign_x), 0.0, Vector2(0.75, 0.75), Color(1.0, 1.0, 1.0, land_fade))
+						BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(29.0 * sign_x, -10.0), 14,
+							int(sign_x), 0.0, Vector2(1.1, 1.0), Color(1.0, 1.0, 1.0, land_fade))
+						BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(29.0 * sign_x, -26.0), 7,
+							int(sign_x), 0.0, Vector2.ONE, Color(1.0, 1.0, 1.0, land_fade))
+				"meteors":
+					_meteor_plumes(canvas, battle, offset)
 		"recover":
 			for index in 3:
 				var angle := battle.time * 5.0 + index * TAU / 3.0
-				_glint(canvas, feet + Vector2(43.0 * cos(angle), -243.0 + sin(angle) * 10.0), 6.0, BONE)
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(43.0 * cos(angle), -238.0 + sin(angle) * 10.0),
+					15, int(sign_x), 0.0, Vector2(0.34, 0.34))
+			var steam_frame := 12 if int(battle.time * 6.0) % 2 == 0 else 13
+			var steam_age := fposmod(battle.time * 1.8, 1.0)
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(-14.0 * sign_x, -172.0 - steam_age * 24.0),
+				steam_frame, int(sign_x), 0.0, Vector2(0.75, 0.75), Color(1.0, 1.0, 1.0, 1.0 - steam_age * 0.75))
 			if battle.move == "stomp" and progress < 0.42:
-				_rock_chips(canvas, feet + Vector2(sign_x * 20.0, 0), battle.time * 0.45, 7, 0.62)
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(sign_x * 20.0, -24.0), 7,
+					int(sign_x), 0.0, Vector2(0.7, 0.7), Color(1.0, 1.0, 1.0, 1.0 - progress / 0.42))
 		"enrage":
-			_fragments(canvas, feet - Vector2(0, 64), battle.time, GOLD, 31)
-			for index in 3:
-				var center := feet - Vector2(0, 20 * index)
-				_arc(canvas, center, 1.0, 57.0 + 126.0 * progress, battle.time + index,
-					Color(BONE, 0.82 * (1.0 - progress)))
+			var pulse := 0.85 + 0.30 * sin(progress * PI)
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(-24.0 * sign_x, -76.0), 10,
+				int(sign_x), 0.0, Vector2(pulse, pulse))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(96.0 * sign_x, -162.0),
+				8 if progress < 0.45 else 9, int(sign_x), -0.22, Vector2(1.05, 1.05))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(0.0, -10.0), 14,
+				int(sign_x), 0.0, Vector2(1.1, 1.0), Color(1.0, 1.0, 1.0, 1.0 - progress * 0.7))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(0.0, -64.0 - progress * 42.0), 7,
+				int(sign_x), 0.0, Vector2(1.1, 1.1), Color(1.0, 1.0, 1.0, 1.0 - progress * 0.5))
 	_draw_feedback(canvas, battle, hero, offset)
 
 
@@ -258,47 +295,81 @@ static func _strike_ink(canvas: CanvasItem, battle: MuseumBoss, feet: Vector2, t
 	var facing := battle.direction
 	var axis := Vector2(facing, 1)
 	if battle.phase == "warn":
-		var socket: Vector2 = {"tail": Vector2(-111, -91), "stomp": Vector2(44, -41),
-			"pounce": Vector2(-52, -23), "meteors": Vector2(110, -138)}[battle.move]
-		var point := feet + (socket * axis * 1.16).rotated(tilt)
-		Ink.charge(canvas, point, progress, FOSSIL, BONE)
-		if battle.move == "tail":
-			Ink.sweep(canvas, point + Vector2(111, 23) * axis, point + Vector2(23, 30) * axis,
-				point + Vector2(-16, -19) * axis, 24.0, EARTH, GOLD, 0.82 * smoothstep(0.27, 0.94, progress))
+		var core := feet + (Vector2(-24, -76) * axis).rotated(tilt)
+		match battle.move:
+			"tail":
+				BossVfx.draw(canvas, BossVfx.MUSEUM, core, 10, facing, 0.0, Vector2.ONE * (0.45 + 0.50 * progress))
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(-64.0 * facing, -72.0), 0, facing,
+					0.0, Vector2.ONE, Color(1.0, 1.0, 1.0, smoothstep(0.15, 0.9, progress)))
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(-26.0 * facing, -16.0), 7, facing,
+					0.0, Vector2(0.55, 0.55), Color(1.0, 1.0, 1.0, 0.75 * progress))
+			"stomp":
+				BossVfx.draw(canvas, BossVfx.MUSEUM, core, 10, facing, 0.0, Vector2.ONE * (0.45 + 0.55 * progress))
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(44.0 * facing, -46.0), 15, facing,
+					0.0, Vector2.ONE * (0.35 + 0.40 * progress))
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(0.0, -14.0), 7, facing,
+					0.0, Vector2(0.55, 0.55), Color(1.0, 1.0, 1.0, 0.75 * progress))
+			"pounce":
+				var steam_f := 12 if int(battle.time * 8.0) % 2 == 0 else 13
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(-34.0 * facing, -82.0), steam_f, facing,
+					0.0, Vector2(0.8, 0.8))
+				BossVfx.draw(canvas, BossVfx.MUSEUM, core, 10, facing, 0.0, Vector2(0.75, 0.75))
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(-18.0 * facing, -8.0), 14, facing,
+					0.0, Vector2(0.65, 0.65), Color(1.0, 1.0, 1.0, 0.8 * progress))
+			"meteors":
+				BossVfx.draw(canvas, BossVfx.MUSEUM, core, 10, facing, 0.0, Vector2.ONE * (0.55 + 0.50 * progress))
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(132.0 * facing, -166.0),
+					8 if progress < 0.55 else 9, facing, -0.78, Vector2(0.95, 0.95))
 		return
 	if battle.phase != "active":
 		return
 	match battle.move:
 		"tail":
-			var tail := feet + (Vector2(-78, -72) * axis * 1.16).rotated(tilt)
-			var contact := feet + Vector2(149, -66 - 24 * progress) * axis
-			var power := 1.0 - smoothstep(0.35, 1.0, progress)
-			Ink.sweep(canvas, tail, feet + Vector2(34, -16) * axis, contact, 51.0, FOSSIL, BONE, power)
-			Ink.sweep(canvas, tail + Vector2(47, 16) * axis, feet + Vector2(69, -6) * axis,
-				contact + Vector2(12, 16) * axis, 19.0, EARTH, GOLD, power * 0.84)
-			Ink.burst(canvas, contact, facing, 40.0, EARTH, BONE, 1.0 - smoothstep(0.0, 0.62, progress))
+			var fade := 1.0 - smoothstep(0.60, 1.0, progress)
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(54.0 * facing, -58.0),
+				1 if progress < 0.58 else 3, facing, 0.0, Vector2(1.05, 1.05), Color(1.0, 1.0, 1.0, fade))
+			if progress < 0.35:
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(146.0 * facing, -64.0), 15, facing,
+					0.0, Vector2(0.85, 0.85))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(118.0 * facing, -8.0), 14, facing,
+				0.0, Vector2(0.75, 0.75), Color(1.0, 1.0, 1.0, fade))
 		"stomp":
-			var plant := feet + Vector2(49, -10) * axis
-			var power := 1.0 - smoothstep(0.01, 0.24, battle.time)
-			Ink.sweep(canvas, plant + Vector2(-23, -118) * axis, plant + Vector2(-15, -55) * axis,
-				plant, 45.0, FOSSIL, BONE, power)
-			Ink.burst(canvas, plant, facing, 64.0, EARTH, BONE, power)
+			pass
 		"pounce":
-			var claw := feet + Vector2(147, -145) * axis
-			var power := (0.51 + 0.49 * sin(progress * PI)) * (1.0 - smoothstep(0.88, 1.0, progress))
-			for index in 3:
-				var ridge := claw + Vector2(-9 * index, 20 * index) * axis
-				Ink.sweep(canvas, ridge + Vector2(-169, -18 + index * 15) * axis,
-					ridge + Vector2(-77, 12) * axis, ridge + Vector2(21, -7) * axis,
-					27.0 - index * 5.0, EARTH if index == 0 else FOSSIL, BONE, power)
-			Ink.burst(canvas, claw + Vector2(13, 0) * axis, facing, 41.0, GOLD, BONE, power)
+			var power := (0.55 + 0.45 * sin(progress * PI)) * (1.0 - smoothstep(0.88, 1.0, progress))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(76.0 * facing, -118.0),
+				2 if progress < 0.68 else 3, facing, 0.0, Vector2(1.08, 1.08), Color(1.0, 1.0, 1.0, power))
+			if progress < 0.45:
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(142.0 * facing, -138.0), 15, facing,
+					0.0, Vector2(0.80, 0.80))
 		"meteors":
-			var cast := feet + Vector2(130, -140) * axis
 			var age := battle.time if battle.time < MuseumBoss.IMPACTS[1] else battle.time - float(MuseumBoss.IMPACTS[1])
-			var power := 1.0 - smoothstep(0.03, 0.22, age)
-			Ink.sweep(canvas, cast + Vector2(-30, 38) * axis, cast + Vector2(57, 29) * axis,
-				cast + Vector2(42, -105) * axis, 47.0, EARTH, BONE, power)
-			Ink.burst(canvas, cast + Vector2(21, -18) * axis, facing, 51.0, FOSSIL, BONE, power)
+			if age < 0.25:
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(132.0 * facing, -166.0),
+					8 if age < 0.12 else 9, facing, -0.72, Vector2(1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0 - age / 0.25))
+
+
+static func _meteor_plumes(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) -> void:
+	var fall := battle.time - battle.duration() if battle.phase == "warn" else battle.time - MuseumBoss.IMPACTS[1]
+	var impact_age := battle.time
+	if battle.phase == "warn":
+		impact_age = -1.0
+	elif impact_age + MuseumBoss.EPSILON >= MuseumBoss.IMPACTS[1]:
+		impact_age = maxf(0.0, impact_age - MuseumBoss.IMPACTS[1])
+	for mark: Rect2 in battle.meteor_marks():
+		var center := mark.get_center() - offset
+		if fall >= -0.67 and fall < -MuseumBoss.EPSILON:
+			var offset_y := -470.0 * pow(clampf(-fall / 0.67, 0.0, 1.0), 1.4)
+			var meteor := _pixel(center + Vector2(0, offset_y))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, meteor + Vector2(0, -42.0), 11, battle.direction)
+		if impact_age >= 0.0 and impact_age < 0.42:
+			var strength := 1.0 - impact_age / 0.42
+			BossVfx.draw(canvas, BossVfx.MUSEUM, center + Vector2(0, -64.0), 4, battle.direction,
+				0.0, Vector2(0.95, 1.0), Color(1.0, 1.0, 1.0, strength))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, center + Vector2(0, -40.0), 6, battle.direction,
+				0.0, Vector2(0.85, 0.85), Color(1.0, 1.0, 1.0, strength))
+			BossVfx.draw(canvas, BossVfx.MUSEUM, center + Vector2(0, -34.0), 7, battle.direction,
+				0.0, Vector2.ONE, Color(1.0, 1.0, 1.0, strength))
 
 
 static func _draw_feedback(canvas: CanvasItem, battle: MuseumBoss, hero, offset: Vector2) -> void:
@@ -309,8 +380,10 @@ static func _draw_feedback(canvas: CanvasItem, battle: MuseumBoss, hero, offset:
 	var center := battle.result_pos - offset
 	if battle.result == "hit":
 		center.y -= 86.0
-		_glint(canvas, center, 37.0 * strength, BONE)
-		_fragments(canvas, center, age, GOLD, 15)
+		BossVfx.draw(canvas, BossVfx.MUSEUM, center, 15, battle.direction, 0.0,
+			Vector2.ONE * (0.75 + 0.35 * strength), Color(1.0, 1.0, 1.0, strength))
+		BossVfx.draw(canvas, BossVfx.MUSEUM, center, 7, battle.direction, 0.0,
+			Vector2.ONE, Color(1.0, 1.0, 1.0, strength))
 	elif battle.result == "dodge":
 		var ghost := _pixel(center - Vector2(hero.facing * 19.0, hero.height))
 		canvas.draw_set_transform(ghost, 0, Vector2(hero.facing, 1))
@@ -331,40 +404,6 @@ static func _sprite(canvas: CanvasItem, feet: Vector2, frame: int, facing: int, 
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func _landing(canvas: CanvasItem, feet: Vector2, direction: float, age: float) -> void:
-	var strength := 1.0 - age / 0.24
-	var plant := feet + Vector2(direction * 29.0, -2.0)
-	_rock_chips(canvas, plant, age, 8, strength)
-	var radius := 19.0 + age * 230.0
-	GroundFx.ripple(canvas, plant, Vector2(radius, radius * 0.31), Color(BONE, strength), 1.0 - strength)
-	for index in 7:
-		var away := (index - 3) * (9.0 + age * 96.0)
-		var dust := _pixel(plant + Vector2(away, -4 - 2.0 * absf(index - 3)))
-		var ridge := 3.0 + 3.0 * (index % 2)
-		var clod := PackedVector2Array([dust - Vector2(7, 0), dust + Vector2(-2, -ridge),
-			dust + Vector2(4, -ridge * 0.72), dust + Vector2(8, 2)])
-		canvas.draw_colored_polygon(clod, Color(DUST, strength * 0.68))
-
-
-static func _eruption(canvas: CanvasItem, point: Vector2, direction: float, age: float, variant: int) -> void:
-	var rise := 0.75 + 0.25 * sin(age * 23.0 + variant * 2.1)
-	var heights := [24.0, 43.0, 31.0]
-	var lift := float(heights[variant]) * rise
-	var shard := PackedVector2Array([
-		point - Vector2(direction * 12.0, 0),
-		point - Vector2(direction * 5.0, lift * 0.66),
-		point + Vector2(direction * (1.0 + variant * 3.0), -lift),
-		point + Vector2(direction * (11.0 - variant), -lift * 0.61),
-		point + Vector2(direction * 9.0, -lift * 0.25),
-		point + Vector2(direction * 16.0, 0.0),
-		point + Vector2(direction * 3.0, 4.0),
-	])
-	canvas.draw_colored_polygon(shard, Color(INK.lerp(EARTH, 0.11), 0.92))
-	var face := PackedVector2Array([shard[1], shard[2], shard[3], point + Vector2(direction * 3.0, -lift * 0.34), shard[0]])
-	canvas.draw_polygon(face, PackedColorArray([Color(EARTH, 0.84), BONE, GOLD, EARTH, Color(EARTH, 0.17)]))
-	_rock_chips(canvas, point, age + variant * 0.081, 4, 0.77)
-
-
 static func _rock_chips(canvas: CanvasItem, point: Vector2, age: float, count: int, strength: float) -> void:
 	for index in count:
 		var life := fposmod(age * (1.85 + index % 4 * 0.23) + index * 0.141, 1.0)
@@ -380,31 +419,6 @@ static func _rock_chips(canvas: CanvasItem, point: Vector2, age: float, count: i
 		var alpha := strength * (1.0 - life)
 		canvas.draw_polygon(chip, PackedColorArray([Color(INK, alpha), Color(BONE, alpha), Color(GOLD, alpha),
 			Color(DUST, alpha), Color(EARTH, alpha)]))
-
-
-static func _fragments(canvas: CanvasItem, point: Vector2, age: float, tint: Color, count: int) -> void:
-	for index in count:
-		var t := fposmod(age * (1.65 + index % 3 * 0.22) + index * 0.137, 1.0)
-		var ray := Vector2.from_angle(index * 2.39996)
-		var pixel := 3.0 + float(index % 3) * 2.0
-		var center := point + ray * (9.0 + t * (27.0 + index % 4 * 8.0))
-		center.y -= sin(t * PI) * (20.0 + index % 4 * 9.0)
-		canvas.draw_rect(Rect2(_pixel(center), Vector2(pixel, pixel)), Color(tint, 1.0 - t))
-
-
-static func _arc(canvas: CanvasItem, center: Vector2, facing: float, radius: float, angle: float, tint: Color) -> void:
-	var points := PackedVector2Array()
-	for index in 16:
-		var theta := -1.4 + angle + index * 2.2 / 15.0
-		points.append(_pixel(center + Vector2(facing * radius * cos(theta), radius * 0.36 * sin(theta))))
-	canvas.draw_polyline(points, Color(EARTH, tint.a), 9)
-	canvas.draw_polyline(points, tint, 4)
-
-
-static func _glint(canvas: CanvasItem, point: Vector2, radius: float, tint: Color) -> void:
-	var center := _pixel(point)
-	canvas.draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), tint, 4)
-	canvas.draw_line(center - Vector2(0, radius), center + Vector2(0, radius), tint, 4)
 
 
 static func _pixel(point: Vector2) -> Vector2:
