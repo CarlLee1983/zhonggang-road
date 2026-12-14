@@ -126,6 +126,7 @@ godot --mute-audio --script tests/scenery_test.gd
 godot --mute-audio --script tests/hero_visual_test.gd
 godot --mute-audio --script tests/mob_visual_test.gd
 godot --mute-audio --script tests/boss_visual_test.gd
+godot --mute-audio --script tests/baseball_visual_test.gd
 godot --headless --fixed-fps 60 --script tests/play_test.gd
 godot --path .
 ```
@@ -136,11 +137,14 @@ route.gd 的 ORDER 決定行進順序，STOPS 以固定站點編號索引地點�
 
 ## 棒球隊角色與動畫
 
-[角色模型](assets/baseball/player_model.gd)以 Godot 3D 網格建立球員、球衣和球具。[關節動作](assets/baseball/player_motion.gd)控制投球與兩種揮棒。遊戲直接讀取九張預先渲染的動畫圖集。調整模型或動作後，在有圖形視窗的環境執行以下指令重建圖集，再進入街戰驗收。
+九位棒球隊員（`assets/baseball/*.png`）為 16-bit 街機像素風 4×4（16 格、單格 304×240、總圖 1216×960、腳底錨點 `(144, 224)`）透明精靈圖集，與主角阿豪及街戰人形敵人統一比例、粗黑描線與三段賽璐珞色階。
+
+生成原圖後，執行以下腳本進行純色去背、智慧切格、2× 像素化與 96 色調色盤正規化，再透過匯入與視覺測試驗證：
 
 ```sh
-godot --mute-audio --disable-vsync --script assets/baseball/render_team.gd
+python3 assets/baseball/normalize_sheets.py --input <raw.png> --output assets/baseball/<name>.png --target-height <px>
 godot --headless --import
+godot --mute-audio --disable-vsync --script tests/baseball_visual_test.gd
 ```
 
 ## 配樂與音效

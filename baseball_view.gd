@@ -13,6 +13,7 @@ const ROSTER = [
 	preload("res://assets/baseball/pitcher_2.png"),
 	preload("res://assets/baseball/pitcher_3.png"),
 ]
+const COLUMNS := 4
 const CELL := Vector2(304, 240)
 const FEET := Vector2(144, 224)
 const PITCH_TIME := 1.12
@@ -104,19 +105,21 @@ static func _pose(player: Player, camera_x: float, t: float) -> void:
 		player.facing = 1 if left != leaving else -1
 		player.pos.x = lerpf(player.pos.x, entrance, away)
 		player.pos.y = lerpf(player.pos.y, 505, 0.24 * away)
-		var stride := floori(distance * away / 16.0)
-		player.frame = 32 + stride % 8 if leaving else (32 if pitcher else 0) + posmod(-stride, 8)
+		var stride := floori(distance * away / 26.0)
+		player.frame = stride % 4 if leaving else posmod(-stride, 4)
 	elif pitcher:
 		if t < PITCH_TIME:
-			player.frame = floori(12 * (t - plant) / (PITCH_TIME - plant))
+			player.frame = 4 + mini(5, floori(6.0 * (t - plant) / maxf(0.01, PITCH_TIME - plant)))
 		else:
-			player.frame = mini(31, 12 + floori((t - PITCH_TIME) * 26))
+			player.frame = mini(15, 10 + floori((t - PITCH_TIME) * 10.0))
 	else:
 		var age := t - Combat.TEAM_IMPACT
-		if age < 0:
-			player.frame = 8 + floori(13 * (t - plant) / (Combat.TEAM_IMPACT - plant))
+		if age < -0.12:
+			player.frame = 4 + mini(3, floori(4.0 * (t - plant) / maxf(0.01, Combat.TEAM_IMPACT - 0.12 - plant)))
+		elif age < 0.0:
+			player.frame = 8 if age < -0.06 else 9
 		else:
-			player.frame = 21 + floori(11 * age / (depart - Combat.TEAM_IMPACT))
+			player.frame = mini(15, 10 + floori(6.0 * age / maxf(0.01, depart - Combat.TEAM_IMPACT)))
 		player.swing = smoothstep(-0.11, 0, age) * (1.0 - smoothstep(0, 0.12, age))
 
 
@@ -145,7 +148,7 @@ static func draw_player(c: CanvasItem, player: Player, offset: Vector2) -> void:
 			c.draw_polyline(PackedVector2Array([edge + Vector2.UP * 5,
 				ball + Vector2(side * 3, 0), edge + Vector2.DOWN * 5]), Color("de3236"), 1.5)
 		return
-	var source := Rect2(CELL * Vector2(player.frame % 8, floori(player.frame / 8.0)), CELL)
+	var source := Rect2(CELL * Vector2(player.frame % COLUMNS, floori(player.frame / float(COLUMNS))), CELL)
 	c.draw_set_transform(feet, 0, Vector2(1, 0.19))
 	c.draw_circle(Vector2.ZERO, 44, Color("16143175"))
 	c.draw_set_transform(feet.round(), 0, Vector2(player.facing, 1))
