@@ -13,6 +13,11 @@ const HERO_BASE_HP: int = 100
 const PUNCH_CHAIN_TIME := 0.60
 const PUNCH_POSE_TIME := 0.17
 const KICK_POSE_TIME := 0.23
+const PUNCH_CHARGE_SPEED_SCALE := 0.4
+const PUNCH_DASH_DISTANCE := 210.0
+const PUNCH_DASH_SPEED := 1400.0
+const PUNCH_DASH_STOP := 85.0
+const CHARGED_PUNCH_LANE := 51.0
 const WALK_CYCLE_DISTANCE := 172.5
 const WALK_BLEND_SPEED := 9.0
 const ARRIVAL_SPACING := 1.2
@@ -130,6 +135,10 @@ var _meal_chapter := 0
 var _snack_chapter := 0
 var _jump_velocity: float
 var _punch_chain_time := 0.0
+var _punch_dash_remaining := 0.0
+var dashing: bool:
+	get:
+		return _punch_dash_remaining > 0.0
 
 
 func _init() -> void:
@@ -179,6 +188,7 @@ func _load_encounter(street_retry := false) -> void:
 	hero.walk_phase = 0.0
 	hero.walk_weight = 0.0
 	_punch_chain_time = 0.0
+	_punch_dash_remaining = 0.0
 	_jump_velocity = 0.0
 
 	if street_retry:
@@ -202,7 +212,8 @@ func _load_encounter(street_retry := false) -> void:
 		enemies.append(Fighter.new(Vector2(1035, 600), chapter_boss.health(), 3, -1))
 
 
-func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible_left: float = -1.0) -> void:
+func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
+		visible_left: float = -1.0, charged: bool = false, charging: bool = false) -> void:
 	if dt <= 0.0 or state == "lost" or state == "won":
 		return
 	if not started:
@@ -213,7 +224,10 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, visible
 	if station != null and _station_entry.is_empty():
 		_station_entry = _progress_snapshot()
 	var before_x := hero.pos.x
-	_step_hero(dt, move.limit_length(), punch, kick, jump)
+	var movement := move.limit_length()
+	if charging:
+		movement *= PUNCH_CHARGE_SPEED_SCALE
+	_step_hero(dt, movement, punch, kick, jump, charged)
 	if station != null:
 		station.tick(dt, before_x, hero.pos.x)
 		var left := Station.camera_target(hero.pos.x, station.world_right) if visible_left < 0 else visible_left
@@ -384,32 +398,30 @@ func can_jump() -> bool:
 	return hero.height == 0 and hero._pose_time == 0
 
 
-func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -> void:
+func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, charged: bool = false) -> void:
 	_tick_fighter(hero, dt)
 	_punch_chain_time = maxf(0.0, _punch_chain_time - dt)
 	if hero.pose in ["hurt", "knocked_down"] and hero._pose_time > 0.0:
 		move = Vector2.ZERO
 
-	if jump and can_jump():
+	if jump and not dashing and can_jump():
 		_jump_velocity = 475.0
 	if hero.height > 0.0 or _jump_velocity > 0.0:
 		hero.height = maxf(0.0, hero.height + _jump_velocity * dt)
 		_jump_velocity -= 1460.0 * dt
 
-	if absf(move.x) > 0.01:
+	if not dashing and absf(move.x) > 0.01:
 		hero.facing = 1 if move.x > 0.0 else -1
+	if charged and punch and not kick and not dashing and can_attack():
+		_punch_chain_time = 0.0
+		_punch_dash_remaining = PUNCH_DASH_DISTANCE
+	if dashing:
+		_step_punch_dash(dt)
+		return
+
 	var speed: float = HERO_SPEED if hero._pose_time == 0.0 else HERO_SPEED * 0.55
 	var travel := Vector2(move.x, move.y * 0.55) * speed * dt
-	var next := _bounds(hero.pos + travel)
-	if station != null:
-		for enemy: Fighter in enemies:
-			if enemy.pose != "canopy" or absf(next.y - enemy.pos.y) > Station.STALL_LANE:
-				continue
-			var barrier := enemy.pos.x + enemy.facing * 42.0
-			if (hero.pos.x - barrier) * enemy.facing >= 0.0 and (next.x - barrier) * enemy.facing < 0.0:
-				next.x = barrier
-	if station != null:
-		next.x = minf(next.x, station.forward_limit())
+	var next := _hero_destination(hero.pos + travel)
 	var distance := hero.pos.distance_to(next)
 	hero.pos = next
 	var ground_moving := hero.height == 0.0 and distance > 0.0
@@ -422,18 +434,55 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool) -
 		if hero.height > 0.0:
 			hero.pose = "jump"
 		if can_attack() and (punch or kick):
-			_hero_attack(kick)
+			_hero_attack(kick, false)
 
 
-func _hero_attack(kick: bool) -> void:
+func _hero_destination(feet: Vector2) -> Vector2:
+	var next := _bounds(feet)
+	if station != null:
+		for enemy: Fighter in enemies:
+			if enemy.pose != "canopy" or absf(next.y - enemy.pos.y) > Station.STALL_LANE:
+				continue
+			var barrier := enemy.pos.x + enemy.facing * 42.0
+			if (hero.pos.x - barrier) * enemy.facing >= 0.0 and (next.x - barrier) * enemy.facing < 0.0:
+				next.x = barrier
+		next.x = minf(next.x, station.forward_limit())
+	return next
+
+
+func _step_punch_dash(dt: float) -> void:
+	var stop_distance := INF
+	for enemy: Fighter in enemies:
+		if _in_reach(hero, enemy, INF, CHARGED_PUNCH_LANE):
+			var gap := (enemy.pos.x - hero.pos.x) * hero.facing
+			stop_distance = minf(stop_distance, maxf(0.0, gap - PUNCH_DASH_STOP))
+	var travel := minf(stop_distance, minf(_punch_dash_remaining, PUNCH_DASH_SPEED * dt))
+	var destination := hero.pos + Vector2(hero.facing * travel, 0.0)
+	hero.pos = _hero_destination(destination)
+	_punch_dash_remaining -= travel
+	hero.walk_weight = move_toward(hero.walk_weight, 0.0, WALK_BLEND_SPEED * dt)
+	if is_zero_approx(_punch_dash_remaining) or travel == stop_distance or hero.pos.x != destination.x:
+		_punch_dash_remaining = 0.0
+		_hero_attack(false, true)
+		return
+	hero.pose = "punch"
+	hero.punch_step = 1
+	hero._pose_time = PUNCH_POSE_TIME
+
+
+func _hero_attack(kick: bool, charged: bool) -> void:
 	attack_count += 1
 	hero.pose = "kick" if kick else "punch"
 	hero._pose_time = KICK_POSE_TIME if kick else PUNCH_POSE_TIME
-	hero._recovery = 0.42 if kick else 0.26
-	var attack_range: float = 165.0 if kick else 145.0
-	var lane: float = 51.0 if kick else 42.0
-	var damage := roundi(((24 if kick else 15) + attack_bonus) * supply_attack_scale)
-	if not kick:
+	var heavy_attack := kick or charged
+	hero._recovery = 0.42 if heavy_attack else 0.26
+	var attack_range := 125.0 if charged else (165.0 if kick else 145.0)
+	var lane := CHARGED_PUNCH_LANE if heavy_attack else 42.0
+	var base_damage := 45 if charged else (24 if kick else 15)
+	var damage := roundi((base_damage + attack_bonus) * supply_attack_scale)
+	if charged:
+		hero.punch_step = 1
+	elif not kick:
 		hero.punch_step = (hero.punch_step + 1) % 3 if _punch_chain_time > 0.0 else 0
 	_punch_chain_time = 0.0
 
@@ -464,10 +513,10 @@ func _hero_attack(kick: bool) -> void:
 			if enemy.has_armor():
 				enemy.hp = maxi(0, enemy.hp - damage)
 			else:
-				_receive_hit(enemy, damage, 62.0 if kick else 10.0, hero.facing, 0.0)
+				_receive_hit(enemy, damage, 62.0 if heavy_attack else 10.0, hero.facing, 0.0)
 				enemy.rush_return = false
 				enemy._riposte_pending = false
-		if not kick and enemy.hp < hp_before:
+		if not heavy_attack and enemy.hp < hp_before:
 			_punch_chain_time = PUNCH_CHAIN_TIME
 		if enemy.hp == 0:
 			enemies_defeated += 1
@@ -876,6 +925,7 @@ func _in_reach(attacker: Fighter, target: Fighter, distance: float, lane: float)
 func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int, immunity: float) -> void:
 	if target == hero:
 		_punch_chain_time = 0.0
+		_punch_dash_remaining = 0.0
 		var scale := supply_damage_scale
 		if is_assisted():
 			scale *= 0.85

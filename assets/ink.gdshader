@@ -2,9 +2,15 @@ shader_type canvas_item;
 
 uniform float dissolve : hint_range(0.0, 1.0) = 0.0;
 
-// Keep the opaque pixel silhouettes without the translucent matte on the atlas.
+// Keep the atlas matte cutoff independent of the opacity of a drawn afterimage.
+varying float opacity;
+
+void vertex() {
+	opacity = COLOR.a;
+}
+
 void fragment() {
-	if (COLOR.a < 0.65) {
+	if (COLOR.a < 0.65 * opacity) {
 		discard;
 	}
 	if (dissolve > 0.0) {
@@ -20,5 +26,5 @@ void fragment() {
 			COLOR.rgb = vec3(1.0, 0.79, 0.27);
 		}
 	}
-	COLOR.a = 1.0;
+	COLOR.a = opacity;
 }

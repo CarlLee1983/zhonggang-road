@@ -69,7 +69,7 @@ class Silhouette:
 
 
 static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter, elapsed: float,
-		silhouette: Silhouette = null) -> void:
+		silhouette: Silhouette = null, charge := 0.0, trail := Vector2.ZERO) -> void:
 	var frame := GUARD
 	var lift := 0.0
 	var plant := 0.0
@@ -134,9 +134,53 @@ static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter
 		silhouette.source = REGIONS[frame]
 		silhouette.bounds = to_screen * silhouette.source
 		silhouette.to_atlas = to_screen.affine_inverse()
+	canvas.draw_set_transform(Vector2.ZERO)
+	if trail.x * fighter.facing < -4.0:
+		_dash_trail(canvas, feet - Vector2(0, fighter.height), trail, fighter.facing, progress)
+	if charge >= 0.2:
+		var energy := Color("ffce38") if charge >= 1.0 else Color("36edff")
+		var pulse := (0.5 + 0.5 * sin(elapsed * 17.0)) * charge
+		_gather(canvas, origin - Vector2(0, 83), elapsed, charge, energy)
+		for direction in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			var rim := placement
+			rim.origin += direction * (2.0 + roundf(3.0 * pulse))
+			canvas.draw_set_transform_matrix(rim)
+			_draw_frame(canvas, frame, Color(energy * 4.0, 0.45 * charge))
+		tint = tint.lerp(Color(energy * 2.0, 1.0), 0.48 * pulse)
 	canvas.draw_set_transform_matrix(placement)
 	_draw_frame(canvas, frame, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
+
+
+# Stagger the motes so energy keeps flowing in while a full charge is held.
+static func _gather(canvas: CanvasItem, center: Vector2, elapsed: float, charge: float, color: Color) -> void:
+	for i in 22:
+		var age := fposmod(elapsed * 1.65 + i * 0.38197, 1.0)
+		var ray := Vector2.RIGHT.rotated(i * 2.4 + elapsed * 1.4 + age * 0.45)
+		var point := center + ray * lerpf(142.0, 26.0, age) * Vector2(1.0, 0.82)
+		var alpha := sin(age * PI) * smoothstep(0.2, 0.8, charge)
+		var radius := 2.0 + float(i % 3)
+		canvas.draw_line(point, point + ray * (8.0 + age * 12.0), Color(color, alpha * 0.65), radius)
+		canvas.draw_circle(point, radius + 2.0, Color(color, alpha * 0.45))
+		canvas.draw_circle(point, radius, Color(color, alpha))
+		canvas.draw_circle(point, radius * 0.55, Color(Color.WHITE, alpha))
+
+
+static func _dash_trail(canvas: CanvasItem, feet: Vector2, trail: Vector2, facing: int, progress: float) -> void:
+	var fade := 1.0 - smoothstep(0.0, 0.62, progress)
+	if fade <= 0.0:
+		return
+	for i in range(3, 0, -1):
+		var ghost := feet + trail * (i * 0.30)
+		canvas.draw_set_transform(ghost.round(), 0.0, Vector2(facing, 1))
+		_draw_frame(canvas, JAB + 1, Color(0.55, 2.3, 3.0, fade * (0.65 - i * 0.15)))
+	canvas.draw_set_transform(Vector2.ZERO)
+	for i in 7:
+		var end := feet + Vector2((i % 3 - 1) * 18 * facing, -22 - i * 18)
+		var start := end + trail * (0.65 + float(i * 5 % 7) * 0.06)
+		var edge := Vector2(0, 2 + i % 3)
+		canvas.draw_polygon(PackedVector2Array([start, end - edge, end + edge]),
+			PackedColorArray([Color("32dbff", 0.0), Color("fff8a6", fade), Color("50eaff", fade)]))
 
 
 static func draw_afterimage(canvas: CanvasItem, tint: Color) -> void:

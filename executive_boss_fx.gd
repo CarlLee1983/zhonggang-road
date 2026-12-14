@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BossMotion = preload("res://boss_motion.gd")
+const Ink = preload("res://strike_ink.gd")
 const Props = preload("res://boss_props.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const ATLAS = preload("res://assets/chiefs0.png")
@@ -9,6 +11,8 @@ const INK := Color("1b1728")
 const GOLD := Color("ffc66d")
 const PEARL := Color("fff5d9")
 const ROSE := Color("e9869d")
+const VIOLET := Color("894f9d")
+const TEAL := Color("218c85")
 const MINT := Color("9af4db")
 
 
@@ -74,19 +78,77 @@ static func draw_chief(canvas: CanvasItem, battle: ExecutiveBoss, boss, offset: 
 	var tilt := 0.0
 	match battle.phase:
 		"approach":
-			frame = int(elapsed * 12) % 2
-			feet.y -= absf(sin(elapsed * 17.0)) * 3
+			var gait := BossMotion.gait(9, elapsed)
+			frame = int(gait > 0.0)
+			feet.y -= absf(gait) * 2.0
+		"warn", "active":
+			var attack_pose := _attack_pose(battle, feet, weight)
+			var attack_feet: Vector2 = attack_pose[0]
+			frame = attack_pose[1]
+			tilt = attack_pose[2]
+			feet = attack_feet
+		"recover":
+			tilt = 0.23 * (1.0 - weight)
+			feet.y += (13 if battle.move in ["briefcase", "banknotes"] else 6) * (1.0 - weight)
+		"enrage":
+			frame = 2
+			feet.x += sin(battle.time * 57.0) * 7
+			tilt = -0.16 * sin(weight * PI)
+	var tint := Color("ffe0c1") if battle.enraged else Color.WHITE
+	if hit:
+		tint = Color(1.42, 0.68, 0.6)
+	_sprite(canvas, feet, frame, boss.facing, tilt, tint,
+		battle.phase, weight, elapsed, hit)
+	_draw_case(canvas, battle, feet, frame, boss.facing, tilt, tint)
+
+
+static func _draw_case(canvas: CanvasItem, battle: ExecutiveBoss, feet: Vector2, frame: int,
+		facing: int, tilt: float, tint: Color) -> void:
+	var angle := _case_angle(battle)
+	Props.briefcase(canvas, _case_grip(feet, frame, facing, tilt), (angle + tilt) * facing, facing, tint)
+
+
+static func _case_grip(feet: Vector2, frame: int, facing: int, tilt: float) -> Vector2:
+	var grip: Vector2 = BossMotion.SOCKETS[9][frame]
+	return _pixel(feet) + (grip * Vector2(facing, 1)).rotated(tilt * facing)
+
+
+static func _case_angle(battle: ExecutiveBoss) -> float:
+	var angle := 0.06
+	if battle.move == "briefcase":
+		match battle.phase:
+			"warn":
+				angle = lerpf(0.06, -2.36, smoothstep(0.0, 1.0, _progress(battle)))
+			"active":
+				if battle.time < ExecutiveBoss.CASE_SWING:
+					var sweep := battle.time / ExecutiveBoss.CASE_SWING
+					angle = lerpf(-2.36, -0.63, sweep)
+				elif battle.time < ExecutiveBoss.CASE_SLAM:
+					var lift := smoothstep(ExecutiveBoss.CASE_SWING, ExecutiveBoss.CASE_SLAM, battle.time)
+					angle = lerpf(-0.63, -2.72, lift)
+				else:
+					var slam := smoothstep(ExecutiveBoss.CASE_SLAM, ExecutiveBoss.CASE_SLAM + 0.07, battle.time)
+					angle = lerpf(-2.72, -0.22, slam)
+			"recover":
+				angle = lerpf(-0.22, 0.06, _progress(battle))
+	return angle
+
+
+static func _attack_pose(battle: ExecutiveBoss, feet: Vector2, weight: float) -> Array:
+	var frame := 0
+	var tilt := 0.0
+	match battle.phase:
 		"warn":
 			match battle.move:
 				"shoe":
-					frame = 1
-					feet.x -= boss.facing * weight * 19
+					frame = int(weight > 0.70)
+					feet.x -= battle.direction * weight * 19
 					tilt = -0.22 * weight
 				"briefcase":
-					frame = 1
+					frame = int(weight < 0.16)
 					tilt = -0.14 * weight
 				"cards":
-					feet.x -= boss.facing * weight * 11
+					feet.x -= battle.direction * weight * 11
 					tilt = -0.10 * weight
 				"banknotes":
 					frame = 2
@@ -109,43 +171,7 @@ static func draw_chief(canvas: CanvasItem, battle: ExecutiveBoss, boss, offset: 
 				"banknotes":
 					frame = 2
 					feet.y -= absf(sin(battle.time * 7.0)) * 11
-		"recover":
-			tilt = 0.23 * (1.0 - weight)
-			feet.y += (13 if battle.move in ["briefcase", "banknotes"] else 6) * (1.0 - weight)
-		"enrage":
-			frame = 2
-			feet.x += sin(battle.time * 57.0) * 7
-			tilt = -0.16 * sin(weight * PI)
-	var tint := Color("ffe0c1") if battle.enraged else Color.WHITE
-	if hit:
-		tint = Color(1.42, 0.68, 0.6)
-	_sprite(canvas, feet, frame, boss.facing, tilt, tint)
-	_draw_case(canvas, battle, feet, frame, boss.facing, tilt, tint)
-
-
-static func _draw_case(canvas: CanvasItem, battle: ExecutiveBoss, feet: Vector2, frame: int,
-		facing: int, tilt: float, tint: Color) -> void:
-	var hands := [Vector2(42, -112), Vector2(41, -111), Vector2(88, -122), Vector2(56, -135)]
-	var grip: Vector2 = hands[frame]
-	var angle := 0.06
-	if battle.move == "briefcase":
-		match battle.phase:
-			"warn":
-				angle = lerpf(0.06, -2.36, smoothstep(0.0, 1.0, _progress(battle)))
-			"active":
-				if battle.time < ExecutiveBoss.CASE_SWING:
-					var sweep := battle.time / ExecutiveBoss.CASE_SWING
-					angle = lerpf(-2.36, -0.63, sweep)
-				elif battle.time < ExecutiveBoss.CASE_SLAM:
-					var lift := smoothstep(ExecutiveBoss.CASE_SWING, ExecutiveBoss.CASE_SLAM, battle.time)
-					angle = lerpf(-0.63, -2.72, lift)
-				else:
-					var slam := smoothstep(ExecutiveBoss.CASE_SLAM, ExecutiveBoss.CASE_SLAM + 0.07, battle.time)
-					angle = lerpf(-2.72, -0.22, slam)
-			"recover":
-				angle = lerpf(-0.22, 0.06, _progress(battle))
-	var attached := _pixel(feet) + (grip * Vector2(facing, 1)).rotated(tilt * facing)
-	Props.briefcase(canvas, attached, (angle + tilt) * facing, facing, tint)
+	return [feet, frame, tilt]
 
 
 static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, offset: Vector2) -> void:
@@ -155,25 +181,44 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 	var before_strike := battle.phase == "warn"
 	var striking := battle.phase == "active"
 	if before_strike or striking:
+		var pose := _attack_pose(battle, feet, weight)
+		var posed_feet := _pixel(pose[0])
+		var tilt: float = pose[2]
+		var axis := Vector2(direction, 1)
 		match battle.move:
 			"shoe":
 				if before_strike:
-					_spark(canvas, feet + Vector2(-32 * direction, -21), 6 + weight * 10, PEARL)
-					_chips(canvas, feet, battle.time, GOLD, 8)
+					Ink.charge(canvas, posed_feet + (Vector2(62, -44) * axis).rotated(tilt * direction),
+						weight, VIOLET, PEARL)
 				else:
-					_slash(canvas, feet + Vector2(0, -38), direction, 125.0, weight, GOLD)
-					_chips(canvas, feet + Vector2(52 * direction, -31), battle.time, GOLD, 12)
+					var shoe := posed_feet + (Vector2(116, -119) * axis).rotated(tilt * direction)
+					var power := 1.0 - smoothstep(0.12, 1.0, weight)
+					Ink.sweep(canvas, shoe + Vector2(-103, 64) * axis, shoe + Vector2(-3, 71) * axis,
+						shoe + Vector2(31, -15) * axis, 41.0, VIOLET, PEARL, power)
+					Ink.sweep(canvas, shoe + Vector2(-87, 75) * axis, shoe + Vector2(-5, 95) * axis,
+						shoe + Vector2(43, 12) * axis, 18.0, GOLD, PEARL, power * 0.86)
+					Ink.burst(canvas, shoe + Vector2(17, -7) * axis, battle.direction, 44.0, VIOLET, PEARL, power)
 			"briefcase":
-				_case_impact(canvas, battle, offset, direction)
+				_case_impact(canvas, battle, offset, _case_grip(posed_feet, pose[1], battle.direction, tilt), tilt)
 			"cards":
 				if before_strike:
 					for index in 3:
-						var fan := feet + Vector2((54 + 11 * index) * direction, -113 - index * 8)
+						var fan := posed_feet + Vector2((54 + 11 * index) * direction, -113 - index * 8)
+						var charge := clampf(weight - index * 0.06, 0.0, 1.0)
+						Ink.charge(canvas, fan, charge, ROSE, PEARL)
 						Props.item(canvas, Props.Gear.CARD, fan, Vector2(28, 16),
 							(index - 1) * 0.32 * direction, battle.direction)
 				else:
 					_flight(canvas, battle, offset)
 			"banknotes":
+				var hand := posed_feet + (Vector2(105, -127) * axis).rotated(tilt * direction)
+				if before_strike:
+					Ink.charge(canvas, hand, weight, TEAL, MINT)
+				else:
+					var age := battle.time if battle.time < ExecutiveBoss.BURSTS[1] else battle.time - float(ExecutiveBoss.BURSTS[1])
+					var power := 1.0 - smoothstep(0.0, ExecutiveBoss.BURST_WINDOW, age)
+					Ink.sweep(canvas, hand + Vector2(-8, 5) * axis, hand + Vector2(115, -21) * axis,
+						hand + Vector2(79, -126) * axis, 42.0, TEAL, MINT, power)
 				_rain(canvas, battle, offset)
 	elif battle.phase == "recover":
 		for index in 3:
@@ -192,18 +237,31 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 	_feedback(canvas, battle, hero, offset)
 
 
-static func _case_impact(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2, direction: float) -> void:
-	if battle.phase != "active":
-		return
-	if battle.time < ExecutiveBoss.CASE_SWING:
+static func _case_impact(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2, grip: Vector2, tilt: float) -> void:
+	var facing := battle.direction
+	var axis := Vector2(facing, 1)
+	var angle := _case_angle(battle)
+	# Trace the free corner of the case, leaving the handle and painted face readable.
+	var edge := grip + (Vector2(28, 53) * axis).rotated((angle + tilt) * facing)
+	if battle.phase == "warn":
+		Ink.charge(canvas, edge, _progress(battle), ROSE, PEARL)
+	elif battle.time < ExecutiveBoss.CASE_SWING:
 		var sweep := battle.time / ExecutiveBoss.CASE_SWING
-		_slash(canvas, battle.origin - offset + Vector2(0, -72), direction, 211, sweep, GOLD)
-	elif battle.time >= ExecutiveBoss.CASE_SLAM:
+		var power := 1.0 - smoothstep(0.65, 1.0, sweep)
+		Ink.sweep(canvas, grip + Vector2(-2, -87) * axis, edge + Vector2(79, -93) * axis,
+			edge + Vector2(38, 19) * axis, 48.0, GOLD, PEARL, power)
+		Ink.burst(canvas, edge + Vector2(31, 8) * axis, facing, 39.0, GOLD, PEARL, power * 0.88)
+	elif battle.time < ExecutiveBoss.CASE_SLAM:
+		var lift := smoothstep(ExecutiveBoss.CASE_SWING, ExecutiveBoss.CASE_SLAM, battle.time)
+		Ink.charge(canvas, edge, lift, VIOLET, PEARL)
+	else:
 		var age := battle.time - ExecutiveBoss.CASE_SLAM
-		var mark := battle.danger_zones()[1]
-		var center := _local(mark, offset).get_center() + Vector2(31 * direction, 0)
-		_spark(canvas, center, 43 * maxf(0.0, 1.0 - age / 0.24), PEARL)
-		_chips(canvas, center, age, ROSE, 22)
+		var point := _local(battle.danger_zones()[1], offset).get_center() + Vector2(39 * facing, -10)
+		var power := 1.0 - smoothstep(0.035, 0.23, age)
+		Ink.sweep(canvas, edge + Vector2(37, -39) * axis, edge + Vector2(27, 63) * axis,
+			point, 54.0, ROSE, PEARL, power)
+		Ink.burst(canvas, point, facing, 64.0, VIOLET, PEARL, power)
+		_chips(canvas, point, age, ROSE, 22)
 
 
 static func _flight(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) -> void:
@@ -212,16 +270,22 @@ static func _flight(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) 
 		if not front.has_area():
 			continue
 		var center := front.get_center() - offset - Vector2(0, 76)
-		var direction := float(battle.direction)
-		for index_trail in range(3, 0, -1):
-			var trail := center - Vector2(direction * index_trail * 17.0, -index_trail * 2)
-			_block(canvas, trail, Vector2(22, 3), Color(GOLD, 0.68 - index_trail * 0.15))
-		var angle := direction * (-0.12 + sin(battle.time * 21.0) * 0.33)
-		Props.item(canvas, Props.Gear.CARD, center, Vector2(28, 16), angle, battle.direction)
+		var facing := battle.direction
+		var axis := Vector2(facing, 1)
+		var hue: Color = [GOLD, ROSE, VIOLET][index]
+		var age := battle.time - ExecutiveBoss.CARD_SPACING * index
+		var length := minf(106.0, 28.0 + age * ExecutiveBoss.CARD_SPEED)
+		Ink.sweep(canvas, center + Vector2(-length, 13) * axis, center + Vector2(-length * 0.48, -14) * axis,
+			center + Vector2(12, 0) * axis, 17.0, hue, PEARL, 0.96)
+		Ink.sweep(canvas, center + Vector2(-length * 0.78, 9) * axis, center + Vector2(-length * 0.38, 21) * axis,
+			center + Vector2(4, 8) * axis, 8.0, hue, PEARL, 0.76)
+		var angle := facing * (-0.12 + sin(battle.time * 21.0) * 0.33)
+		Props.item(canvas, Props.Gear.CARD, center, Vector2(34, 20), angle, facing)
 
 
 static func _rain(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) -> void:
 	var zone := _local(battle.danger_zones()[0], offset)
+	var safe := _local(battle.safe_lane, offset)
 	var due := battle.time - battle.duration()
 	if battle.phase == "active":
 		due = battle.time - (ExecutiveBoss.BURSTS[1] if battle.time > 0.32 else ExecutiveBoss.BURSTS[0])
@@ -237,11 +301,15 @@ static func _rain(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) ->
 			canvas.draw_set_transform(_pixel(shadow), 0.0, Vector2(6.5 + 5.5 * (1.0 + fall), 2.5))
 			canvas.draw_circle(Vector2.ZERO, 1.0, Color(INK, 0.60))
 			canvas.draw_set_transform(Vector2.ZERO)
-			Props.item(canvas, Props.Gear.BANKNOTE, center, Vector2(28, 16),
+			# Fade the long streak before the note crosses the mint refuge.
+			var trail := 0.86 * (1.0 - smoothstep(safe.position.y - 49, safe.position.y - 10, center.y))
+			Ink.sweep(canvas, center - Vector2(15, 72 + (index % 3) * 14), center - Vector2(2, 30),
+				center + Vector2(3, 6), 15.0, TEAL if index % 2 else VIOLET, MINT, trail)
+			Props.item(canvas, Props.Gear.BANKNOTE, center, Vector2(29, 17),
 				sin(index + fall * 13) * 0.67, 1, Color(Color.WHITE, 0.91))
-			_block(canvas, center - Vector2(3, 19), Vector2(3, 15), Color(PEARL, 0.38))
 		elif fall >= 0.0 and fall < 0.20:
-			_spark(canvas, shadow, 15.0 * (1.0 - fall / 0.20), PEARL)
+			var width := minf(24.0, minf(y - zone.position.y, zone.end.y - y) * 0.78)
+			Ink.burst(canvas, shadow, battle.direction, width, TEAL, MINT, 1.0 - fall / 0.20)
 			_chips(canvas, shadow, fall, MINT, 4)
 
 
@@ -266,11 +334,14 @@ static func _feedback(canvas: CanvasItem, battle: ExecutiveBoss, hero, offset: V
 			canvas.draw_line(_pixel(point), _pixel(point + Vector2(-35 * facing, 8)), Color(MINT, power), 4)
 
 
-static func _sprite(canvas: CanvasItem, feet: Vector2, frame: int, facing: int, tilt: float, tint: Color) -> void:
+static func _sprite(canvas: CanvasItem, feet: Vector2, frame: int, facing: int, tilt: float, tint: Color,
+		phase := "", progress := 0.0, elapsed := 0.0, hit := false) -> void:
 	var size := ATLAS.get_size() / 4.0
 	var pivot: float = [120.0, 120.0, 106.0, 91.0][frame]
 	canvas.draw_set_transform(_pixel(feet), tilt * facing, Vector2(facing, 1))
-	canvas.draw_texture_rect_region(ATLAS, Rect2(-pivot, -225, 240, 240), Rect2(Vector2(frame, 1) * size, size), tint)
+	var crop := Rect2(Vector2(frame, 1) * size, size)
+	BossMotion.draw(canvas, ATLAS, Rect2(-pivot, -225, 240, 240), crop, tint,
+		phase, progress, elapsed, 9, hit, frame)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
