@@ -169,13 +169,14 @@ godot --headless --export-release Web build/web/index.html
 godot --headless --main-pack build/web/index.pck --quit-after 300
 cp assets/fonts/OFL.txt build/web/
 cp assets/audio/peritune/CREDITS.txt build/web/music-credits.txt
+cp web/favicon.ico web/favicon.svg web/favicon-16x16.png web/favicon-32x32.png web/apple-touch-icon.png web/og-image.png build/web/
 git show origin/gh-pages:GODOT-LICENSE.txt > build/web/GODOT-LICENSE.txt
 git show origin/gh-pages:GODOT-COPYRIGHT.txt > build/web/GODOT-COPYRIGHT.txt
 touch build/web/.nojekyll
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
 ```
 
-載入畫面使用 `web_shell.html` 內嵌的「中港直直挵」向量字標，並附上配樂署名與授權連結。Web 匯出會略過已由 PeriTune 配樂取代的舊合成分軌，原始音檔仍保留在專案中。
+載入畫面使用 `web_shell.html` 內嵌的「中港直直挵」向量字標，並附上配樂署名與授權連結；TDK、Open Graph 與 Twitter Card 中繼資料同樣維護於 `web_shell.html`，Favicon 與社群預覽圖資產位於 `web/`。Web 匯出會略過已由 PeriTune 配樂取代的舊合成分軌，原始音檔仍保留在專案中。
 
 在瀏覽器開啟 http://127.0.0.1:8080/，確認載入進度、繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。暫時阻擋 `index.js` 後重新整理，應顯示失敗提示。解除阻擋並重試應能進入遊戲。
 
