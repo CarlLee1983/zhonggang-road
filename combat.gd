@@ -40,6 +40,8 @@ const MENU := [
 ]
 
 const STATION_ROLES := {
+	"kingpin": {"speed": 155.0, "trigger": 122.0, "lane": 45.0, "reach": 166.0, "warn": 0.95, "rest": 1.45, "damage": 18},
+	"kingpin_jab": {"speed": 155.0, "trigger": 90.0, "lane": 29.0, "reach": 117.0, "warn": 0.45, "rest": 0.95, "damage": 10},
 	"mummy": {"speed": 115.0, "trigger": 151.0, "lane": 23.0, "reach": 180.0, "warn": 0.85, "rest": 1.30, "damage": 8},
 	"shopper": {"speed": 136.0, "trigger": 124.0, "lane": 54.0, "reach": 135.0, "warn": 0.8, "rest": 1.35, "damage": 13},
 	"skater": {"speed": 236.0, "trigger": 145.0, "lane": Station.CART_LANE, "warn": 0.6, "rest": 1.25, "damage": 10, "rush": Station.DASH_SPEED, "duration": Station.DASH_TIME},
@@ -475,7 +477,7 @@ func _team_impact() -> void:
 					controller.interrupt(enemy)
 			# Keep the boss visible until the cinematic finishes, even on a lethal hit.
 			continue
-		if enemy.elite:
+		if enemy.elite or enemy._style == "kingpin":
 			var direction := 1 if enemy.pos.x >= team_origin.x else -1
 			_receive_hit(enemy, TEAM_DAMAGE, 120.0, direction, 0.0)
 			enemy.pose = "knocked_down"
@@ -654,13 +656,18 @@ func _step_station(dt: float, visible_left: float) -> void:
 		_punch_chain_time = 0.0
 		station.clear_wave()
 		var last_wave := station.cleared == station.waves.size()
-		# Each pair of added waves shares the former wave's cash and healing.
-		var split_reward := station.cleared > 1 and (not last_wave or station.cleared % 2 == 1)
+		# Keep the opening streets at three full payouts across seven waves.
+		var wave_cash := WAVE_CASH
 		var wave_heal := WAVE_HEAL
-		if split_reward:
+		if station.cleared > 1 and station.waves.size() == 7:
+			wave_cash = roundi(WAVE_CASH / 3.0)
+			var share := roundi(WAVE_HEAL / 3.0)
+			wave_heal = WAVE_HEAL - 2 * share if station.cleared % 3 == 0 else share
+		elif station.cleared > 1 and (not last_wave or station.cleared % 2 == 1):
+			wave_cash = roundi(WAVE_CASH * 0.5)
 			var first_share := floori(WAVE_HEAL * 0.5)
 			wave_heal = first_share if station.cleared % 2 == 0 else WAVE_HEAL - first_share
-		cash += roundi(WAVE_CASH * 0.5) if split_reward else WAVE_CASH
+		cash += wave_cash
 		hero.hp = mini(hero.max_hp, hero.hp + wave_heal)
 		if last_wave:
 			cash += STREET_CLEAR_CASH
@@ -808,7 +815,10 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	if absf(offset.x) > 4.0:
 		enemy.facing = 1 if offset.x > 0.0 else -1
 	var move := enemy._style
-	if enemy.elite and (loader or LOCAL_ROLES.has(enemy._style)) and enemy._last_street_move != "forks" \
+	if move == "kingpin" and enemy._last_street_move == "kingpin":
+		move = "kingpin_jab"
+		strike = STATION_ROLES.kingpin_jab
+	elif enemy.elite and (loader or LOCAL_ROLES.has(enemy._style)) and enemy._last_street_move != "forks" \
 			and absf(offset.x) <= STATION_ROLES.forks.trigger and absf(offset.y) <= STATION_ROLES.forks.lane:
 		move = "forks"
 		strike = STATION_ROLES.forks

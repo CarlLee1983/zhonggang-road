@@ -20,7 +20,7 @@ func _initialize() -> void:
 		_test_station_exploration, _test_station_retry_health,
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
-		_test_plaza_pulse, _test_plaza_retry, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
+		_test_plaza_pulse, _test_plaza_retry, _test_plaza_kingpin, _test_kingpin_strikes, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
 		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_museum_assistance_scope, _test_later_upgrades_and_fight_retry, _test_late_local_enemies, _test_pearl_wave, _test_pearl_volley,
 		_test_pearl_interrupt, _test_pearl_gate, _test_pearl_reentry, _test_local_human_strikes, _test_skater_charge, _test_full_campaign,
@@ -245,17 +245,20 @@ func _test_station_retry_health() -> bool:
 
 func _test_station_reward_health() -> bool:
 	var game := Combat.new()
-	var health_before := [55, 99, 80, 81, 80]
-	var health_after := [60, 100, 83, 83, 93]
-	var wallet_after := [60, 90, 120, 150, 300]
-	for wave in 5:
+	var health_before := [55, 99, 80, 81, 80, 80, 80]
+	var health_after := [60, 100, 81, 83, 82, 81, 92]
+	var wallet_after := [60, 80, 100, 120, 140, 160, 300]
+	for wave in 7:
 		for frame in 1800:
 			game.hero.hp = health_before[wave]
 			game.step(FRAME, Vector2.RIGHT, false, true, false)
-			if game.station.cleared == wave + 1:
+			if game.station.cleared == wave + 1 or game.state != "fight":
 				break
 		_expect(game.station.cleared == wave + 1 and game.cash == wallet_after[wave]
 			and game.hero.hp == health_after[wave], "wave %d pays and heals on its final hit, capped at max HP" % (wave + 1))
+		if game.state != "fight" and wave < 6:
+			_expect(false, "the station stays open through wave seven")
+			return false
 	return true
 
 
@@ -467,6 +470,65 @@ func _test_plaza_retry() -> bool:
 	_fight_encounter(game)
 	_walk_to_exit(game)
 	_expect(game.stage == 2 and game.cash == 600, "two street clears bring exactly $600 to Green River")
+	return true
+
+
+func _plaza_bridge() -> Combat:
+	var game := Combat.new()
+	_fight_encounter(game)
+	_walk_to_exit(game)
+	_fight_encounter(game, false, false, 6)
+	_enter_station_wave(game)
+	_wait_for_station_foes(game, 2)
+	return game
+
+
+func _test_plaza_kingpin() -> bool:
+	var game := _plaza_bridge()
+	if game.enemies.size() != 2 or game.station.waves.size() != 7 or game.station.cleared != 6:
+		_expect(false, "the plaza ends with two foes in wave seven")
+		return false
+	var speaker := game.enemies[0]
+	var kingpin := game.enemies[1]
+	_expect(speaker.kind == Station.SPEAKER_KIND and speaker.hp == 112, "the bridge speaker still opens the wave")
+	_expect(kingpin.kind == 2 and kingpin.hp == 180 and kingpin.max_hp == 180 and not kingpin.elite,
+		"the bridge reinforcement is a full-health miniboss")
+	game.hero.hp = 70
+	_expect(game.call_team(), "the team can attack the bridge pair")
+	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
+	_expect(game.enemies.size() == 1 and kingpin.hp == 30 and kingpin.pose == "knocked_down"
+		and game.state == "fight" and game.cash == 460, "team damage leaves the miniboss alive and the gate closed")
+	_expect(game.call_team(), "a second team attack can finish the miniboss")
+	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
+	_expect(game.state == "clear" and game.cash == 600 and game.hero.hp == 82,
+		"the bridge pays the same wave and street rewards without an elite bonus")
+	return true
+
+
+func _test_kingpin_strikes() -> bool:
+	var game := _plaza_bridge()
+	if game.enemies.size() != 2 or not game.call_team():
+		return false
+	var kingpin := game.enemies[1]
+	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
+	for strike: Array in [["kingpin", 57, 18], ["kingpin_jab", 27, 10], ["kingpin", 57, 0]]:
+		for frame in 240:
+			if kingpin.pose == "warn":
+				break
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(kingpin.pose == "warn" and kingpin.street_move == strike[0], "the miniboss announces %s" % strike[0])
+		var health := game.hero.hp
+		for frame in strike[1] - 1:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(kingpin.pose == "warn" and game.hero.hp == health, "%s is safe through its warning" % strike[0])
+		var counter: bool = strike[2] == 0
+		game.step(FRAME, Vector2.ZERO, false, counter, false)
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		if counter:
+			_expect(kingpin.pose == "hurt" and kingpin.hp == 6 and game.hero.hp == health,
+				"a last-moment kick interrupts the returning heavy punch")
+		else:
+			_expect(kingpin.pose == "punch" and game.hero.hp == health - strike[2], "%s hits on cue" % strike[0])
 	return true
 
 

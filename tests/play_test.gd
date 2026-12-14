@@ -11,8 +11,8 @@ const MUSEUM_PLAZA := 28
 const OUTLET := 29
 # Expected waves, defeated foes (including rear arrivals), and cash (including elites).
 const STREET_RESULTS := {
-	0: {"waves": 5, "foes": 7, "cash": 300},
-	1: {"waves": 5, "foes": 9, "cash": 300},
+	0: {"waves": 7, "foes": 11, "cash": 300},
+	1: {"waves": 7, "foes": 13, "cash": 300},
 	4: {"waves": 5, "foes": 9, "cash": 300},
 	MUSEUM_PLAZA: {"waves": 5, "foes": 8, "cash": 300},
 	7: {"waves": 5, "foes": 8, "cash": 350},
@@ -138,7 +138,7 @@ func _play(main: Node) -> bool:
 		await physics_frame
 		if game.state in ["clear", "lost"]:
 			break
-	_expect(game.state == "clear" and game.station.cleared == 5, "held kick and right clear all five station waves")
+	_expect(game.state == "clear" and game.station.cleared == 7, "held kick and right clear all seven station waves")
 	_key(KEY_K, false)
 	for i in 300:
 		await physics_frame
@@ -147,7 +147,7 @@ func _play(main: Node) -> bool:
 	_key(KEY_RIGHT, false)
 	_expect(game.stage == 1, "right arrow enters plaza")
 	await _fight(game, false)
-	_expect(game.state == "clear" and game.station.cleared == 5, "advancing and fighting clear all five plaza waves")
+	_expect(game.state == "clear" and game.station.cleared == 7, "advancing and fighting clear all seven plaza waves")
 	await _right_until(game, 2)
 	await _tap(KEY_E)
 	_expect(not main.shopping, "river interaction requires proximity")

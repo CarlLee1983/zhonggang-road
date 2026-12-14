@@ -6,6 +6,9 @@ const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
 const StationCartView = preload("res://station_cart_view.gd")
+const NightHumansView = preload("res://night_humans_view.gd")
+const NightStallView = preload("res://night_stall_view.gd")
+const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
 const PlazaBouncerView = preload("res://plaza_bouncer_view.gd")
 const PlazaDancerView = preload("res://plaza_dancer_view.gd")
 const PlazaHeavyView = preload("res://plaza_heavy_view.gd")
@@ -53,14 +56,23 @@ func evade(feet: Vector2, direction: int) -> void:
 func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool, stop := -1, roll := 0) -> void:
 	var station_human := StationHumansView.applies(stop, kind)
 	var station_cart := StationCartView.applies(stop, kind)
+	var night_human := NightHumansView.variant(stop, kind, style)
+	var night_stall := NightStallView.applies(stop, kind)
 	var duration := StationHumansView.DEFEAT_TIME if station_human else BURST_LENGTH
 	var plaza_bouncer_defeat := PlazaBouncerView.applies(stop, kind, style)
 	var plaza_dancer := PlazaDancerView.applies(stop, kind, style)
 	var night := PlazaNightView.variant(stop, kind, style, roll)
+	var kingpin := PlazaKingpinView.applies(stop, kind, style)
 	var heavy := PlazaHeavyView.applies(stop, kind, style)
 	var speaker := PlazaSpeakerView.applies(stop, kind, style)
-	if night:
+	if night_human:
+		duration = NightHumansView.DEFEAT_TIME
+	elif night_stall:
+		duration = NightStallView.DEFEAT_TIME
+	elif night:
 		duration = PlazaNightView.DEFEAT_TIME
+	elif kingpin:
+		duration = PlazaKingpinView.DEFEAT_TIME
 	elif heavy:
 		duration = PlazaHeavyView.DEFEAT_TIME
 	elif speaker:
@@ -70,7 +82,8 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 	elif plaza_dancer:
 		duration = PlazaDancerView.DEFEAT_TIME
 	bursts.append({"plaza_bouncer": plaza_bouncer_defeat, "station_human": station_human, "station_cart": station_cart,
-		"plaza_dancer": plaza_dancer, "night": night, "heavy": heavy, "speaker": speaker,
+		"plaza_dancer": plaza_dancer, "night": night, "heavy": heavy, "speaker": speaker, "kingpin": kingpin,
+		"night_human": night_human, "night_stall": night_stall,
 		"duration": StationCartView.DEFEAT_TIME if station_cart else duration,
 		"feet": feet, "kind": kind, "direction": direction, "style": style, "elite": elite, "age": 0.0})
 
@@ -178,6 +191,8 @@ func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose
 		_loader(canvas, feet, kind == Station.ELITE_KIND, facing, pose, remaining, time, street_move, boxes_left)
 	elif StationCartView.applies(stop, kind):
 		StationCartView.draw(canvas, feet, facing, pose, remaining, time)
+	elif NightStallView.applies(stop, kind):
+		NightStallView.draw(canvas, feet, facing, pose, remaining, time)
 	elif kind == Station.CART_KIND:
 		cart(canvas, feet, facing, pose, time)
 	else:
@@ -344,9 +359,16 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	var night_human := NightHumansView.variant(stop, foe.kind, foe._style)
+	if night_human:
+		NightHumansView.knockdown(canvas, feet, away, flight, night_human)
+		return
 	var night := PlazaNightView.variant(stop, foe.kind, foe._style, roll)
 	if night:
 		PlazaNightView.knockdown(canvas, feet, away, flight, night)
+		return
+	if PlazaKingpinView.applies(stop, foe.kind, foe._style):
+		PlazaKingpinView.knockdown(canvas, feet, away, flight)
 		return
 	if PlazaHeavyView.applies(stop, foe.kind, foe._style):
 		PlazaHeavyView.knockdown(canvas, feet, away, flight)
@@ -363,6 +385,9 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	var tilt := smoothstep(0.0, 0.85, flight) * smoothstep(0.0, 0.26, foe._pose_time)
 	var anchor := feet - Vector2(away * 58, 58) * tilt
 	anchor.y -= 96 * sin(PI * flight)
+	if NightStallView.applies(stop, foe.kind):
+		NightStallView.draw(canvas, anchor, foe.facing, foe.pose, foe._pose_time, 0.0, away * tilt * 1.46)
+		return
 	if StationCartView.applies(stop, foe.kind):
 		StationCartView.draw(canvas, anchor, foe.facing, foe.pose, foe._pose_time, 0.0, away * tilt * 1.46)
 		return
@@ -386,8 +411,14 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.night_human:
+			NightHumansView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.night_human)
+			continue
 		if burst.night:
 			PlazaNightView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.night)
+			continue
+		if burst.kingpin:
+			PlazaKingpinView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
 			continue
 		if burst.heavy:
 			PlazaHeavyView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
@@ -400,6 +431,9 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 			continue
 		if burst.plaza_dancer:
 			PlazaDancerView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.night_stall:
+			NightStallView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
 			continue
 		if burst.station_cart:
 			StationCartView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)

@@ -13,7 +13,7 @@ const CHAPTER_STOPS := [
 	["三井Outlet", "台中港入口", "海港倉庫", "貨櫃碼頭"],
 ]
 
-const STREET_TOTALS := {0: 7, 1: 9, 4: 9, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 8, 29: 20}
+const STREET_TOTALS := {0: 11, 1: 13, 4: 9, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 8, 29: 20}
 const REAR_TOTALS := {4: 1, 7: 1, 10: 1, 13: 1, 16: 1, 19: 2, 22: 1, 25: 2, 29: 1}
 
 var passed := 0
@@ -95,6 +95,8 @@ func _test_streets() -> void:
 			continue
 		var station := Station.new(index, 0)
 		var count := 5 if stop.chapter <= 2 else (6 if stop.chapter <= 5 else 8)
+		if index in [0, 1]:
+			count = 7
 		_expect(station.waves.size() == count, "%s has %d waves" % [stop.name, count])
 		_expect(station.attack_limit == 1 and station.enemy_limit == 2, "%s limits simultaneous pressure" % stop.name)
 		var reroll := Station.new(index, 15)
@@ -146,6 +148,15 @@ func _test_landmark_encounters() -> void:
 	_expect(entrance[0].foes[0][2] == 1, "台中車站 opens with a solo goon")
 	_expect(entrance[1].foes.size() == 1 and entrance[1].foes[0][2] == Station.CART_KIND
 		and entrance.back().foes[0][2] == Station.CART_KIND, "台中車站 introduces the baggage cart alone and brings it back for the finish")
+	for roll in [0, 2, 4, 6]:
+		var plaza := Station.new(1, roll).waves
+		_expect(plaza.back().foes[1][3] == "kingpin", "only the last plaza wave ends with the kingpin")
+		var roles := {}
+		for wave: Dictionary in plaza:
+			for spawn: Array in wave.foes:
+				roles[[spawn[2], spawn[3]]] = true
+		for role in [[1, "dash"], [1, "melee"], [2, "heavy"], [2, "dash"]]:
+			_expect(roles.has(role), "plaza roll %d includes night roster slot %s" % [roll, role])
 	_expect(Station.new(4, 0).waves[1].has("rear"), "中華路夜市 introduces rear arrivals in the second wave")
 	_expect(Station.new(7, 0).waves[1].foes[0][2] == Station.ELITE_KIND, "廣三SOGO opens its second wave with an elite loader")
 	var food_lane: Dictionary = Station.new(19, 0).waves[1]

@@ -63,13 +63,19 @@ const WAVES := [
 	{"at": 1330.0, "gate": 1420.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
 		[Vector2(1630, 600), 114, CART_KIND],
 	]},
-	{"at": 1540.0, "gate": 1630.0, "landmark": "站前步道", "foes": [
+	{"at": 1530.0, "gate": 1560.0, "landmark": "站前步道", "foes": [
 		[Vector2(1760, 640), 68, 2], [Vector2(1810, 575), 56, 1, "melee"],
 	]},
-	{"at": 1760.0, "gate": 1850.0, "landmark": "站前路口", "foes": [
-		[Vector2(1990, 600), 66, 1, "dash"],
+	{"at": 1670.0, "gate": 1700.0, "landmark": "站前路口", "foes": [
+		[Vector2(1900, 600), 66, 1, "dash"],
 	]},
-	{"at": 2030.0, "gate": 2120.0, "landmark": "候車亭", "foes": [
+	{"at": 1810.0, "gate": 1840.0, "landmark": "接送區", "foes": [
+		[Vector2(2050, 571), 62, 1, "dash"], [Vector2(2110, 642), 68, 2],
+	]},
+	{"at": 1950.0, "gate": 1980.0, "landmark": "公車站", "foes": [
+		[Vector2(2180, 640), 62, 1], [Vector2(2230, 577), 66, 1, "dash"],
+	]},
+	{"at": 2090.0, "gate": 2120.0, "landmark": "候車亭", "foes": [
 		[Vector2(2270, 600), 96, CART_KIND], [Vector2(2290, 650), 74, 1],
 	]},
 ]
@@ -78,26 +84,32 @@ const PLAZA_WAVES := [
 	{"at": 760.0, "gate": 860.0, "landmark": "商場騎樓", "intro": "霓虹音箱機", "foes": [
 		[Vector2(1090, 602), 140, SPEAKER_KIND, "pulse"],
 	]},
-	{"at": 1070.0, "gate": 1160.0, "landmark": "電玩入口", "foes": [
-		[Vector2(1310, 567), 92, 1, "melee"],
+	{"at": 1010.0, "gate": 1100.0, "landmark": "電玩入口", "foes": [
+		[Vector2(1250, 567), 92, 1, "melee"],
 	], "alternates": [
-		[Vector2(1360, 625), 86, 2, "heavy"], [Vector2(1360, 625), 76, 1, "dash"],
+		[Vector2(1300, 625), 86, 2, "heavy"], [Vector2(1300, 625), 76, 1, "dash"],
 	]},
-	{"at": 1380.0, "gate": 1470.0, "landmark": "電玩街", "foes": [
-		[Vector2(1610, 640), 85, 2, "dash"], [Vector2(1660, 563), 76, 2, "heavy"],
+	{"at": 1210.0, "gate": 1300.0, "landmark": "電玩街", "foes": [
+		[Vector2(1440, 640), 85, 2, "dash"], [Vector2(1490, 563), 76, 2, "heavy"],
 	]},
-	{"at": 1700.0, "gate": 1790.0, "landmark": "商場側門", "foes": [
-		[Vector2(1910, 635), 85, 2, "heavy"],
+	{"at": 1410.0, "gate": 1500.0, "landmark": "商場側門", "foes": [
+		[Vector2(1620, 635), 85, 2, "heavy"],
 	], "roll_bit": 2, "alternates": [
-		[Vector2(1960, 603), 78, 1, "melee"], [Vector2(1960, 603), 73, 1, "dash"],
+		[Vector2(1670, 603), 78, 1, "melee"], [Vector2(1670, 603), 73, 1, "dash"],
+	]},
+	{"at": 1610.0, "gate": 1700.0, "landmark": "霓虹街", "foes": [
+		[Vector2(1850, 570), 88, SPEAKER_KIND, "pulse"], [Vector2(1890, 635), 72, 1, "dash"],
+	]},
+	{"at": 1810.0, "gate": 1900.0, "landmark": "商場出口", "foes": [
+		[Vector2(2040, 636), 76, 1, "melee"], [Vector2(2090, 570), 72, 2, "dash"],
 	]},
 	{"at": 2020.0, "gate": 2110.0, "landmark": "行人天橋", "foes": [
-		[Vector2(2280, 573), 112, SPEAKER_KIND, "pulse"], [Vector2(2280, 637), 68, 1, "melee"],
+		[Vector2(2280, 573), 112, SPEAKER_KIND, "pulse"], [Vector2(2280, 637), 180, 2, "kingpin"],
 	]},
 ]
 
 const NIGHT_WAVES := [
-	{"at": 760.0, "gate": 860.0, "landmark": "夜市招牌", "intro": "暴走攤販車", "foes": [
+	{"at": 760.0, "gate": 860.0, "landmark": "夜市招牌", "intro": "末班蚵仔煎", "foes": [
 		[Vector2(1110, 599), 140, STALL_KIND, "stall"],
 	]},
 	{"at": 1090.0, "gate": 1180.0, "landmark": "燈籠巷", "foes": [

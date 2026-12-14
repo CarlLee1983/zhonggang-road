@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Combat = preload("res://combat.gd")
+const NightHumansView = preload("res://night_humans_view.gd")
+const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
 const PlazaBouncerView = preload("res://plaza_bouncer_view.gd")
 const PlazaDancerView = preload("res://plaza_dancer_view.gd")
 const StationHumansView = preload("res://station_humans_view.gd")
@@ -33,6 +35,13 @@ static func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: f
 
 
 static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1, entry_age := 1.0) -> void:
+	var night_human := NightHumansView.variant(stop, foe.kind, foe._style)
+	if night_human:
+		NightHumansView.draw(canvas, feet, foe, time, night_human)
+		return
+	if PlazaKingpinView.applies(stop, foe.kind, foe._style):
+		PlazaKingpinView.draw(canvas, feet, foe, time)
+		return
 	if PlazaBouncerView.applies(stop, foe.kind, foe._style):
 		PlazaBouncerView.draw(canvas, feet, foe, time, entry_age)
 		return

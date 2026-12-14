@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Combat = preload("res://combat.gd")
+const NightHumansView = preload("res://night_humans_view.gd")
 const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
 const StationView = preload("res://station_view.gd")
@@ -12,7 +13,7 @@ const COLUMNS := 6
 const DT := 1.0 / 60.0
 const DRIVE_SAMPLE := 0.08
 const LOCAL_HUMANS := ["01-mummy", "01-skater", "02-shopper"]
-const STREET_HUMANS := ["01", "01-dash", "01-mummy", "01-skater", "02", "02-dash", "02-heavy", "02-shopper"]
+const STREET_HUMANS := ["01", "01-dash", "01-mummy", "01-skater", "02", "02-dash", "02-heavy", "02-kingpin", "02-shopper"]
 
 var _viewport := SubViewport.new()
 var _canvas := Node2D.new()
@@ -28,7 +29,9 @@ var _quake_pos := Vector2.ZERO
 var _quake_facing := 0
 var _pearl_foe: Combat.Fighter
 var _human_foe: Combat.Fighter
+var _human_stop := -1
 var _defeat := false
+var _stall_stop := -1
 
 
 func _initialize() -> void:
@@ -88,10 +91,18 @@ func _run() -> void:
 	_check_machine_surfaces(warning, "wind-up")
 	var attack := await _check_attacks(idle)
 	_check_attack_pixels(idle, warning, attack)
+	var boss: Combat.Fighter = _cases["02-kingpin"]
+	var region := _portrait(_keys.find("02-kingpin"))
+	boss.street_move = "kingpin_jab"
+	var jab := await _image()
+	_expect(attack.get_region(region).get_data() != jab.get_region(region).get_data(),
+		"plaza kingpin quick jab and heavy punch have different release poses")
+	boss.street_move = "kingpin"
 	await _check_contact()
 	await _check_elite_loader_throw(attack)
 	await _check_loader_fork_travel()
 	await _check_canopy_reach()
+	await _check_night_stall()
 	var defeat := await _check_defeat_variants()
 	await _check_machine_movement(idle)
 	await _check_patrol_guard()
@@ -99,6 +110,7 @@ func _run() -> void:
 	await _check_human_walk_cycles()
 	await _check_human_combat_poses()
 	await _check_human_defeat_spin()
+	await _check_night_humans()
 	var arguments := OS.get_cmdline_user_args()
 	await _check_local_humans(idle, warning, defeat)
 	var output := arguments[0] if not arguments.is_empty() else ""
@@ -434,6 +446,78 @@ func _check_canopy_reach() -> void:
 			"stall facing %d opens the canopy to its hit distance on contact (got %d)" % [facing, reach])
 
 
+func _check_night_stall() -> void:
+	_stall_stop = 4
+	await _check_canopy_reach()
+	var stall: Combat.Fighter = _cases["06"]
+	var index := _keys.find("06")
+	var region := Rect2i(_cell(index), CELL)
+	var bar := Rect2i(CELL_FEET + Vector2i(-39, -192), Vector2i(78, 11))
+	for pose in ["idle", "warn", "knocked_down", "defeated"]:
+		stall.pose = pose
+		stall._pose_time = 0.25
+		_defeat = pose == "defeated"
+		_stall_stop = 19
+		var shared := (await _image()).get_region(region)
+		_stall_stop = 4
+		var night := (await _image()).get_region(region)
+		_expect(night.get_used_rect().size.y > 55 and night.get_data() != shared.get_data(),
+			"night market stall keeps its own model during %s" % pose)
+		if pose in ["idle", "warn"]:
+			_expect(night.get_region(bar).get_used_rect().size == Vector2i.ZERO,
+				"night market stall leaves its health bar clear during %s" % pose)
+	_defeat = false
+	_stall_stop = -1
+	stall.pose = "canopy"
+	stall._pose_time = 0.84
+
+
+func _check_night_humans() -> void:
+	var original_size := _viewport.size
+	_viewport.size = Vector2i(400, 324)
+	var models := {}
+	for role in [[1, "dash", 15], [2, "heavy", 16], [1, "melee", 17], [2, "melee", 18]]:
+		_expect(NightHumansView.variant(4, role[0], role[1]) == role[2], "night market maps %s to its model" % [role])
+		for stop in Route.ORDER:
+			if stop != 4:
+				_expect(NightHumansView.variant(stop, role[0], role[1]) == 0, "stop %d excludes %s" % [stop, role])
+		_human_foe = Combat.Fighter.new(Vector2(200, 300), 90, role[0], 1, role[1])
+		var frames := {}
+		for pose in ["idle", "walk", "stride", "warn", "ready", "attack", "follow", "recover", "hurt", "knocked_down", "defeated"]:
+			var label := "night market %s %s" % [role, pose]
+			_time = 0.21 if pose == "stride" else 0.05
+			_defeat = pose == "defeated"
+			if _defeat:
+				_time = 0.17
+			var phase: String = {"stride": "walk", "ready": "warn", "follow": "attack", "recover": "idle"}.get(pose, pose)
+			_set_human_pose(_human_foe, phase, 0.8 if pose in ["ready", "follow"] else 0.2)
+			_human_foe._recovery = 0.0
+			if pose == "recover":
+				var rest := float(Combat.street_attack(role[1]).get("rest", 0.95))
+				_human_foe._recovery = rest - (0.15 if role[1] == "dash" else 0.32)
+			_human_foe.facing = 1
+			_human_stop = 19
+			var shared := await _image()
+			_human_stop = 4
+			var right := await _image()
+			_human_foe.facing = -1
+			var left := await _image()
+			_check_attack_mirror(right, left, label)
+			_expect(right.get_used_rect().size.y > 55 and right.get_data() != shared.get_data(),
+				label + " keeps its own model")
+			var fingerprint := hash(right.get_data())
+			_expect(not frames.has(fingerprint), label + " has a distinct pose")
+			frames[fingerprint] = true
+			if not models.has(pose):
+				models[pose] = {}
+			_expect(not models[pose].has(fingerprint), label + " remains distinct from other night market roles")
+			models[pose][fingerprint] = true
+	_human_foe = null
+	_human_stop = -1
+	_defeat = false
+	_viewport.size = original_size
+
+
 func _check_machine_movement(idle: Image) -> void:
 	_time = DRIVE_SAMPLE
 	for foe: Combat.Fighter in _cases.values():
@@ -686,6 +770,8 @@ func _check_human_combat_poses() -> void:
 			_expect(not _masks_differ(mirror_mask, left_mask, 0.055), "%s mirrors its %s silhouette" % [key, pose])
 			if not _defeat:
 				var bar := Rect2i(feet + Vector2i(-38, -187), Vector2i(76, 11))
+				if key == "02-kingpin":
+					bar = Rect2i(feet + Vector2i(-80, -198), Vector2i(160, 13))
 				_expect(not right.get_region(bar).get_used_rect().has_area() and not left.get_region(bar).get_used_rect().has_area(),
 					"%s leaves space for its health bar during %s" % [key, pose])
 			if pose in ["warn", "attack", "hurt", "defeat"]:
@@ -927,7 +1013,7 @@ func _check_patrol_guard() -> void:
 func _check_defeat_variants() -> Image:
 	_defeat = true
 	var image := await _image()
-	for pair in [["01", "01-dash"], ["02", "02-heavy"], ["09", "09-elite"]]:
+	for pair in [["01", "01-dash"], ["02", "02-heavy"], ["02", "02-kingpin"], ["09", "09-elite"]]:
 		var base := image.get_region(_portrait(_keys.find(pair[0])))
 		var variant := image.get_region(_portrait(_keys.find(pair[1])))
 		_expect(hash(base.get_data()) != hash(variant.get_data()), "%s stays distinct when defeated" % pair[1])
@@ -1059,6 +1145,8 @@ func _check_clear_windup_floor() -> void:
 		var moves := [style]
 		if _floor_foe.elite:
 			moves.append("forks")
+		if style == "kingpin":
+			moves.append("kingpin_jab")
 		if style == "patrol":
 			moves.append("riposte")
 		if style == "tow":
@@ -1131,11 +1219,13 @@ func _draw_mobs() -> void:
 	if _human_foe != null:
 		if _defeat:
 			_station_view.reset()
-			_station_view.defeat(_human_foe.pos, _human_foe.kind, -_human_foe.facing, _human_foe._style, false)
+			_station_view.defeat(_human_foe.pos, _human_foe.kind, -_human_foe.facing, _human_foe._style, false, _human_stop)
 			_station_view.tick(_time)
 			_station_view.draw_effects(_canvas, 0.0)
+		elif _human_foe.pose == "knocked_down":
+			_station_view.knockdown(_canvas, _human_foe, _human_foe.pos, 0.55, -_human_foe.facing, _human_stop)
 		else:
-			StreetEnemiesView.draw_enemy(_canvas, _human_foe.pos, _human_foe, _time)
+			StreetEnemiesView.draw_enemy(_canvas, _human_foe.pos, _human_foe, _time, _human_stop)
 		return
 	if _pearl_foe != null:
 		StreetEnemiesView.draw_enemy(_canvas, _pearl_foe.pos, _pearl_foe, _time)
@@ -1143,15 +1233,20 @@ func _draw_mobs() -> void:
 	for i in _keys.size():
 		var foe: Combat.Fighter = _cases[_keys[i]]
 		var feet := Vector2(_cell(i) + CELL_FEET)
+		var stop := 1 if foe._style == "kingpin" else -1
+		if foe.kind == Station.STALL_KIND:
+			stop = _stall_stop
 		if _defeat:
 			_station_view.reset()
-			_station_view.defeat(feet, foe.kind, -foe.facing, foe._style, foe.elite)
+			_station_view.defeat(feet, foe.kind, -foe.facing, foe._style, foe.elite, stop)
 			_station_view.tick(0.06)
 			_station_view.draw_effects(_canvas, 0.0)
+		elif foe.pose == "knocked_down":
+			_station_view.knockdown(_canvas, foe, feet, 0.55, -foe.facing, stop)
 		elif foe.kind >= Station.CART_KIND and foe.kind < Station.PATROL_KIND:
-			_station_view.local_enemy(_canvas, feet, foe.kind, foe.facing, foe.pose, foe._pose_time, _time, foe.street_move)
+			_station_view.local_enemy(_canvas, feet, foe.kind, foe.facing, foe.pose, foe._pose_time, _time, foe.street_move, 0, stop)
 		else:
-			StreetEnemiesView.draw_enemy(_canvas, feet, foe, _time)
+			StreetEnemiesView.draw_enemy(_canvas, feet, foe, _time, stop)
 
 
 func _material_shades(tile: Image, min_alpha: float, color_shift := 4) -> int:

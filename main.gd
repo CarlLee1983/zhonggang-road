@@ -943,10 +943,12 @@ func _draw() -> void:
 					StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			else:
 				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move, fighter._boxes_left, game.stage)
-			var bar := feet + Vector2(-39, -192 if speaker or StationView.StationCartView.applies(game.stage, fighter.kind) else -159)
+			var night_stall := StationView.NightStallView.applies(game.stage, fighter.kind)
+			var tall := speaker or night_stall or StationView.StationCartView.applies(game.stage, fighter.kind)
+			var bar := feet + Vector2(-39, -192 if tall else -159)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
-			if speaker and fighter.pose == "warn":
+			if (speaker or night_stall) and fighter.pose == "warn":
 				_label("!", bar + Vector2(31, -5), 36, GOLD)
 			elif fighter.pose == "entry":
 				_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
@@ -974,6 +976,9 @@ func _draw() -> void:
 				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed, game.stage, entry_age)
 			if fighter.has_armor():
 				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
+			if StationView.PlazaKingpinView.applies(game.stage, fighter.kind, fighter._style):
+				_draw_kingpin_bar(feet, fighter)
+				continue
 			var bar := feet + Vector2(-38, -187)
 			draw_rect(Rect2(bar, Vector2(76, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * fighter.hp / fighter.max_hp, 7)), Color("ff644b"))
@@ -1108,6 +1113,17 @@ func _label(value: String, pos: Vector2, size: int, color := Color.WHITE) -> voi
 func _center(value: String, baseline: int, size: int, color := Color.WHITE) -> void:
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	_label(value, Vector2(roundf(640 - width / 2), baseline), size, color)
+
+func _draw_kingpin_bar(feet: Vector2, foe: Combat.Fighter) -> void:
+	var origin := feet.round() - Vector2(80, 198)
+	origin.x = clampf(origin.x, 8, 1112)
+	draw_rect(Rect2(origin, Vector2(160, 13)), INK)
+	draw_rect(Rect2(origin + Vector2(2, 2), Vector2(156, 9)), StationView.PlazaKingpinView.WINE)
+	draw_rect(Rect2(origin + Vector2(2, 2), Vector2(156.0 * foe.hp / foe.max_hp, 9)), GOLD)
+	_label("第一廣場扛霸子", origin + Vector2(3, -6), 22, GOLD)
+	if foe.pose == "warn":
+		_label("!", origin + Vector2(73, -34), 36, GOLD)
+
 
 func _draw_team_energy() -> void:
 	var ready := game.can_call_team()

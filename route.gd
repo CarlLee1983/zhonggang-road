@@ -23,7 +23,7 @@ const STOPS := [
 	{"name": "第一廣場", "chapter": 1, "number": 2, "type": "fight", "music": "plaza", "boss": "", "line": "搬貨機撞進廣場，刮落阿凱的吊飾。"},
 	{"name": "綠川", "chapter": 1, "number": 3, "type": "rest", "music": "river", "boss": "", "line": "攤主：你朋友跟著貨車往第二市場去。"},
 	{"name": "第二市場", "chapter": 1, "number": 4, "type": "boss", "music": "market", "boss": "六角霸主", "line": "六角霸主：想查貨車，就先過我這關！"},
-	{"name": "中華路夜市", "chapter": 1, "number": 5, "type": "fight", "music": "night_market", "boss": "", "line": "失控的搬貨機沿著夜市翻找空箱。"},
+	{"name": "中華路夜市", "chapter": 1, "number": 5, "type": "fight", "music": "night_market", "boss": "", "line": "夜市散場了，無人的攤車還在叫一號。"},
 	{"name": "茄苳公園", "chapter": 1, "number": 6, "type": "rest", "music": "park", "boss": "", "line": "樹下的貨單寫著科博館，還畫了個圈。"},
 	{"name": "科博館", "chapter": 1, "number": 8, "type": "boss", "music": "museum", "boss": "暴龍零號", "line": "響聲從恐龍模型底下傳來：港區指令接收。"},
 
