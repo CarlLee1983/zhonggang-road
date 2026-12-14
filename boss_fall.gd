@@ -7,39 +7,28 @@ const SETTLE := 1.06
 const GOLD := Color("f5bf59")
 const BRIGHT := Color("fff1b0")
 const INK := Color("241c2a")
-const MARKET_SHEET := preload("res://assets/bosses/market_boss.png")
-const CHIEFS_EARLY := preload("res://assets/chiefs0.png")
-const CHIEFS_LATE := preload("res://assets/chiefs1.png")
+const BossView = preload("res://boss_view.gd")
 
-# Tight crops of each boss's guard frame at its existing combat scale.
-# The outline points track the silhouette's floor contact and screen edges as it turns.
+# Frame 15 crops and feet-relative silhouettes for rotating floor contact and edge clamping.
 const BODIES := {
-	3: [MARKET_SHEET, Rect2(1147, 930, 194, 206), Rect2(-109.0, -206.0, 194.0, 206.0), [
+	3: [BossView.SHEETS[3], Rect2(1147, 930, 194, 206), Rect2(-109.0, -206.0, 194.0, 206.0), [
 		Vector2(-109, -166), Vector2(-101, -188), Vector2(-67, -206), Vector2(-50, -202), Vector2(64, -144), Vector2(84, -45), Vector2(74, -35), Vector2(56, -23), Vector2(-35, -1), Vector2(-107, -83)]],
-	6: [CHIEFS_EARLY, Rect2(17, 26, 259, 267), Rect2(-124.2, -241.3, 228.2, 238.2), [
-		Vector2(-124, -111), Vector2(-103, -7), Vector2(-97, -3), Vector2(-22, -224), Vector2(7, -238),
-		Vector2(44, -241), Vector2(80, -12), Vector2(87, -218), Vector2(104, -197)]],
-	9: [CHIEFS_EARLY, Rect2(49, 324, 193, 273), Rect2(-82.8, -215.7, 146.6, 210.7), [
-		Vector2(-82, -5), Vector2(-55, -181), Vector2(-50, -196), Vector2(-32, -208), Vector2(9, -215),
-		Vector2(21, -208), Vector2(40, -187), Vector2(63, -5)]],
-	12: [CHIEFS_EARLY, Rect2(41, 623, 202, 296), Rect2(-84.4, -216.6, 145.7, 217.0), [
-		Vector2(-84, -7), Vector2(-80, -1), Vector2(-78, -185), Vector2(-42, -216), Vector2(-15, -216),
-		Vector2(23, -197), Vector2(44, -171), Vector2(58, -5), Vector2(61, -10)]],
-	15: [CHIEFS_EARLY, Rect2(31, 948, 222, 284), Rect2(-91.6, -206.4, 160.2, 207.5), [
-		Vector2(-91, -110), Vector2(-91, -1), Vector2(-31, -201), Vector2(-1, -205), Vector2(25, -196),
-		Vector2(44, -172), Vector2(64, -1), Vector2(68, -110)]],
-	18: [CHIEFS_LATE, Rect2(38, 18, 217, 273), Rect2(-86.6, -203.4, 156.6, 199.5), [
-		Vector2(-86, -121), Vector2(-79, -145), Vector2(-75, -4), Vector2(-11, -203), Vector2(2, -203),
-		Vector2(44, -175), Vector2(64, -116), Vector2(70, -4)]],
-	21: [CHIEFS_LATE, Rect2(24, 324, 232, 280), Rect2(-96.7, -207.8, 167.4, 205.3), [
-		Vector2(-96, -48), Vector2(-95, -144), Vector2(-71, -3), Vector2(-64, -191), Vector2(-16, -207),
-		Vector2(31, -207), Vector2(49, -194), Vector2(70, -4)]],
-	24: [CHIEFS_LATE, Rect2(33, 636, 225, 276), Rect2(-90.2, -207.1, 162.3, 202.3), [
-		Vector2(-90, -123), Vector2(-83, -5), Vector2(-73, -157), Vector2(-34, -190), Vector2(7, -207),
-		Vector2(20, -207), Vector2(35, -195), Vector2(67, -121), Vector2(72, -6)]],
-	27: [CHIEFS_LATE, Rect2(29, 949, 243, 277), Rect2(-107.8, -238.1, 203.0, 234.4), [
-		Vector2(-107, -98), Vector2(-100, -5), Vector2(-97, -226), Vector2(-77, -238), Vector2(-66, -238),
-		Vector2(33, -205), Vector2(51, -192), Vector2(89, -5), Vector2(95, -112)]],
+	6: [BossView.SHEETS[6], Rect2(1134, 884, 236, 252), Rect2(-122.0, -252.0, 236.0, 252.0), [
+		Vector2(-122, -148), Vector2(-76, -230), Vector2(-28, -252), Vector2(-7, -250), Vector2(69, -176), Vector2(113, -18), Vector2(111, -7), Vector2(-50, -1), Vector2(-78, -5), Vector2(-118, -49)]],
+	9: [BossView.SHEETS[9], Rect2(1149, 918, 190, 218), Rect2(-107.0, -218.0, 190.0, 218.0), [
+		Vector2(-107, -164), Vector2(-105, -182), Vector2(-81, -212), Vector2(-50, -218), Vector2(-24, -210), Vector2(-16, -204), Vector2(64, -120), Vector2(82, -16), Vector2(80, -1), Vector2(-81, -3)]],
+	12: [BossView.SHEETS[12], Rect2(1135, 932, 190, 204), Rect2(-121.0, -204.0, 190.0, 204.0), [
+		Vector2(-121, -150), Vector2(-109, -174), Vector2(-85, -200), Vector2(-62, -204), Vector2(-20, -194), Vector2(64, -114), Vector2(68, -7), Vector2(66, -5), Vector2(46, -1), Vector2(-69, -7)]],
+	15: [BossView.SHEETS[15], Rect2(1143, 924, 196, 212), Rect2(-113.0, -212.0, 196.0, 212.0), [
+		Vector2(-113, -172), Vector2(-111, -180), Vector2(-95, -202), Vector2(-85, -210), Vector2(-59, -212), Vector2(-40, -210), Vector2(56, -122), Vector2(82, -16), Vector2(80, -1), Vector2(-81, -3)]],
+	18: [BossView.SHEETS[18], Rect2(1134, 940, 200, 196), Rect2(-122.0, -196.0, 200.0, 196.0), [
+		Vector2(-122, -112), Vector2(-82, -170), Vector2(-62, -186), Vector2(-48, -192), Vector2(-32, -196), Vector2(55, -142), Vector2(61, -134), Vector2(77, -14), Vector2(75, -1), Vector2(-78, -3)]],
+	21: [BossView.SHEETS[21], Rect2(1130, 930, 208, 206), Rect2(-126.0, -206.0, 208.0, 206.0), [
+		Vector2(-126, -108), Vector2(-116, -168), Vector2(-84, -198), Vector2(-49, -206), Vector2(-7, -182), Vector2(57, -140), Vector2(65, -126), Vector2(81, -3), Vector2(-68, -1), Vector2(-110, -37)]],
+	24: [BossView.SHEETS[24], Rect2(1145, 932, 190, 204), Rect2(-111.0, -204.0, 190.0, 204.0), [
+		Vector2(-111, -122), Vector2(-107, -132), Vector2(-71, -188), Vector2(-57, -200), Vector2(-36, -204), Vector2(-8, -194), Vector2(58, -144), Vector2(78, -5), Vector2(-24, -1), Vector2(-77, -3)]],
+	27: [BossView.SHEETS[27], Rect2(1121, 902, 240, 234), Rect2(-135.0, -234.0, 240.0, 234.0), [
+		Vector2(-135, -138), Vector2(-111, -202), Vector2(-99, -218), Vector2(-75, -232), Vector2(-58, -234), Vector2(72, -178), Vector2(84, -168), Vector2(104, -18), Vector2(102, -1), Vector2(-103, -3)]],
 }
 
 

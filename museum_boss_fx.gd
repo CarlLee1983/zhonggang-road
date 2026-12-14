@@ -2,16 +2,14 @@ extends RefCounted
 
 ## Ground marks consume the combat geometry. Dust, fragments and arcs are decorative.
 
-const BossMotion = preload("res://boss_motion.gd")
+const BossView = preload("res://boss_view.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const Ink = preload("res://strike_ink.gd")
 
 const Props = preload("res://boss_props.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
-const ATLAS = preload("res://assets/chiefs0.png")
 const HeroView = preload("res://hero_view.gd")
 const GroundFx = preload("res://ground_fx.gd")
-const PIVOTS := [120.0, 120.0, 106.0, 91.0]
 const INK := Color("171625")
 const GOLD := Color("ffc361")
 const BONE := Color("fff4d9")
@@ -46,7 +44,7 @@ static func draw_floor(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) 
 				var lift := 78.0 * sin(progress * PI)
 				for index in range(4, 0, -1):
 					var trail := minf(absf(feet.x + offset.x - battle.origin.x), index * 25.0)
-					_sprite(canvas, feet - Vector2(battle.direction * trail, lift - 5.0 * index), 3,
+					BossView.draw(canvas, 6, feet - Vector2(battle.direction * trail, lift - 5.0 * index), BossView.STRIKE_B,
 						battle.direction, 0.14, Color(GOLD, (5 - index) * 0.09))
 		"stomp":
 			if live:
@@ -156,15 +154,11 @@ static func draw_chief(canvas: CanvasItem, battle: MuseumBoss, boss, offset: Vec
 	var feet: Vector2 = boss.pos - offset
 	var progress := clampf(battle.time / maxf(battle.duration(), 0.001), 0, 1)
 	var tint := Color("ffddaa") if battle.enraged else Color.WHITE
-	if hit:
-		tint = Color(1.35, 0.66, 0.53)
-	var frame := 0
+	var frame := BossView.IDLE_A
 	var tilt := 0.0
 	match battle.phase:
 		"approach":
-			var gait := BossMotion.gait(6, elapsed)
-			frame = int(gait > 0.0)
-			feet.y -= absf(gait) * 3.0
+			frame = BossView.idle_frame(elapsed) if boss.pose == "idle" else BossView.walk_frame(6, elapsed)
 		"warn", "active":
 			var attack_pose := _attack_pose(battle, feet, progress)
 			var attack_feet: Vector2 = attack_pose[0]
@@ -172,23 +166,24 @@ static func draw_chief(canvas: CanvasItem, battle: MuseumBoss, boss, offset: Vec
 			tilt = attack_pose[2]
 			feet = attack_feet
 		"recover":
-			frame = 2 if battle.move == "stomp" and progress < 0.42 else 0
-			feet.y += (16.0 if battle.move == "meteors" else 9.0) * (1.0 - progress)
-			tilt = 0.25 * (1.0 - progress)
+			frame = BossView.RECOVER if progress < 0.72 else BossView.IDLE_B
+			tilt = 0.12 * (1.0 - progress)
 		"enrage":
-			frame = 2
+			frame = BossView.WINDUP_B if progress < 0.35 else BossView.STRIKE_A
 			tilt = -0.21 * sin(progress * PI)
 			feet.x += sin(battle.time * 53.0) * 6.0
-	_sprite(canvas, feet, frame, boss.facing, tilt, tint,
-		battle.phase, progress, elapsed, hit)
+	if hit:
+		tint = Color(1.35, 0.66, 0.53)
+		frame = BossView.HURT
+	BossView.draw(canvas, 6, feet, frame, boss.facing, tilt, tint)
 
 
 static func _attack_pose(battle: MuseumBoss, feet: Vector2, progress: float) -> Array:
-	var frame := 0
+	var frame := BossView.IDLE_A
 	var tilt := 0.0
 	match battle.phase:
 		"warn":
-			frame = int(battle.move == "stomp" and progress > 0.42)
+			frame = BossView.WINDUP_A if progress < 0.42 else BossView.WINDUP_B
 			var strain := smoothstep(0.0, 1.0, progress)
 			match battle.move:
 				"tail":
@@ -202,11 +197,10 @@ static func _attack_pose(battle: MuseumBoss, feet: Vector2, progress: float) -> 
 					feet.y += 16.0 * strain
 					tilt = 0.16 * strain
 				"meteors":
-					frame = 2
 					feet.y -= 8.0 * sin(progress * PI)
 					tilt = -0.20 * strain
 		"active":
-			frame = 2 if battle.move in ["stomp", "meteors"] else 3
+			frame = BossView.STRIKE_A if battle.move in ["stomp", "meteors"] else BossView.STRIKE_B
 			match battle.move:
 				"stomp": tilt = 0.18 * (1.0 - progress)
 				"tail": tilt = 0.14 * sin(progress * PI)
@@ -392,16 +386,6 @@ static func _draw_feedback(canvas: CanvasItem, battle: MuseumBoss, hero, offset:
 		for index in 4:
 			var point := ghost + Vector2(-hero.facing * (20 + age * 150 + 10 * index), -35 - 13 * index)
 			canvas.draw_line(_pixel(point), _pixel(point + Vector2(hero.facing * 39, -12)), Color(MINT, strength), 4)
-
-
-static func _sprite(canvas: CanvasItem, feet: Vector2, frame: int, facing: int, tilt: float, tint: Color,
-		phase := "", progress := 0.0, elapsed := 0.0, hit := false) -> void:
-	var size := ATLAS.get_size() / 4.0
-	var crop := Rect2(Vector2(frame * size.x, 0), size)
-	canvas.draw_set_transform(_pixel(feet), tilt * facing, Vector2(facing, 1) * 1.16)
-	BossMotion.draw(canvas, ATLAS, Rect2(-PIVOTS[frame], -228, 240, 240), crop, tint,
-		phase, progress, elapsed, 6, hit, frame)
-	canvas.draw_set_transform(Vector2.ZERO)
 
 
 static func _rock_chips(canvas: CanvasItem, point: Vector2, age: float, count: int, strength: float) -> void:

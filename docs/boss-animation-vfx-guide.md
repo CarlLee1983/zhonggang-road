@@ -1,20 +1,20 @@
 # Zhonggang Road 頭目逐格動作與 16-bit 像素特效實作指南
 
-本文件記錄第一章頭目（六角霸主本體＋第 1 章雙頭目技能特效）已完成驗證的架構、規格與踩坑重點，供後續補齊暴龍零號本體與第 2–8 章頭目沿用。
+九位頭目均使用右向 16 格本體圖集與像素技能特效。下表的本體位於 `assets/bosses/`，特效位於 `assets/fx/`。
 
 ## 目前進度總覽
 
 | Stage | 頭目 | 對應檔案 | 本體 16 格圖集 | 16-bit 像素特效 | 道具／掛點需求（`boss_visual_test.gd` 驗收） |
 | --- | --- | --- | --- | --- | --- |
 | 3 | 六角霸主 | `market_boss_fx.gd` | ✅ `assets/bosses/market_boss.png` | ✅ `market_vfx.png`、`market_vfx_heavy.png` | 無道具掛點 |
-| 6 | 暴龍零號 | `museum_boss_fx.gd` | ⏳ 待補（因生圖配額限制暫維持 `chiefs0.png` + `BossMotion.draw`） | ✅ `museum_vfx.png` | 無道具掛點 |
-| 9 | 西裝執行長 | `executive_boss_fx.gd` | ⏳ 待製作 | ⏳ 待製作 | `boss-gear.png` `BRIEFCASE` 手部握持掛點 |
-| 12 | 輪鞋飛燕 | `chapter_boss_fx.gd`（第 3 章） | ⏳ 待製作 | ⏳ 待製作 | `SKATE` 地面掉落物 |
-| 15 | 扳手師傅 | `chapter_boss_fx.gd`（第 4 章） | ⏳ 待製作 | ⏳ 待製作 | `WRENCH` 手部握持掛點 + `TIRE` |
-| 18 | 蒙面拳師 | `chapter_boss_fx.gd`（第 5 章） | ⏳ 待製作 | ⏳ 待製作 | 無額外道具掛點 |
-| 21 | 山風之靈 | `chapter_boss_fx.gd`（第 6 章） | ⏳ 待製作 | ⏳ 待製作 | `warn` 時需有 `FEATHER` 掛點 |
-| 24 | 梧棲船長 | `chapter_boss_fx.gd`（第 7 章） | ⏳ 待製作 | ⏳ 待製作 | `OAR` 手部握持掛點 + `ANCHOR` |
-| 27 | 失控吊櫃機 | `chapter_boss_fx.gd`（第 8 章） | ⏳ 待製作 | ⏳ 待製作 | `BOOM` / `PISTON` / `HOOK` 關節掛點 |
+| 6 | 暴龍零號 | `museum_boss_fx.gd` | ✅ `museum_boss.png` | ✅ `museum_vfx.png` | 無道具掛點 |
+| 9 | 西裝執行長 | `executive_boss_fx.gd` | ✅ `executive_boss.png` | ✅ `executive_vfx.png` | `boss-gear.png` `BRIEFCASE` 手部握持掛點 |
+| 12 | 輪鞋飛燕 | `chapter_boss_fx.gd`（第 3 章） | ✅ `skater_boss.png` | ✅ `skater_vfx.png` | `SKATE` 地面掉落物 |
+| 15 | 扳手師傅 | `chapter_boss_fx.gd`（第 4 章） | ✅ `mechanic_boss.png` | ✅ `mechanic_vfx.png` | `WRENCH` 手部握持掛點 + `TIRE` |
+| 18 | 蒙面拳師 | `chapter_boss_fx.gd`（第 5 章） | ✅ `boxer_boss.png` | ✅ `boxer_vfx.png` | 無額外道具掛點 |
+| 21 | 山風之靈 | `chapter_boss_fx.gd`（第 6 章） | ✅ `wind_boss.png` | ✅ `spirit_vfx.png` | `warn` 時需有 `FEATHER` 掛點 |
+| 24 | 梧棲船長 | `chapter_boss_fx.gd`（第 7 章） | ✅ `captain_boss.png` | ✅ `captain_vfx.png` | `OAR` 手部握持掛點 + `ANCHOR` |
+| 27 | 失控吊櫃機 | `chapter_boss_fx.gd`（第 8 章） | ✅ `crane_boss.png` | ✅ `crane_vfx.png` | `BOOM` / `PISTON` / `HOOK` 關節掛點 |
 
 ---
 
@@ -29,7 +29,7 @@
 - **16 格動作配置**（與 `boss_view.gd` 常數對應）：
   - `0..1`：`IDLE_A`、`IDLE_B`（待機呼吸）
   - `2..3`：`WINDUP_A`、`WINDUP_B`（出招蓄力／舉勢）
-  - `4..11`：`WALK_START..WALK_START + WALK_COUNT - 1`（8 格完整步行循環；目前 `WALK_FPS = {3: 10.5, 6: 7.5}`）
+  - `4..11`：`WALK_START..WALK_START + WALK_COUNT - 1`（8 格完整步行循環；各關幀率見 `BossView.WALK_FPS`）
   - `12..13`：`STRIKE_A`、`STRIKE_B`（兩段攻擊判定姿勢）
   - `14`：`RECOVER`（收招／喘息破綻）
   - `15`：`HURT`（受擊／KO 擊飛姿勢，亦作為 `boss_fall.gd` 倒地輪廓來源）
@@ -37,7 +37,8 @@
   1. 以 `assets/bosses/normalize_boss_sheets.py` 正規化原圖（設定該頭目的 `target-height`，並加上 `--print-fall-hull` 輸出 Frame 15 外框點）。
   2. 在 `boss_view.gd` 的 `SHEETS` 註冊 `stage -> preload("res://assets/bosses/<boss>.png")`，並在 `WALK_FPS` 設定步行幀率。
   3. 在 `boss_fall.gd` 的 `BODIES[stage]` 更新為 Frame 15 的輪廓座標，確認 `mirror` 使用 `Vector2(facing, 1)`。
-  4. 確認 `BossIntro` 過場保留 `elapsed <= 0.0` 防護（`main.gd` 在過場期間會傳入非正數 `pose_time` 給 `draw_chief`）。
+  4. 在 `BossView.SOCKETS` 依格序填入右向圖相對腳底的手、鞋尖或吊臂軸心座標。更換圖集後要重算掛點與第 15 格倒地輪廓。
+  5. 確認 `BossIntro` 過場保留 `elapsed <= 0.0` 防護（`main.gd` 在過場期間會傳入非正數 `pose_time` 給 `draw_chief`）。
 
 ---
 
@@ -61,6 +62,8 @@
 
 ---
 
+- 第 3–8 章共用格位。0–3 為主要攻擊，4–7 為第二組招式，8–9 為蓄力，10 為收招暈眩，11 為命中，12–15 為暴怒。
+
 ## 三、已踩過的坑與必要規則
 
 1. **不可更動 `draw_floor` / `_draw_craters` 的預警幾何與決定性**
@@ -72,7 +75,7 @@
 4. **新增 `.png` 或 `.gd` 後必先執行 `--headless --import`**
    未先匯入資源與 `.uid`/`.import` 時，測試或預覽會抓不到新圖集。
 5. **視覺測試不可加 `--headless`**
-   `boss_visual_test.gd`、`boss_finish_test.gd`、`hero_visual_test.gd`、`baseball_visual_test.gd`、`scenery_test.gd` 依賴 `RenderingServer.frame_post_draw`，必須在非 headless 模式執行；僅 `combat_test.gd` 與 `play_test.gd` 使用 `--headless`。
+   `boss_visual_test.gd`、`boss_finish_test.gd`、`hero_visual_test.gd`、`baseball_visual_test.gd`、`scenery_test.gd` 依賴 `RenderingServer.frame_post_draw`，必須在非 headless 模式執行；本流程的 `chapter_boss_test.gd`、`combat_test.gd` 與 `play_test.gd` 使用 `--headless`。
 
 ---
 
@@ -96,6 +99,7 @@ BOSS_VISUAL_PREVIEW="/tmp/zhonggang-boss-preview" "$GODOT" --script tests/boss_v
 "$GODOT" --script tests/scenery_test.gd
 
 # 4. 無頭戰鬥與遊玩測試
+"$GODOT" --headless --script tests/chapter_boss_test.gd
 "$GODOT" --headless --script tests/combat_test.gd
 "$GODOT" --headless --fixed-fps 60 --script tests/play_test.gd
 ```

@@ -21,7 +21,10 @@ const MOVES := {
 }
 const Props = preload("res://boss_props.gd")
 const Gear = Props.Gear
-const PROPS := {9: Gear.BRIEFCASE, 15: Gear.WRENCH, 24: Gear.OAR, 27: Gear.BOOM}
+const PROPS := {
+	9: Gear.BRIEFCASE, 12: Gear.SKATE, 15: Gear.WRENCH,
+	21: Gear.FEATHER, 24: Gear.OAR, 27: Gear.BOOM,
+}
 const PREVIEW := {
 	3: "roundhouse", 6: "tail", 9: "briefcase", 12: "skate_kick", 15: "wrench_slam",
 	18: "straight", 21: "wind_blade", 24: "oar_sweep", 27: "arm_sweep",
@@ -67,6 +70,10 @@ func _run() -> void:
 	_chief.draw.connect(_draw_chief)
 	_canvas.draw.connect(_draw_effects)
 	var preview_dir := OS.get_environment("BOSS_VISUAL_PREVIEW")
+	if not preview_dir.is_empty() and DirAccess.make_dir_recursive_absolute(preview_dir) != OK:
+		printerr("Cannot create preview directory ", preview_dir)
+		quit(1)
+		return
 	_load_palettes()
 	await _check_boom()
 	for stage: int in PREVIEW:
@@ -86,8 +93,8 @@ func _run() -> void:
 				_expect(fingerprint != last, "%s changes in %s" % [move, pose[0]])
 				last = fingerprint
 				_poses += 1
-		if BossView.has_sheet(stage):
-			await _check_boss_sheet_motion(stage)
+		_expect(BossView.has_sheet(stage), "stage %d has a dedicated boss sheet" % stage)
+		await _check_boss_sheet_motion(stage)
 		if PROPS.has(stage):
 			await _check_grip(stage)
 		if stage in [15, 24, 27]:
@@ -97,7 +104,7 @@ func _run() -> void:
 		if stage == 9:
 			await _check_case_recovery()
 		if not preview_dir.is_empty():
-			await _save_preview(preview_dir, stage)
+			await _save_preview(preview_dir, stage, moves)
 	print("Boss visuals: %d poses across 9 bosses, %d failures" % [_poses, _failures])
 	quit(int(_failures > 0))
 
@@ -396,7 +403,7 @@ func _prepare(move: String, facing: int) -> void:
 func _pose(phase: String, fraction: float) -> void:
 	_battle.phase = phase
 	_battle.time = _battle.duration() * fraction
-	if _battle is Chapter:
+	if _battle is Chapter and phase == "active":
 		_boss.pose = Chapter.ATTACKS[_battle.move][3]
 
 
@@ -438,6 +445,8 @@ func _draw_effects() -> void:
 func _check_grip(stage: int) -> void:
 	_with_effects = false
 	for pose in [["warn", 0.72], ["active", 0.32], ["recover", 0.43]]:
+		if (stage == 12 and pose[0] != "recover") or (stage == 21 and pose[0] != "warn"):
+			continue
 		var grips: Array[Vector2] = []
 		for facing in [1, -1]:
 			_prepare(PREVIEW[stage], facing)
@@ -492,7 +501,7 @@ func _check_boss_sheet_motion(stage: int) -> void:
 	_prepare(PREVIEW[stage], 1)
 	_boss.pose = "walk"
 	_pose("approach", 0.0)
-	var fps := float(BossView.WALK_FPS.get(stage, 9.0))
+	var fps := float(BossView.WALK_FPS[stage])
 	var walk_hashes := {}
 	var sample_walk_hash := 0
 	for i in BossView.WALK_COUNT:
@@ -507,6 +516,9 @@ func _check_boss_sheet_motion(stage: int) -> void:
 	_elapsed = -0.05
 	var intro_frame := await _capture()
 	var intro_rect := intro_frame.get_used_rect()
+	_elapsed = 0.0
+	var first_frame := await _capture()
+	_expect(first_frame.get_data() == intro_frame.get_data(), "stage %d guard holds through intro" % stage)
 	_expect(intro_rect.size.y >= 150, "stage %d intro guard pose is visible" % stage)
 	_expect(hash(intro_frame.get_data()) != sample_walk_hash, "stage %d intro guard holds IDLE_A instead of walk stride" % stage)
 
@@ -529,7 +541,7 @@ func _check_boss_sheet_motion(stage: int) -> void:
 	_with_effects = true
 
 
-func _save_preview(directory: String, stage: int) -> void:
+func _save_preview(directory: String, stage: int, moves: Array) -> void:
 	_with_arena = true
 	_prepare(PREVIEW[stage], 1)
 	for pose in [["warn", 0.75], ["active", 0.34]]:
@@ -537,40 +549,40 @@ func _save_preview(directory: String, stage: int) -> void:
 		var frame := await _capture()
 		_expect(frame.save_png(directory.path_join("%02d-%s.png" % [stage, pose[0]])) == OK,
 			"stage %d preview saved" % stage)
-	if stage in [3, 6]:
-		for move: String in MOVES[stage]:
-			_prepare(move, 1)
-			_pose("warn", 0.80)
-			var warn_frame := await _capture()
-			_expect(warn_frame.save_png(directory.path_join("%02d-%s-warn.png" % [stage, move])) == OK,
-				"stage %d %s warn saved" % [stage, move])
-			var active_frac := 0.08 if move in ["stomp", "meteors"] else (0.62 if move == "palms" else 0.34)
-			_pose("active", active_frac)
-			if move == "sidekick":
-				_boss.pos.x += 90.0
-			var active_frame := await _capture()
-			_expect(active_frame.save_png(directory.path_join("%02d-%s-active.png" % [stage, move])) == OK,
-				"stage %d %s active saved" % [stage, move])
-		_prepare(PREVIEW[stage], 1)
-		for state in [["enrage", 0.45], ["recover", 0.35]]:
-			_pose(state[0], state[1])
-			var state_frame := await _capture()
-			_expect(state_frame.save_png(directory.path_join("%02d-%s.png" % [stage, state[0]])) == OK,
-				"stage %d %s preview saved" % [stage, state[0]])
-	if BossView.has_sheet(stage):
-		_boss.pose = "walk"
-		_pose("approach", 0.0)
-		_elapsed = -0.05
-		var idle_frame := await _capture()
-		_expect(idle_frame.save_png(directory.path_join("%02d-idle.png" % stage)) == OK,
-			"stage %d idle preview saved" % stage)
-		var fps := float(BossView.WALK_FPS.get(stage, 9.0))
-		for i in [0, 2, 4, 6]:
-			_elapsed = (float(i) + 0.5) / fps
-			var walk_frame := await _capture()
-			_expect(walk_frame.save_png(directory.path_join("%02d-walk-%d.png" % [stage, i])) == OK,
-				"stage %d walk-%d preview saved" % [stage, i])
-		_elapsed = 0.85
+	for move: String in moves:
+		_prepare(move, 1)
+		_pose("warn", 0.80)
+		var warn_frame := await _capture()
+		_expect(warn_frame.save_png(directory.path_join("%02d-%s-warn.png" % [stage, move])) == OK,
+			"stage %d %s warn saved" % [stage, move])
+		var active_frac: float = {
+			"stomp": 0.08, "meteors": 0.08, "palms": 0.62, "briefcase": 0.11, "banknotes": 0.06,
+		}.get(move, 0.34)
+		_pose("active", active_frac)
+		if move == "sidekick":
+			_boss.pos.x += 90.0
+		var active_frame := await _capture()
+		_expect(active_frame.save_png(directory.path_join("%02d-%s-active.png" % [stage, move])) == OK,
+			"stage %d %s active saved" % [stage, move])
+	_prepare(PREVIEW[stage], 1)
+	for state in [["enrage", 0.45], ["recover", 0.35]]:
+		_pose(state[0], state[1])
+		var state_frame := await _capture()
+		_expect(state_frame.save_png(directory.path_join("%02d-%s.png" % [stage, state[0]])) == OK,
+			"stage %d %s preview saved" % [stage, state[0]])
+	_boss.pose = "walk"
+	_pose("approach", 0.0)
+	_elapsed = -0.05
+	var idle_frame := await _capture()
+	_expect(idle_frame.save_png(directory.path_join("%02d-idle.png" % stage)) == OK,
+		"stage %d idle preview saved" % stage)
+	var fps := float(BossView.WALK_FPS[stage])
+	for i in [0, 2, 4, 6]:
+		_elapsed = (float(i) + 0.5) / fps
+		var walk_frame := await _capture()
+		_expect(walk_frame.save_png(directory.path_join("%02d-walk-%d.png" % [stage, i])) == OK,
+			"stage %d walk-%d preview saved" % [stage, i])
+	_elapsed = 0.85
 	_with_arena = false
 
 
