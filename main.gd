@@ -491,7 +491,7 @@ func _physics_process(dt: float) -> void:
 					away = 1 if targets[i].pos.x >= game.hero.pos.x else -1
 				else:
 					sound.cue("station_defeat")
-				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage)
+				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll)
 	if game.hero.hp < hp:
 		_kick_landed = false
 		buffered.punch = maxf(0.0, buffered.punch - _kick_buffer_extension)
@@ -930,20 +930,25 @@ func _draw() -> void:
 				var start := game.team_starts[game.team_targets.find(fighter)]
 				feet = start.lerp(fighter.pos, flight) - offset
 			var away := 1 if fighter.pos.x >= game.team_origin.x else -1
-			station_view.knockdown(self, fighter, feet, flight, away)
+			station_view.knockdown(self, fighter, feet, flight, away, game.stage, game._street_roll)
 			continue
 		if fighter.kind >= Station.CART_KIND:
 			var feet := fighter.pos - offset
-			if fighter.kind >= Station.PATROL_KIND:
+			var speaker := StationView.PlazaSpeakerView.applies(game.stage, fighter.kind, fighter._style)
+			if speaker:
+				StationView.PlazaSpeakerView.draw(self, feet, fighter, elapsed)
+			elif fighter.kind >= Station.PATROL_KIND:
 				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed)
 				if fighter.has_armor():
 					StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			else:
-				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move, fighter._boxes_left)
-			var bar := feet + Vector2(-39, -159)
+				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move, fighter._boxes_left, game.stage)
+			var bar := feet + Vector2(-39, -192 if speaker or StationView.StationCartView.applies(game.stage, fighter.kind) else -159)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
-			if fighter.pose == "entry":
+			if speaker and fighter.pose == "warn":
+				_label("!", bar + Vector2(31, -5), 36, GOLD)
+			elif fighter.pose == "entry":
 				_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
 		elif fighter == game.hero:
 			if fighter.height >= 40.0 and game.station != null and not game.station.projectiles.is_empty():
@@ -956,7 +961,17 @@ func _draw() -> void:
 			_draw_punch_power(fighter.pos.round() - offset)
 		elif fighter.kind in [1, 2]:
 			var feet := fighter.pos - offset
-			StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed, game.stage)
+			var night := StationView.PlazaNightView.variant(game.stage, fighter.kind, fighter._style, game._street_roll)
+			if night:
+				StationView.PlazaNightView.draw(self, feet, fighter, elapsed, night)
+			elif StationView.PlazaHeavyView.applies(game.stage, fighter.kind, fighter._style):
+				StationView.PlazaHeavyView.draw(self, feet, fighter, elapsed)
+			else:
+				var entry_age := 1.0
+				if StationView.PlazaBouncerView.applies(game.stage, fighter.kind, fighter._style):
+					entry_age = station_view.plaza_bouncer.entry_age(fighter, elapsed)
+					feet += station_view.plaza_bouncer.entry_offset(fighter, entry_age)
+				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed, game.stage, entry_age)
 			if fighter.has_armor():
 				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			var bar := feet + Vector2(-38, -187)

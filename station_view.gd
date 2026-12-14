@@ -5,6 +5,12 @@ const MachineFx = preload("res://mob_machine_fx.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
+const StationCartView = preload("res://station_cart_view.gd")
+const PlazaBouncerView = preload("res://plaza_bouncer_view.gd")
+const PlazaDancerView = preload("res://plaza_dancer_view.gd")
+const PlazaHeavyView = preload("res://plaza_heavy_view.gd")
+const PlazaSpeakerView = preload("res://plaza_speaker_view.gd")
+const PlazaNightView = preload("res://plaza_night_view.gd")
 const StationHumansView = preload("res://station_humans_view.gd")
 const Station = preload("res://station.gd")
 const GroundFx = preload("res://ground_fx.gd")
@@ -26,6 +32,7 @@ const GOLD := Color("ffda52")
 const MINT := Color("68ffe0")
 const SMOKE := Color("eee0be")
 const BURST_LENGTH := 0.46
+var plaza_bouncer := PlazaBouncerView.new()
 var bursts: Array[Dictionary] = []
 var _evade_time := 0.0
 var _evade_feet := Vector2.ZERO
@@ -43,9 +50,28 @@ func evade(feet: Vector2, direction: int) -> void:
 	_evade_time = 0.24
 
 
-func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool, stop := -1) -> void:
+func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool, stop := -1, roll := 0) -> void:
 	var station_human := StationHumansView.applies(stop, kind)
-	bursts.append({"station_human": station_human, "duration": StationHumansView.DEFEAT_TIME if station_human else BURST_LENGTH,
+	var station_cart := StationCartView.applies(stop, kind)
+	var duration := StationHumansView.DEFEAT_TIME if station_human else BURST_LENGTH
+	var plaza_bouncer_defeat := PlazaBouncerView.applies(stop, kind, style)
+	var plaza_dancer := PlazaDancerView.applies(stop, kind, style)
+	var night := PlazaNightView.variant(stop, kind, style, roll)
+	var heavy := PlazaHeavyView.applies(stop, kind, style)
+	var speaker := PlazaSpeakerView.applies(stop, kind, style)
+	if night:
+		duration = PlazaNightView.DEFEAT_TIME
+	elif heavy:
+		duration = PlazaHeavyView.DEFEAT_TIME
+	elif speaker:
+		duration = PlazaSpeakerView.DEFEAT_TIME
+	elif plaza_bouncer_defeat:
+		duration = PlazaBouncerView.DEFEAT_TIME
+	elif plaza_dancer:
+		duration = PlazaDancerView.DEFEAT_TIME
+	bursts.append({"plaza_bouncer": plaza_bouncer_defeat, "station_human": station_human, "station_cart": station_cart,
+		"plaza_dancer": plaza_dancer, "night": night, "heavy": heavy, "speaker": speaker,
+		"duration": StationCartView.DEFEAT_TIME if station_cart else duration,
 		"feet": feet, "kind": kind, "direction": direction, "style": style, "elite": elite, "age": 0.0})
 
 
@@ -147,9 +173,11 @@ func _draw_uncovered(canvas: CanvasItem, jump: HeroView.Silhouette, area: Rect2,
 			start = x + 1
 
 
-func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose: String, remaining: float, time: float, street_move: String, boxes_left := 0) -> void:
+func local_enemy(canvas: CanvasItem, feet: Vector2, kind: int, facing: int, pose: String, remaining: float, time: float, street_move: String, boxes_left := 0, stop := -1) -> void:
 	if kind in [Station.LOADER_KIND, Station.ELITE_KIND]:
 		_loader(canvas, feet, kind == Station.ELITE_KIND, facing, pose, remaining, time, street_move, boxes_left)
+	elif StationCartView.applies(stop, kind):
+		StationCartView.draw(canvas, feet, facing, pose, remaining, time)
 	elif kind == Station.CART_KIND:
 		cart(canvas, feet, facing, pose, time)
 	else:
@@ -315,10 +343,29 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int) -> void:
+func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	var night := PlazaNightView.variant(stop, foe.kind, foe._style, roll)
+	if night:
+		PlazaNightView.knockdown(canvas, feet, away, flight, night)
+		return
+	if PlazaHeavyView.applies(stop, foe.kind, foe._style):
+		PlazaHeavyView.knockdown(canvas, feet, away, flight)
+		return
+	if PlazaSpeakerView.applies(stop, foe.kind, foe._style):
+		PlazaSpeakerView.knockdown(canvas, feet, away, flight)
+		return
+	if PlazaBouncerView.applies(stop, foe.kind, foe._style):
+		PlazaBouncerView.knockdown(canvas, feet, away, flight)
+		return
+	if PlazaDancerView.applies(stop, foe.kind, foe._style):
+		PlazaDancerView.knockdown(canvas, feet, away, flight)
+		return
 	var tilt := smoothstep(0.0, 0.85, flight) * smoothstep(0.0, 0.26, foe._pose_time)
 	var anchor := feet - Vector2(away * 58, 58) * tilt
 	anchor.y -= 96 * sin(PI * flight)
+	if StationCartView.applies(stop, foe.kind):
+		StationCartView.draw(canvas, anchor, foe.facing, foe.pose, foe._pose_time, 0.0, away * tilt * 1.46)
+		return
 	canvas.draw_set_transform(anchor.round(), away * tilt * 1.46, Vector2(foe.facing, 1))
 	if foe.kind >= Station.CART_KIND:
 		_draw_local_texture(canvas, foe.kind, Color.WHITE, true)
@@ -339,6 +386,24 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.night:
+			PlazaNightView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.night)
+			continue
+		if burst.heavy:
+			PlazaHeavyView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.speaker:
+			PlazaSpeakerView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.plaza_bouncer:
+			PlazaBouncerView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.plaza_dancer:
+			PlazaDancerView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.station_cart:
+			StationCartView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
 		if burst.station_human:
 			StationHumansView.defeat(canvas, feet - Vector2(left, 0), burst.kind, burst.style, direction, burst.age)
 			continue
