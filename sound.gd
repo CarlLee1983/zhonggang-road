@@ -1,5 +1,7 @@
 extends Node
 
+enum Voice { PULSE, IMPACT, BRASS, WIND, BAT }
+
 const SAMPLE_RATE: int = 22050
 const MUSIC_RATE: int = 12000
 const EFFECT_VOLUME_DB: float = -22.0
@@ -148,8 +150,17 @@ func _ready() -> void:
 	_register_impact("kick", [
 		Vector3(158, 59, 0.17), Vector3(180, 65, 0.158), Vector3(143, 51, 0.19),
 	])
-	_register_player("boss_land", _effect([Vector3(155, 44, 0.31)], true), &"Combat")
+	_register_player("boss_land", _effect([Vector3(155, 44, 0.31)], Voice.IMPACT), &"Combat")
 	_players["boss_land"].volume_db = -13.0
+	_register_player("team_call", _effect([
+		Vector3(387, 392, 0.14), Vector3(392, 392, 0.11), Vector3(490, 494, 0.14),
+		Vector3(584, 587, 0.18), Vector3(777, 784, 0.45),
+	], Voice.BRASS), &"Combat")
+	_register_player("team_pitch", _effect([
+		Vector3(135, 370, 0.19), Vector3(315, 1050, 0.35),
+	], Voice.WIND), &"Combat")
+	_register_player("team_impact", _effect([Vector3(105, 38, 0.65)], Voice.BAT), &"Combat")
+	_players["team_impact"].volume_db = -13.0
 	_register("hurt", [Vector3(185, 65, 0.21)])
 	_register("station_warn", [Vector3(659, 620, 0.12), Vector3(880, 790, 0.15)])
 	_register("station_whoosh", [Vector3(135, 405, 0.13)])
@@ -630,11 +641,11 @@ func _register_impact(id: String, notes: Array[Vector3]) -> void:
 	var takes := AudioStreamRandomizer.new()
 	takes.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
 	for note in notes:
-		takes.add_stream(-1, _effect([note], true))
+		takes.add_stream(-1, _effect([note], Voice.IMPACT))
 	_register_player(id, takes, &"Combat")
 
 
-func _effect(notes: Array[Vector3], impact: bool = false) -> AudioStreamWAV:
+func _effect(notes: Array[Vector3], voice: Voice = Voice.PULSE) -> AudioStreamWAV:
 	var samples := PackedByteArray()
 	for note in notes:
 		var frame_count: int = roundi(note.z * SAMPLE_RATE)
@@ -647,10 +658,26 @@ func _effect(notes: Array[Vector3], impact: bool = false) -> AudioStreamWAV:
 			var attack: float = minf(float(frame) / (0.004 * SAMPLE_RATE), 1.0)
 			var fade: float = 1.0 - progress
 			var sine: float = sin(phase)
-			var pulse: float = 0.62 * signf(sine) + 0.38 * sine
-			if impact:
-				pulse = 0.74 * sine + 0.26 * sin(frame * frame * 0.31) * exp(-progress * 12.0)
-			samples.encode_s16(offset + frame * 2, roundi(32767.0 * pulse * attack * fade * fade))
+			var pulse: float
+			var envelope := attack * fade * fade
+			match voice:
+				Voice.BRASS:
+					pulse = 0.46 * sine + 0.26 * sin(2 * phase) + 0.16 * sin(3 * phase) + 0.12 * sin(4 * phase)
+					envelope = attack * (1.0 - pow(progress, 3))
+				Voice.WIND:
+					pulse = 0.32 * sine + 0.68 * sin(frame * frame * 0.31)
+					envelope = sin(PI * progress) * progress
+				Voice.BAT:
+					# Short, bright wooden crack over a sustained descending boom.
+					var time := float(frame) / SAMPLE_RATE
+					var crack := 0.30 * sin(frame * frame * 0.31) + 0.20 * sin(TAU * 1480 * time)
+					pulse = 0.50 * sine * attack + crack * exp(-time * 42.0)
+					envelope = fade * fade
+				Voice.IMPACT:
+					pulse = 0.74 * sine + 0.26 * sin(frame * frame * 0.31) * exp(-progress * 12.0)
+				_:
+					pulse = 0.62 * signf(sine) + 0.38 * sine
+			samples.encode_s16(offset + frame * 2, roundi(32767.0 * pulse * envelope))
 
 	return _wave(samples, SAMPLE_RATE, false)
 

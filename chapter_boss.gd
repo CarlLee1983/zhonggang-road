@@ -113,6 +113,22 @@ func strike_area(part: Dictionary) -> Rect2:
 	return _live_area(part)
 
 
+func interrupt(boss) -> void:
+	boss.pose = "idle"
+	phase = "approach"
+	move = ""
+	time = 0.0
+	result = ""
+	result_time = 0.0
+	safe_lane = Rect2()
+	_parts.clear()
+	_marks.clear()
+	_motion.clear()
+	_spent.clear()
+	_damage = 0
+	_baited = false
+
+
 func damage_taken(damage: int) -> int:
 	if move == "counter" and phase == "warn":
 		_baited = true

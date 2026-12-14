@@ -64,6 +64,20 @@ func _run() -> void:
 		Input.action_release("east")
 		_expect(game.hero.pos.x > 530 if stage < 27 else scene.ending_time > 0, "control or ending resumes")
 		_expect(game.cash == 300 and game.enemies_defeated == 1, "no duplicate payout")
+	# A lethal summon takes over from a charged punch already in flight.
+	game.reset()
+	game.started = true
+	game.stage = 3
+	game._load_encounter()
+	game.enemies[0].hp = 150
+	game.energy = 8
+	game.step(DT, Vector2.ZERO, true, false, false, 0, true)
+	var origin := game.hero.pos
+	_expect(game.dashing and game.call_team(), "call the team during a dash")
+	for tick in 230:
+		scene._physics_process(DT)
+	_expect(scene.finish != null and game.hero.pos == origin and game.attack_count == 0,
+		"no leftover dash movement or punch during the victory sequence")
 	print("Boss finishes: nine final blows, pause, exit, rewards, ending, %d failures" % failures)
 	quit(int(failures > 0))
 

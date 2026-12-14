@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Combat = preload("res://combat.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
@@ -387,6 +388,18 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 	if pose in ["walk", "charge"]:
 		for wheel: Vector2 in [Vector2(287, 1044), Vector2(708, 1044)]:
 			StreetMachineView.rotor(canvas, CART, frame, target, wheel, Vector2(41, 50), time * (30.0 if charging else 15.0), tint)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int) -> void:
+	var tilt := smoothstep(0.0, 0.85, flight) * smoothstep(0.0, 0.26, foe._pose_time)
+	var anchor := feet - Vector2(away * 58, 58) * tilt
+	anchor.y -= 96 * sin(PI * flight)
+	canvas.draw_set_transform(anchor.round(), away * tilt * 1.46, Vector2(foe.facing, 1))
+	if foe.kind >= Station.CART_KIND:
+		_draw_local_texture(canvas, foe.kind, Color.WHITE, true)
+	else:
+		StreetEnemiesView.human_texture(canvas, foe.kind, foe._style, tilt, Color.WHITE)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

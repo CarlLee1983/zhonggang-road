@@ -73,6 +73,7 @@ func _run() -> void:
 			await physics_frame
 		foe.pos = game.hero.pos + Vector2(42, 0)
 		foe.hp = 120
+		game.energy = 0  # With no bar, even overlapping taps keep their normal priority.
 		var first := KEY_K if latest == KEY_J else KEY_J
 		_key(first, true)
 		_key(latest, true)
@@ -93,6 +94,16 @@ func _run() -> void:
 	await _charge_punch(game, foe)
 	await _cancel_charge(game, foe)
 	await _dash_punch(game, foe)
+	game.energy = 16
+	foe.pos = game.hero.pos + Vector2(42, 0)
+	foe._recovery = 10.0
+	foe.hp = 120
+	await _tap_key(KEY_K)
+	await _tap_key(KEY_J)
+	for frame in 36:
+		await physics_frame
+	_expect(foe.hp == 81 and game.energy == 16, "non-overlapping K then J still combo with full bars")
+	await _team_input(game, foe)
 
 	# Let the audio mixer finish releasing the freed scene's voices.
 	main.queue_free()
@@ -103,7 +114,84 @@ func _run() -> void:
 	quit(1 if failed > 0 else 0)
 
 
+func _team_input(game: Combat, foe: Combat.Fighter) -> void:
+	foe.elite = true
+	foe.hp = 500
+	foe._recovery = 10.0
+	game.energy = 16
+	var before := game.attack_count
+	_key(KEY_J, true)
+	await physics_frame
+	_key(KEY_P, true)
+	await physics_frame
+	_key(KEY_J, false)
+	_key(KEY_P, false)
+	await physics_frame
+	await _tap_key(KEY_P)
+	for frame in 8:
+		await physics_frame
+	_expect(game.attack_count == before, "pause discards a pending chord without firing on resume")
+	_key(KEY_J, true)
+	_key(KEY_K, true)
+	await physics_frame
+	_expect(game.energy == 8 and game.attack_count == before, "J+K spends one bar without attacking")
+	var origin := game.hero.pos
+	var target := foe.pos
+	var hp := game.hero.hp
+	game.station.projectiles.append({"pos": origin, "direction": -1, "remaining": 100.0})
+	_key(KEY_A, true)
+	for frame in 20:
+		await physics_frame
+	_key(KEY_A, false)
+	_expect(game.hero.pos == origin and foe.pos == target and game.hero.hp == hp,
+		"the cinematic freezes the fight and protects the hero from an incoming box")
+	await _tap_key(KEY_P)
+	await physics_frame
+	var paused_at := game.team_time
+	for frame in 24:
+		await physics_frame
+	_expect(paused_at > 0.0 and game.team_time == paused_at, "pause freezes an active summon")
+	await _tap_key(KEY_P)
+	for frame in 65:
+		await physics_frame
+	_expect(foe.hp == 500, "the team winds up before impact")
+	for frame in 20:
+		await physics_frame
+	_expect(foe.hp < 500 and game.team_time >= 0, "the team hits before the cinematic ends")
+	for frame in 50:
+		await physics_frame
+	_expect(game.team_time < 0, "the first cinematic finishes while J+K remain held")
+	_key(KEY_J, false)
+	for frame in 8:
+		await physics_frame
+	_key(KEY_K, false)
+	await physics_frame
+	_expect(game.energy == 8 and game.attack_count == before, "holding the chord and releasing J cannot repeat or kick")
+	_key(KEY_K, true)
+	for frame in 3:
+		await physics_frame
+	_key(KEY_J, true)
+	await physics_frame
+	_key(KEY_K, false)
+	_key(KEY_J, false)
+	_expect(game.energy == 0 and game.attack_count == before, "fresh K then J three frames apart calls the team again")
+	# Tap close enough to the end that an ordinary attack or jump buffer would survive.
+	for frame in 140:
+		await physics_frame
+	_expect(game.team_time >= 0, "the second cinematic is still running near 2.5 seconds")
+	await _tap_key(KEY_K)
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_SPACE)
+	for frame in 16:
+		await physics_frame
+	_expect(game.team_time < 0 and game.attack_count == before and game.hero.height == 0,
+		"attacks and jumps during the cinematic do not queue for the first playable frame")
+	await _tap_key(KEY_J)
+	_expect(game.attack_count == before + 1, "a fresh punch works after the cinematic")
+
+
 func _kick_follow_up(game: Combat, foe: Combat.Fighter, taps: Dictionary, pose: String, hp: int) -> void:
+	game.energy = 0
 	for frame in 30:
 		await physics_frame
 	foe.pos = game.hero.pos + Vector2(42, 0)
@@ -129,6 +217,7 @@ func _kick_follow_up(game: Combat, foe: Combat.Fighter, taps: Dictionary, pose: 
 
 
 func _kick_whiff(game: Combat, foe: Combat.Fighter) -> void:
+	game.energy = 0
 	for frame in 30:
 		await physics_frame
 	foe.pos = game.hero.pos + Vector2(42, 100)
@@ -144,6 +233,7 @@ func _kick_whiff(game: Combat, foe: Combat.Fighter) -> void:
 
 
 func _kick_held(game: Combat, foe: Combat.Fighter) -> void:
+	game.energy = 0
 	for frame in 30:
 		await physics_frame
 	foe.pos = game.hero.pos + Vector2(42, 0)
@@ -162,6 +252,7 @@ func _kick_held(game: Combat, foe: Combat.Fighter) -> void:
 
 
 func _kick_interrupted(game: Combat, foe: Combat.Fighter) -> void:
+	game.energy = 0
 	for frame in 30:
 		await physics_frame
 	foe.pos = game.hero.pos + Vector2(42, 0)
@@ -182,6 +273,7 @@ func _kick_interrupted(game: Combat, foe: Combat.Fighter) -> void:
 
 
 func _charge_punch(game: Combat, foe: Combat.Fighter) -> void:
+	game.energy = 0
 	foe.pos = game.hero.pos + Vector2(42, 0)
 	foe.hp = 120
 	foe._recovery = 10.0
@@ -201,6 +293,7 @@ func _charge_punch(game: Combat, foe: Combat.Fighter) -> void:
 
 
 func _cancel_charge(game: Combat, foe: Combat.Fighter) -> void:
+	game.energy = 16  # A late K still cancels a long-held J with both bars full.
 	for cancel in ["early", "pause", "kick", "hurt"]:
 		foe.pos = game.hero.pos + Vector2(42, 0)
 		foe.hp = 120

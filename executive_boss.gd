@@ -40,6 +40,21 @@ var _damage_dealt := 0
 var _any_hit := false
 
 
+func interrupt(boss) -> void:
+	boss.pose = "idle"
+	phase = "approach"
+	move = ""
+	time = 0.0
+	result = ""
+	result_time = 0.0
+	zone = Rect2()
+	safe_lane = Rect2()
+	_zones.clear()
+	_spent.fill(false)
+	_any_hit = false
+	_damage_dealt = 0
+
+
 func damage_taken(damage: int) -> int:
 	return damage if phase == "recover" else maxi(1, roundi(damage * 0.25))
 

@@ -13,6 +13,7 @@
 | 移動、調整前後站位 | WASD 或方向鍵 |
 | 快拳、蓄力衝拳 | 點 J 出拳，按住 J 蓄力，頭上量表變金色後放開 |
 | 重踢 | K，可長按連踢 |
+| 棒球隊大招「全員出擊！」 | 能量滿一條、場上有敵人時，同時按 J＋K |
 | 跳躍 | 空白鍵。對手出現驚嘆號時可以跳起閃避 |
 | 逛攤位 | 靠近單車按 E，按 1～5 選購。E 或 Esc 離開 |
 | 查看路線、暫停或繼續 | P 或 Esc。暫停時用 ↑、↓ 選音量，←、→ 調整 |
@@ -30,6 +31,14 @@
 按住 J 會先出一記快拳，接著蓄力約 0.6 秒。蓄力時移速降到平常的 40%，仍可轉身和跳躍。藍色光點會往身上聚集，聽到提示音、量表轉金後，放開 J 就會朝面對的方向突進出拳，基礎傷害 45。貼身時直接命中，距離夠遠時最多衝 210 像素。突進途中仍會受傷。提早放開、受擊、改按 K 或暫停都會取消蓄力。衝拳後從左拳重新起手。
 
 重踢命中後，收招前點一下 J 或 K，阿豪就會在收招後接著出拳或重踢。連點多次只會接最後按的那一招。
+
+阿豪每打傷一名敵人，血條下方就會亮一格。集滿 8 格變成一條金色能量，最多存兩條。能量可帶到下一站，重試時會回到進場時的存量。
+
+同時按 J＋K 消耗一條能量，使出「全員出擊！」。三名投手、四名打者與兩名重砲手從街道兩側跑入，和阿豪一起迎擊敵人。演出持續 2.5 秒，期間阿豪無敵，雙方的常規動作暫停。九人在第 1.65 秒同時命中，對每個目標只結算一次，不會回充能量。
+
+- 場上普通敵人全部擊飛，清除飛行中的街戰攻擊。後續增援照常進場。
+- 菁英受到 150 點傷害，存活時會被擊退並倒地。
+- 頭目受到 150 點傷害，當前招式被中斷。演出結束後，存活的頭目會暈眩 3 秒，無法移動、還手或防禦。趁頭上星星還在轉時追擊，或再花一條能量重新施放。
 
 敵人出招前，地面會浮現攻擊範圍。弧光預告揮擊，裂紋預告重擊，兩道擦痕則標出衝刺路線。
 
@@ -106,6 +115,7 @@ godot --headless --fixed-fps 60 --script tests/race_entry_test.gd
 godot --headless --script tests/race_audio_test.gd
 godot --mute-audio --script tests/race_visual_test.gd
 godot --headless --script tests/combat_test.gd
+godot --headless --script tests/baseball_test.gd
 godot --headless --script tests/combo_test.gd
 godot --headless --fixed-fps 60 --script tests/combo_input_test.gd
 godot --headless --script tests/music_test.gd
@@ -123,6 +133,15 @@ godot --path .
 開發版在終端機以 `[station]` 記錄各站街戰開場、遭遇、清場、出口及戰敗。有效時間包含戰鬥與前進至新路段的時間，停留、折返及重試各自記錄。
 
 route.gd 的 ORDER 決定行進順序，STOPS 以固定站點編號索引地點與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。美術素材與生成提示詞位於 assets。
+
+## 棒球隊角色與動畫
+
+[角色模型](assets/baseball/player_model.gd)以 Godot 3D 網格建立球員、球衣和球具。[關節動作](assets/baseball/player_motion.gd)控制投球與兩種揮棒。遊戲直接讀取九張預先渲染的動畫圖集。調整模型或動作後，在有圖形視窗的環境執行以下指令重建圖集，再進入街戰驗收。
+
+```sh
+godot --mute-audio --disable-vsync --script assets/baseball/render_team.gd
+godot --headless --import
+```
 
 ## 配樂與音效
 

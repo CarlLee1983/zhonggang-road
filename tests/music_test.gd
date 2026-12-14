@@ -618,6 +618,27 @@ func _test_music() -> bool:
 	await create_timer(0.25).timeout
 	_expect(music.playing and music.get_playback_position() < 1.0, "music wraps at the loop seam")
 
+	var team_sounds: Dictionary[int, bool] = {}
+	for id: String in ["team_call", "team_pitch", "team_impact"]:
+		var player := sound.get_node_or_null(id) as AudioStreamPlayer
+		sound.cue(id)
+		_expect(player != null and player.playing and player.bus == &"Combat",
+			"%s plays through the combat volume control" % id)
+		if player == null:
+			continue
+		var clip := player.stream as AudioStreamWAV
+		_expect(clip.loop_mode == AudioStreamWAV.LOOP_DISABLED and clip.get_length() > 0.0,
+			"%s ends on its own" % id)
+		team_sounds[hash(clip.data)] = true
+		sound.set_paused(true)
+		_expect(player.stream_paused, "%s pauses with the action" % id)
+		sound.set_paused(false)
+		sound.set_quiet(true)
+		sound.cue(id)
+		_expect(not player.playing, "%s stops and stays silent while muted" % id)
+		sound.set_quiet(false)
+	_expect(team_sounds.size() == 3, "call, pitch and contact have distinct sounds")
+
 	var hit := sound.get_node("punch") as AudioStreamPlayer
 	var kick := sound.get_node("kick") as AudioStreamPlayer
 	for impact: AudioStreamPlayer in [hit, kick]:

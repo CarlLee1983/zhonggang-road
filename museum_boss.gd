@@ -39,6 +39,21 @@ var _volley := 0
 var _meteor_marks: Array[Rect2] = []
 
 
+func interrupt(boss) -> void:
+	boss.pose = "idle"
+	phase = "approach"
+	move = ""
+	time = 0.0
+	result = ""
+	result_time = 0.0
+	zone = Rect2()
+	_meteor_marks.clear()
+	_volley = 0
+	_hit = false
+	_dodge_shown = false
+	_damage_dealt = 0
+
+
 func damage_taken(damage: int) -> int:
 	return damage if phase == "recover" else maxi(1, roundi(damage * 0.25))
 

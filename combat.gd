@@ -7,6 +7,11 @@ const MuseumBoss = preload("res://museum_boss.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const ChapterBoss = preload("res://chapter_boss.gd")
 
+const ENERGY_BAR := 8
+const TEAM_IMPACT := 1.65
+const TEAM_DURATION := 2.5
+const TEAM_DAMAGE := 150
+const BOSS_STUN_DURATION := 3.0
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
 const HERO_BASE_HP: int = 100
@@ -117,10 +122,17 @@ var _station_entry: Dictionary = {}
 var _street_roll: int
 var _next_front_foe := 0
 var _arrival_delay := 0.0
+var energy := 0
+var boss_stun := 0.0
+var team_time := -1.0
+var team_origin := Vector2.ZERO
+var team_targets: Array[Fighter] = []
+var team_starts: Array[Vector2] = []
 var cash: int
 var state: String
 var started: bool
 var attack_count := 0
+var kick_connected := false
 var enemies_defeated := 0
 var deaths := 0
 var attack_bonus := 0
@@ -147,9 +159,11 @@ func _init() -> void:
 
 func reset() -> void:
 	stage = 0
+	energy = 0
 	cash = 0
 	started = false
 	attack_count = 0
+	kick_connected = false
 	enemies_defeated = 0
 	deaths = 0
 	attack_bonus = 0
@@ -171,6 +185,7 @@ func _load_encounter(street_retry := false) -> void:
 	var stop: Dictionary = Route.STOPS[stage]
 	state = "rest" if stop.type == "rest" else "fight"
 	enemies.clear()
+	_end_team()
 	_next_front_foe = 0
 	_arrival_delay = 0.0
 	market = null
@@ -223,11 +238,21 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 
 	if station != null and _station_entry.is_empty():
 		_station_entry = _progress_snapshot()
+	if team_time >= 0.0:
+		dt = _step_team(dt)
+		# With no survivors, settle rewards on the exact frame the cinematic ends.
+		if team_time >= 0.0 or (dt == 0.0 and not enemies.is_empty()):
+			return
+		move = Vector2.ZERO
+		punch = false
+		kick = false
+		jump = false
 	var before_x := hero.pos.x
 	var movement := move.limit_length()
 	if charging:
 		movement *= PUNCH_CHARGE_SPEED_SCALE
-	_step_hero(dt, movement, punch, kick, jump, charged)
+	if dt > 0.0:
+		_step_hero(dt, movement, punch, kick, jump, charged)
 	if station != null:
 		station.tick(dt, before_x, hero.pos.x)
 		var left := Station.camera_target(hero.pos.x, station.world_right) if visible_left < 0 else visible_left
@@ -255,6 +280,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		return
 
 	if enemies.is_empty():
+		_end_team()
 		_punch_chain_time = 0.0
 		if Route.STOPS[stage].type == "boss":
 			cash += 300
@@ -269,6 +295,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		_step_enemy(enemy, dt)
 		if hero.hp == 0:
 			state = "lost"
+			_end_team()
 			if Route.STOPS[stage].type == "boss":
 				_boss_failures += 1
 			return
@@ -327,13 +354,14 @@ func buy(index: int) -> String:
 
 func _progress_snapshot() -> Dictionary:
 	return {
-		"cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
+		"energy": energy, "cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
 		"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
 		"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
 	}
 
 
 func _restore_progress(progress: Dictionary) -> void:
+	energy = progress.energy
 	cash = progress.cash
 	hero.hp = progress.hp
 	hero.max_hp = progress.max_hp
@@ -390,12 +418,82 @@ func retry_checkpoint(with_assistance := false) -> void:
 	_load_encounter()
 
 
+func can_call_team() -> bool:
+	return started and state == "fight" and not enemies.is_empty() and energy >= ENERGY_BAR and team_time < 0.0
+
+
+func call_team() -> bool:
+	if not can_call_team():
+		return false
+	energy -= ENERGY_BAR
+	_punch_dash_remaining = 0.0
+	boss_stun = 0.0
+	team_time = 0.0
+	team_origin = hero.pos
+	# Retain defeated targets and pre-impact positions for the entire cinematic.
+	team_targets.assign(enemies)
+	team_targets.sort_custom(func(a: Fighter, b: Fighter) -> bool: return a.pos.x < b.pos.x)
+	for target in team_targets:
+		team_starts.append(target.pos)
+	return true
+
+
+func _end_team() -> void:
+	boss_stun = 0.0
+	team_time = -1.0
+	team_targets.clear()
+	team_starts.clear()
+
+
+func _step_team(dt: float) -> float:
+	var previous := team_time
+	team_time += dt
+	if previous < TEAM_IMPACT and team_time >= TEAM_IMPACT - 1e-9:
+		team_time = maxf(team_time, TEAM_IMPACT)
+		_team_impact()
+	if team_time < TEAM_DURATION - 1e-9:
+		return 0.0
+	var remaining := team_time - TEAM_DURATION
+	_end_team()
+	if station == null:
+		if enemies[0].hp == 0:
+			_remove_defeated(0)
+		else:
+			boss_stun = BOSS_STUN_DURATION
+	return remaining if remaining > 1e-9 else 0.0
+
+
+func _team_impact() -> void:
+	if station != null:
+		station.projectiles.clear()
+	for index in range(enemies.size() - 1, -1, -1):
+		var enemy := enemies[index]
+		if enemy.kind == 3:
+			enemy.hp = maxi(0, enemy.hp - TEAM_DAMAGE)
+			for controller in [market, museum, executive, chapter_boss]:
+				if controller != null:
+					controller.interrupt(enemy)
+			# Keep the boss visible until the cinematic finishes, even on a lethal hit.
+			continue
+		if enemy.elite:
+			var direction := 1 if enemy.pos.x >= team_origin.x else -1
+			_receive_hit(enemy, TEAM_DAMAGE, 120.0, direction, 0.0)
+			enemy.pose = "knocked_down"
+			enemy._pose_time = 0.75
+			enemy.rush_return = false
+			enemy._riposte_pending = false
+			enemy.block_time = 0.0
+		else:
+			enemy.hp = 0
+		_remove_defeated(index)
+
+
 func can_attack() -> bool:
-	return state != "rest" and hero._pose_time == 0 and hero._recovery == 0
+	return team_time < 0.0 and state != "rest" and hero._pose_time == 0 and hero._recovery == 0
 
 
 func can_jump() -> bool:
-	return hero.height == 0 and hero._pose_time == 0
+	return team_time < 0.0 and hero.height == 0 and hero._pose_time == 0
 
 
 func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, charged: bool = false) -> void:
@@ -472,6 +570,7 @@ func _step_punch_dash(dt: float) -> void:
 
 func _hero_attack(kick: bool, charged: bool) -> void:
 	attack_count += 1
+	kick_connected = false
 	hero.pose = "kick" if kick else "punch"
 	hero._pose_time = KICK_POSE_TIME if kick else PUNCH_POSE_TIME
 	var heavy_attack := kick or charged
@@ -492,15 +591,7 @@ func _hero_attack(kick: bool, charged: bool) -> void:
 			continue
 		var hp_before := enemy.hp
 		if enemy.kind == 3:
-			# Keep the announced strike active even when the boss takes damage.
-			var dealt := market.damage_taken(damage) if market != null else damage
-			if museum != null:
-				dealt = museum.damage_taken(damage)
-			if executive != null:
-				dealt = executive.damage_taken(damage)
-			if chapter_boss != null:
-				dealt = chapter_boss.damage_taken(damage)
-			enemy.hp = maxi(0, enemy.hp - dealt)
+			_damage_boss(enemy, damage)
 		else:
 			if enemy.kind == Station.STALL_KIND and enemy.pose in ["warn", "canopy"] \
 					and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0:
@@ -516,15 +607,38 @@ func _hero_attack(kick: bool, charged: bool) -> void:
 				_receive_hit(enemy, damage, 62.0 if heavy_attack else 10.0, hero.facing, 0.0)
 				enemy.rush_return = false
 				enemy._riposte_pending = false
-		if not heavy_attack and enemy.hp < hp_before:
-			_punch_chain_time = PUNCH_CHAIN_TIME
-		if enemy.hp == 0:
-			enemies_defeated += 1
-			if station != null:
-				if enemy.elite:
-					cash += ELITE_CASH
-				enemy.pose = "defeated"
-			enemies.remove_at(index)
+		if enemy.hp < hp_before:
+			kick_connected = kick
+			energy = mini(2 * ENERGY_BAR, energy + 1)
+			if not heavy_attack:
+				_punch_chain_time = PUNCH_CHAIN_TIME
+		_remove_defeated(index)
+
+
+func _damage_boss(enemy: Fighter, damage: int) -> void:
+	if boss_stun > 0.0:
+		enemy.hp = maxi(0, enemy.hp - damage)
+		return
+	# Keep the announced strike active even when the boss takes damage.
+	var dealt := market.damage_taken(damage) if market != null else damage
+	if museum != null:
+		dealt = museum.damage_taken(damage)
+	if executive != null:
+		dealt = executive.damage_taken(damage)
+	if chapter_boss != null:
+		dealt = chapter_boss.damage_taken(damage)
+	enemy.hp = maxi(0, enemy.hp - dealt)
+
+
+func _remove_defeated(index: int) -> void:
+	var enemy := enemies[index]
+	if enemy.hp == 0:
+		enemies_defeated += 1
+		if station != null:
+			if enemy.elite:
+				cash += ELITE_CASH
+			enemy.pose = "defeated"
+		enemies.remove_at(index)
 
 
 func _step_station(dt: float, visible_left: float) -> void:
@@ -880,6 +994,12 @@ func _station_hit(damage: int, direction: int, heavy: bool, push: float = 26.0) 
 
 
 func _step_enemy(enemy: Fighter, dt: float) -> void:
+	if boss_stun > 0.0:
+		var remaining := dt - boss_stun
+		boss_stun = -remaining if remaining < -1e-9 else 0.0
+		if remaining <= 1e-9:
+			return
+		dt = remaining
 	_tick_fighter(enemy, dt)
 	if enemy._pose_time > 0.0:
 		return
