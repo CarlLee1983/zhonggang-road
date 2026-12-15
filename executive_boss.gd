@@ -16,6 +16,8 @@ const BURST_WINDOW := 0.18
 const CARD_SPEED := 785.0
 const CARD_SPACING := 0.16
 const COOLDOWN := 15.0
+const SON_HP := 180
+const CALL_TIME := 1.6
 const ENRAGE_TIME := 0.95
 const FEEDBACK_TIME := 0.28
 const DODGE_FEEDBACK_TIME := 0.38
@@ -28,6 +30,7 @@ var direction := -1
 var origin := Vector2.ZERO
 var zone := Rect2()
 var safe_lane := Rect2()
+var father := false
 var enraged := false
 var result := ""
 var result_time := 0.0
@@ -53,11 +56,22 @@ func interrupt(boss) -> void:
 	_damage_dealt = 0
 
 
-func damage_taken(damage: int) -> int:
-	return damage if phase == "recover" else maxi(1, roundi(damage * 0.25))
+func take_hit(boss, damage: int, full_damage: bool) -> void:
+	if phase == "call":
+		return
+	if not full_damage and phase != "recover":
+		damage = maxi(1, roundi(damage * 0.25))
+	boss.hp = maxi(0, boss.hp - damage)
+	if not father and boss.hp <= boss.max_hp - SON_HP:
+		boss.hp = boss.max_hp - SON_HP
+		interrupt(boss)
+		phase = "call"
+		boss.pose = "call"
 
 
 func duration() -> float:
+	if phase == "call":
+		return CALL_TIME
 	if phase == "enrage":
 		return ENRAGE_TIME
 	if phase in ["warn", "active", "recover"]:
@@ -99,9 +113,11 @@ func step(boss, hero, dt: float) -> int:
 			phase = "recover"
 			time = 0.0
 			return 0
-		"recover", "enrage":
+		"recover", "enrage", "call":
 			if time + EPSILON < duration():
 				return 0
+			if phase == "call":
+				father = true
 			phase = "approach"
 			time = 0.0
 
@@ -128,10 +144,10 @@ func step(boss, hero, dt: float) -> int:
 func _choose(offset: Vector2) -> String:
 	var distance := absf(offset.x)
 	var lane := absf(offset.y)
+	if not father:
+		return "shoe" if distance <= 108.0 and lane <= 28.0 else ""
 	if enraged and _cooldown <= EPSILON and move != "banknotes":
 		return "banknotes"
-	if distance <= 108.0 and lane <= 28.0 and move != "shoe":
-		return "shoe"
 	if distance <= 206.0 and lane <= 42.0 and move != "briefcase":
 		return "briefcase"
 	if distance <= 455.0 and lane <= 30.0 and move != "cards":

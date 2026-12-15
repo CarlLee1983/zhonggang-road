@@ -1014,13 +1014,13 @@ func _test_executive_boss() -> bool:
 	game.hero.pos = game.enemies[0].pos - Vector2(70.0, 0.0)
 	var health := game.hero.hp
 	game.step(FRAME, Vector2.ZERO, false, false, false)
-	_expect(game.enemies[0].pose == "warn", "close approach announces the executive's dress shoe")
+	_expect(game.enemies[0].pose == "warn", "close approach announces the son's flying kick")
 	for frame in 26:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
-	_expect(game.hero.hp == health, "the 0.45-second dress-shoe tell is safe")
+	_expect(game.hero.hp == health, "the 0.45-second flying kick tell is safe")
 	game.step(FRAME, Vector2.ZERO, false, false, false)
 	_expect(game.hero.hp == health - 13 and game.enemies[0].pose == "kick",
-		"the dress shoe connects only as the announced kick starts")
+		"the son's flying kick connects only as announced")
 	ExecutiveCases.new().run(_enter_executive, _expect)
 	return true
 

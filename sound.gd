@@ -1,6 +1,6 @@
 extends Node
 
-enum Voice { PULSE, IMPACT, BRASS, WIND, BAT }
+enum Voice { PULSE, IMPACT, BRASS, WIND, BAT, BELL }
 
 const SAMPLE_RATE: int = 22050
 const MUSIC_RATE: int = 12000
@@ -185,6 +185,10 @@ func _ready() -> void:
 	_register("market_tornado", [Vector3(123, 180, 0.26), Vector3(210, 311, 0.22), Vector3(262, 524, 0.43)])
 	_register("market_enrage", [Vector3(101, 68, 0.19), Vector3(131, 392, 0.35)])
 	_register("market_dodge", [Vector3(490, 850, 0.08)])
+	_register_player("midnight", _effect([
+		Vector3(784, 784, 0.25), Vector3(659, 659, 0.25),
+		Vector3(523, 523, 0.32), Vector3(392, 390, 1.05),
+	], Voice.BELL), &"Combat")
 	_register("hour_chime", [Vector3(784, 780, 0.12), Vector3(523, 520, 0.32)])
 	_register("museum_enrage", [Vector3(72, 52, 0.22), Vector3(97, 220, 0.38)])
 	_register("museum_stomp_warn", [Vector3(317, 254, 0.15), Vector3(195, 117, 0.21)])
@@ -305,7 +309,7 @@ func cue(id: String) -> void:
 	var player: AudioStreamPlayer = _players.get(id)
 	if player == null or (_quiet and player.bus != &"Music"):
 		return
-	if id in ["clear", "station_won", "boss", "rest"]:
+	if id in ["clear", "station_won", "boss", "rest", "midnight"]:
 		_cue_time = player.stream.get_length()
 		_cue_duck_db = -3.0
 		_apply_music_volume()
@@ -664,6 +668,9 @@ func _effect(notes: Array[Vector3], voice: Voice = Voice.PULSE) -> AudioStreamWA
 			var pulse: float
 			var envelope := attack * fade * fade
 			match voice:
+				Voice.BELL:
+					# The bright, slightly detuned partials decay before the bell's body.
+					pulse = 0.62 * sine + fade * (0.25 * sin(2.01 * phase) + 0.13 * sin(4.17 * phase))
 				Voice.BRASS:
 					pulse = 0.46 * sine + 0.26 * sin(2 * phase) + 0.16 * sin(3 * phase) + 0.12 * sin(4 * phase)
 					envelope = attack * (1.0 - pow(progress, 3))

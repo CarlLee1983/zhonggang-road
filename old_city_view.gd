@@ -4,7 +4,11 @@ const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const HumanFx = preload("res://mob_human_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
+const NightView = preload("res://night_view.gd")
+const GroundFx = preload("res://ground_fx.gd")
 const SHEETS := {
+	"queen": NightView.SHEETS[0],
+	"mannequin": NightView.SHEETS[0],
 	"commuter": preload("res://assets/characters/commuter.png"),
 	"tourist": preload("res://assets/characters/tourist.png"),
 	"dancer": preload("res://assets/characters/dancer.png"),
@@ -30,6 +34,11 @@ const CELL := Vector2(256, 208)
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
 	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
 	canvas.draw_circle(Vector2.ZERO, 55, Color("15112699"))
+	if foe.old_city in ["queen", "mannequin"]:
+		var actor := 0 if foe.old_city == "queen" else 1
+		var tint := Color("ffb9a2") if foe.pose == "hurt" else Color.WHITE
+		NightView.draw(canvas, feet, foe.facing, actor, _window_frame(foe, time), tint)
+		return
 	var contact: Array = CONTACT[foe.old_city]
 	var hit: int = contact[0]
 	var frame := 0
@@ -70,6 +79,35 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		BossVfx.draw(canvas, HumanFx.SHEET, feet + socket * Vector2(foe.facing, 1), fx, foe.facing)
 
 
+static func _window_frame(foe: Combat.Fighter, time: float) -> int:
+	match foe.pose:
+		"walk", "retreat":
+			return floori(time * 5) % 2
+		"warn":
+			var duration := float(Combat.street_attack(foe.street_move).get("warn", Station.MELEE_WARN))
+			return 2 if foe._pose_time > duration * 0.56 else 3
+		"punch", "charge":
+			return 4 if foe._pose_time > 0.1 else 5
+		"hurt":
+			return 6
+	return 0
+
+
+static func mirror(canvas: CanvasItem, foe: Combat.Fighter, left: float, time: float) -> void:
+	var feet := foe.mirror_pos - Vector2(left, 0)
+	var direction := foe.mirror_facing
+	var strike := Combat.street_attack("mirror")
+	var width := float(strike.reach)
+	var lane := float(strike.lane)
+	var area := Rect2(feet.x - (width if direction < 0 else 0.0), feet.y - lane, width, lane * 2)
+	var warning := foe.mirror_active
+	var phase := 1.0 - foe._pose_time / float(strike.warn) if warning else 1.0
+	var tint := Color("58faff", 0.36 + phase * 0.4)
+	if warning:
+		GroundFx.lane(canvas, area, tint, GroundFx.SWIPE, direction, -1.0, phase)
+	NightView.draw(canvas, feet, direction, 0, _window_frame(foe, time), tint)
+
+
 static func _body(canvas: CanvasItem, feet: Vector2, facing: int, id: String, frame: int,
 		angle := 0.0, tint := Color.WHITE) -> void:
 	var source := Rect2(Vector2(frame % 4, floori(frame / 4.0)) * CELL, CELL)
@@ -80,6 +118,11 @@ static func _body(canvas: CanvasItem, feet: Vector2, facing: int, id: String, fr
 
 static func knockdown(canvas: CanvasItem, feet: Vector2, away: int, flight: float, id: String,
 		alpha := 1.0) -> void:
+	if id in ["queen", "mannequin"]:
+		var landing := feet - Vector2(0, 96 * sin(PI * flight))
+		NightView.draw(canvas, landing, -away, 0 if id == "queen" else 1,
+			6 if flight < 0.62 else 7, Color(Color.WHITE, alpha))
+		return
 	# Rotate the whole recovery cel about the torso as the body falls.
 	var tilt := smoothstep(0.0, 0.82, flight)
 	var angle := away * tilt * PI * 0.5

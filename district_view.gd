@@ -25,7 +25,7 @@ const TAXI_FRAME := Rect2(74, 292, 730, 373)
 const INK := Color("25263c")
 
 
-static func draw(canvas: Node2D, stage: int, left: float, elapsed: float) -> void:
+static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnight := false) -> void:
 	var backdrop: Texture2D
 	match stage:
 		7:
@@ -39,7 +39,11 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float) -> voi
 	canvas.draw_texture_rect(backdrop, Rect2(Vector2(-offset, 0), backdrop.get_size() * 2), false)
 	match stage:
 		7:
-			_sogo_activity(canvas, offset, elapsed)
+			if midnight:
+				canvas.draw_rect(Rect2(-12, 0, 1304, 720), Color("130e4180"))
+			else:
+				_sogo_activity(canvas, offset, elapsed)
+			_music_clock(canvas, Vector2(1736 - offset, 286), elapsed, midnight)
 		8:
 			_rest_activity(canvas, offset, elapsed)
 
@@ -183,6 +187,32 @@ static func _overpass(canvas: CanvasItem, elapsed: float) -> void:
 		var y := roundf(221 + x * 0.12)
 		canvas.draw_rect(Rect2(x - 17, y, 21, 2), Color("ffd0a46b"))
 		canvas.draw_rect(Rect2(x, y - 1, 6, 3), Color("ffe4be"))
+
+
+static func _music_clock(canvas: Node2D, center: Vector2, elapsed: float, midnight: bool) -> void:
+	if center.x < -100:
+		return
+	var gold := Color("ffda75") if midnight else Color("bf9f7c")
+	var mint := Color("7effed")
+	if midnight:
+		var pulse := fposmod(elapsed, 1.6) / 1.6
+		canvas.draw_circle(center, 54 + roundf(pulse * 40), Color(mint, 0.42 * (1.0 - pulse)), false, 3)
+		_reflections(canvas, Rect2(center.x - 175, 500, 350, 104), mint, elapsed)
+		_chase(canvas, center + Vector2(-161, 84), 17, 20, mint, elapsed)
+	canvas.draw_circle(center, 56, Color("161633"))
+	canvas.draw_circle(center, 51, gold, false, 4)
+	for hour in 12:
+		var radial := Vector2.UP.rotated(hour * TAU / 12.0)
+		canvas.draw_line(center + (radial * 35).round(), center + (radial * 43).round(), gold, 4)
+	canvas.draw_line(center, center + Vector2(0, -24), gold, 7)
+	canvas.draw_line(center, center + Vector2(0 if midnight else -8, -33), Color("fff1bd"), 4)
+	canvas.draw_circle(center, 5, gold)
+	if midnight:
+		canvas.draw_rect(Rect2(center + Vector2(-39, 53), Vector2(78, 27)), Color("161633"))
+		for x in [-29, -16, 7, 20]:
+			canvas.draw_rect(Rect2(center + Vector2(x, 60), Vector2(9, 13)), gold, false, 3)
+		for y in [62, 69]:
+			canvas.draw_rect(Rect2(center + Vector2(-2, y), Vector2(4, 4)), gold)
 
 
 static func _sogo_activity(canvas: Node2D, offset: float, elapsed: float) -> void:

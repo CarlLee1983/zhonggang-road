@@ -1,5 +1,7 @@
 extends RefCounted
 
+const FATHER_NAME := "七期建商大亨"
+
 const TITLES := [
 	"舊城風雲", "不夜商圈", "七期暗潮", "朝馬暴走",
 	"東海夜行", "大肚山之巔", "海線狂潮", "港口決戰",
@@ -27,9 +29,9 @@ const STOPS := [
 	{"name": "茄苳公園", "chapter": 1, "number": 6, "type": "rest", "music": "park", "boss": "", "line": "阿豪：黑白電影最後那個鐘，我在科博館看過！"},
 	{"name": "科博館", "chapter": 1, "number": 8, "type": "boss", "music": "museum", "boss": "暴龍零號", "line": "鐘響，暴龍零號睜開眼睛。港區指令已接收。"},
 
-	{"name": "廣三SOGO", "chapter": 2, "number": 1, "type": "fight", "music": "sogo", "boss": "", "line": "百貨卸貨區，搬貨機還在照表出貨。"},
-	{"name": "頂何厝", "chapter": 2, "number": 2, "type": "rest", "music": "dinghe", "boss": "", "line": "店家：阿凱借電話報案，市府說會派人。"},
-	{"name": "市政府", "chapter": 2, "number": 3, "type": "boss", "music": "executive", "boss": "西裝執行長", "line": "執行長：我早叫總公司停機，他們照送。"},
+	{"name": "廣三SOGO", "chapter": 2, "number": 1, "type": "fight", "music": "sogo", "boss": "", "line": "午夜鐘聲一響，櫥窗裡的假人動了。"},
+	{"name": "頂何厝", "chapter": 2, "number": 2, "type": "rest", "music": "dinghe", "boss": "", "line": "店家：阿凱追著那台超跑往市府去了。"},
+	{"name": "市政府", "chapter": 2, "number": 3, "type": "boss", "music": "executive", "boss": "七期超跑少爺", "line": "少爺：想問那台貨車？先追上我啊！"},
 
 	{"name": "新光三越", "chapter": 3, "number": 1, "type": "fight", "boss": "", "line": "新光後門的貨箱貼著台中港通行證。"},
 	{"name": "大遠百", "chapter": 3, "number": 2, "type": "rest", "boss": "", "line": "警衛：昨晚有人踩輪鞋一路追到秋紅谷。"},

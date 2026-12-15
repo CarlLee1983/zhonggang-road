@@ -35,6 +35,7 @@ func _initialize() -> void:
 
 
 func _test_stops() -> void:
+	_expect(Route.STOPS[9].boss == "七期超跑少爺", "City Hall opens with the heir")
 	var intro_types := ["fight", "fight", "rest", "boss", "fight", "rest", "fight", "boss"]
 	var regular_types := ["fight", "rest", "boss"]
 	var port_types := ["fight", "fight", "rest", "boss"]

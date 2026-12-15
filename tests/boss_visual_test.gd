@@ -22,7 +22,7 @@ const MOVES := {
 const Props = preload("res://boss_props.gd")
 const Gear = Props.Gear
 const PROPS := {
-	9: Gear.BRIEFCASE, 12: Gear.SKATE, 15: Gear.WRENCH,
+	12: Gear.SKATE, 15: Gear.WRENCH,
 	21: Gear.FEATHER, 24: Gear.OAR, 27: Gear.BOOM,
 }
 const PREVIEW := {
@@ -93,16 +93,17 @@ func _run() -> void:
 				_expect(fingerprint != last, "%s changes in %s" % [move, pose[0]])
 				last = fingerprint
 				_poses += 1
-		_expect(BossView.has_sheet(stage), "stage %d has a dedicated boss sheet" % stage)
-		await _check_boss_sheet_motion(stage)
+		if stage == 9:
+			await _check_family()
+		else:
+			_expect(BossView.has_sheet(stage), "stage %d has a dedicated boss sheet" % stage)
+			await _check_boss_sheet_motion(stage)
 		if PROPS.has(stage):
 			await _check_grip(stage)
 		if stage in [15, 24, 27]:
 			await _check_release(stage)
 		if stage == 18:
 			await _check_straight()
-		if stage == 9:
-			await _check_case_recovery()
 		if not preview_dir.is_empty():
 			await _save_preview(preview_dir, stage, moves)
 	print("Boss visuals: %d poses across 9 bosses, %d failures" % [_poses, _failures])
@@ -392,6 +393,7 @@ func _prepare(move: String, facing: int) -> void:
 			_battle._begin(move, _boss, _hero)
 		9:
 			_battle = Executive.new()
+			_battle.father = move != "shoe"
 			_fx = ExecutiveFx
 			_battle._begin(move, _boss, _hero)
 		_:
@@ -460,19 +462,44 @@ func _check_grip(stage: int) -> void:
 	_with_effects = true
 
 
-func _check_case_recovery() -> void:
+func _check_family() -> void:
 	_with_effects = false
 	for facing: int in [1, -1]:
+		_prepare("shoe", facing)
+		_pose("warn", 0.85)
+		var knee := (await _capture()).get_used_rect()
+		_pose("active", 0.50)
+		var kick := (await _capture()).get_used_rect()
+		_expect(abs(knee.end.y - 576) <= 4 and abs(kick.end.y - 562) <= 4,
+			"son lifts knee then kicks in the air")
+		_expect(kick.size.x > knee.size.x and (kick.get_center().x - knee.get_center().x) * facing > 0,
+			"flying kick extends in the warned direction")
+		_pose("call", 0.17)
+		var phone := await _capture()
+		_pose("call", 0.75)
+		var crying := await _capture()
+		_expect(phone.get_data() != crying.get_data() and crying.get_used_rect().size.y <= 154,
+			"son kneels and raises phone to his ear")
 		_prepare("briefcase", facing)
+		_pose("warn", 0.85)
+		var overhead := (await _capture()).get_used_rect()
+		_pose("active", 0.85)
+		var slam := (await _capture()).get_used_rect()
+		_pose("recover", 0.05)
+		var grounded := (await _capture()).get_used_rect()
+		_expect(overhead.size.y >= 190 and slam.size.y < 180 and grounded.size.y < 160,
+			"father raises the blueprint then drives it into the ground")
+		_expect(slam.size.x > overhead.size.x and abs(grounded.end.y - 600) <= 4,
+			"blueprint extends during impact and settles at the feet")
 		_hero.pos.x = _boss.pos.x + facing * 540.0
 		_pose("recover", 0.995)
-		var end_at := await _prop_center(PROPS[9], "case visible at end of recovery")
+		var standing := await _capture()
 		_battle.step(_boss, _hero, 1.0 / 60.0)
-		_expect(_battle.phase == "approach" and _boss.pose == "walk", "executive walks out of recovery")
-		for elapsed: float in [0.85, 0.95]:
-			_elapsed = elapsed
-			var walking_at := await _prop_center(PROPS[9], "case visible in walking pose")
-			_expect(end_at.distance_to(walking_at) < 18.0, "briefcase stays in the same hand as walking resumes")
+		_expect(_battle.phase == "approach" and _boss.pose == "walk", "father walks out of recovery")
+		_elapsed = 0.25
+		var stride := await _capture()
+		_expect(stride.get_used_rect().size.y >= 190 and stride.get_data() != standing.get_data(),
+			"father resumes walking at full height")
 	_elapsed = 0.85
 	_with_effects = true
 
@@ -576,8 +603,8 @@ func _save_preview(directory: String, stage: int, moves: Array) -> void:
 	var idle_frame := await _capture()
 	_expect(idle_frame.save_png(directory.path_join("%02d-idle.png" % stage)) == OK,
 		"stage %d idle preview saved" % stage)
-	var fps := float(BossView.WALK_FPS[stage])
-	for i in [0, 2, 4, 6]:
+	var fps := 5.0 if stage == 9 else float(BossView.WALK_FPS[stage])
+	for i in ([0, 1] if stage == 9 else [0, 2, 4, 6]):
 		_elapsed = (float(i) + 0.5) / fps
 		var walk_frame := await _capture()
 		_expect(walk_frame.save_png(directory.path_join("%02d-walk-%d.png" % [stage, i])) == OK,

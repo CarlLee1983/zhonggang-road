@@ -75,6 +75,7 @@ const MENU := [
 ]
 
 const STATION_ROLES := {
+	"mirror": {"speed": 140.0, "trigger": 320.0, "lane": 30.0, "reach": 130.0, "warn": 0.88, "rest": 1.55, "damage": 13},
 	"kingpin": {"speed": 155.0, "trigger": 122.0, "lane": 45.0, "reach": 166.0, "warn": 0.95, "rest": 1.45, "damage": 18},
 	"kingpin_jab": {"speed": 155.0, "trigger": 90.0, "lane": 29.0, "reach": 117.0, "warn": 0.45, "rest": 0.95, "damage": 10},
 	"mummy": {"speed": 115.0, "trigger": 151.0, "lane": 23.0, "reach": 180.0, "warn": 0.85, "rest": 1.30, "damage": 8},
@@ -160,6 +161,14 @@ class Fighter extends RefCounted:
 	var _charge_dodged := false
 	var old_city: String = ""
 	var street_move := ""
+	var mirror_pos := Vector2.ZERO
+	var mirror_facing := 1
+	var mirror_active: bool:
+		get:
+			return street_move == "mirror" and pose == "warn" and hp > 0
+	var mirror_visible: bool:
+		get:
+			return street_move == "mirror" and pose in ["warn", "punch"] and hp > 0
 	var _last_street_move := ""
 	var _boxes_left := 0
 	var elite := false
@@ -448,7 +457,7 @@ func is_chapter_end() -> bool:
 
 func _boss_changing_phase() -> bool:
 	return (market != null and market.phase == "enrage") or (museum != null and museum.phase == "enrage") \
-		or (executive != null and executive.phase == "enrage") or (chapter_boss != null and chapter_boss.phase == "enrage")
+		or (executive != null and executive.phase in ["call", "enrage"]) or (chapter_boss != null and chapter_boss.phase == "enrage")
 
 
 func purchase_blocker(index: int) -> String:
@@ -570,8 +579,12 @@ func retry_checkpoint(with_assistance := false) -> void:
 	_load_encounter()
 
 
+func _calling_father() -> bool:
+	return executive != null and executive.phase == "call"
+
+
 func can_special() -> bool:
-	return started and state == "fight" and hero.hp > 0 and energy >= ENERGY_BAR \
+	return started and state == "fight" and not _calling_father() and hero.hp > 0 and energy >= ENERGY_BAR \
 		and team_time < 0.0 and super_time < 0.0 and enemies.any(func(foe: Fighter) -> bool: return foe.hp > 0)
 
 
@@ -674,7 +687,7 @@ func _step_super(dt: float) -> float:
 	if remaining < -1e-9:
 		return 0.0
 	if station == null and not enemies.is_empty():
-		if super_kind == "ultimate" and enemies[0].hp > 0:
+		if super_kind == "ultimate" and enemies[0].hp > 0 and not _calling_father():
 			boss_stun = BOSS_STUN_DURATION
 		_remove_defeated(0)
 	_end_super()
@@ -772,7 +785,7 @@ func _step_team(dt: float) -> float:
 	if station == null:
 		if enemies[0].hp == 0:
 			_remove_defeated(0)
-		else:
+		elif not _calling_father():
 			boss_stun = BOSS_STUN_DURATION
 	return remaining if remaining > 1e-9 else 0.0
 
@@ -785,12 +798,12 @@ func _sweep_impact(origin: Vector2, damage: int) -> void:
 		var hp_before := enemy.hp
 		var move := "team" if team_time >= 0.0 else "ultimate"
 		if enemy.kind == 3:
-			enemy.hp = maxi(0, enemy.hp - damage)
-			if enemy.hp < hp_before:
-				rating.hit(move)
 			for controller in [market, museum, executive, chapter_boss]:
 				if controller != null:
 					controller.interrupt(enemy)
+			_damage_boss(enemy, damage, true)
+			if enemy.hp < hp_before:
+				rating.hit(move)
 			# Keep the boss visible until the cinematic finishes, even on a lethal hit.
 			continue
 		if enemy.elite or enemy._style == "kingpin":
@@ -1131,6 +1144,8 @@ func _try_grab(turn_around := false) -> bool:
 	hero.grab_facing = hero.facing
 	hero.walk_weight = 0.0
 	grabbed.pose = "hurt"
+	if grabbed.old_city == "queen":
+		_command_mannequin(0.0)
 	grabbed.facing = -hero.facing
 	grabbed._pose_time = 0.0
 	grabbed.rush_return = false
@@ -1335,16 +1350,19 @@ func _launch(enemy: Fighter, throwing := false, direction := hero.facing) -> voi
 		enemy._pose_time = SPIN_DOWN_TIME
 
 
-func _damage_boss(enemy: Fighter, damage: int) -> void:
-	if boss_stun > 0.0:
+func _damage_boss(enemy: Fighter, damage: int, bypass_armor := false) -> void:
+	if executive != null:
+		executive.take_hit(enemy, damage, bypass_armor or boss_stun > 0.0)
+		if executive.phase == "call":
+			boss_stun = 0.0
+		return
+	if bypass_armor or boss_stun > 0.0:
 		enemy.hp = maxi(0, enemy.hp - damage)
 		return
 	# Keep the announced strike active even when the boss takes damage.
 	var dealt := market.damage_taken(damage) if market != null else damage
 	if museum != null:
 		dealt = museum.damage_taken(damage)
-	if executive != null:
-		dealt = executive.damage_taken(damage)
 	if chapter_boss != null:
 		dealt = chapter_boss.damage_taken(damage)
 	enemy.hp = maxi(0, enemy.hp - dealt)
@@ -1663,7 +1681,9 @@ func _spawn_station_enemy(spawn: Array, feet: Vector2, facing: int) -> void:
 		enemy._style = "melee"
 	enemies.append(enemy)
 	_arrival_delay = ARRIVAL_SPACING
-	if enemy.old_city == "driver":
+	if enemy.old_city == "queen":
+		_arrival_delay = 0.4
+	elif enemy.old_city == "driver":
 		_arrival_delay = Station.ELITE_ENTRY
 		enemy._recovery = Station.ELITE_ENTRY + Station.ENTRY_PROTECTION + Station.CART_WARN
 
@@ -1720,6 +1740,14 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy._pose_time = 0.45
 			enemy._recovery = announced.rest
 			station.projectiles.append({"pos": enemy.pos, "direction": enemy.facing, "remaining": Station.QUAKE_REACH, "quake": true})
+		elif enemy.street_move == "mirror":
+			enemy.pose = "punch"
+			enemy._pose_time = 0.24
+			enemy._recovery = announced.rest
+			var offset := hero.pos - enemy.mirror_pos
+			var forward := offset.x * enemy.mirror_facing
+			if forward >= 0.0 and forward <= announced.reach and absf(offset.y) <= announced.lane and hero.height < 28.0:
+				_station_hit(announced.damage, enemy.mirror_facing, false)
 		elif enemy.street_move == "broadcast":
 			_broadcast(enemy, announced)
 		else:
@@ -1786,6 +1814,14 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy.pose = "warn"
 			enemy._pose_time = Station.CART_WARN if cart else float(strike.get("warn", Station.MELEE_WARN))
 			enemy._rush_lane = enemy.pos.y
+			if move == "mirror":
+				# Lock the reflection to the warned lane even if the hero moves.
+				enemy.mirror_facing = -enemy.facing
+				var x := hero.pos.x - enemy.mirror_facing * 85.0
+				if x < left + 54.0 or x > left + Station.VIEW_WIDTH - 54.0:
+					enemy.mirror_facing = enemy.facing
+				enemy.mirror_pos = hero.pos - Vector2(enemy.mirror_facing * 85.0, 0)
+				_command_mannequin(Station.BOOST_TIME)
 			return true
 		return false
 
@@ -1809,6 +1845,12 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	enemy.pos = _enemy_bounds(enemy.pos.move_toward(target, speed * dt))
 	enemy.pose = "walk"
 	return false
+
+
+func _command_mannequin(duration: float) -> void:
+	for ally in enemies:
+		if ally.old_city == "mannequin":
+			ally.boost_time = duration
 
 
 func _station_strike(enemy: Fighter, strike: Dictionary) -> void:
@@ -2044,6 +2086,8 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 			rating.damaged()
 		if hero.hp > 0 and damage >= hero.hp:
 			deaths += 1
+	elif target.old_city == "queen":
+		_command_mannequin(0.0)
 	target.hp = maxi(0, target.hp - damage)
 	target.invuln = immunity
 	if blocked and target.hp > 0:

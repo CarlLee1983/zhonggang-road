@@ -7,6 +7,7 @@ const SETTLE := 1.06
 const GOLD := Color("f5bf59")
 const BRIGHT := Color("fff1b0")
 const INK := Color("241c2a")
+const NightView = preload("res://night_view.gd")
 const BossView = preload("res://boss_view.gd")
 
 # Frame 15 crops and feet-relative silhouettes for rotating floor contact and edge clamping.
@@ -15,8 +16,8 @@ const BODIES := {
 		Vector2(-109, -166), Vector2(-101, -188), Vector2(-67, -206), Vector2(-50, -202), Vector2(64, -144), Vector2(84, -45), Vector2(74, -35), Vector2(56, -23), Vector2(-35, -1), Vector2(-107, -83)]],
 	6: [BossView.SHEETS[6], Rect2(1134, 884, 236, 252), Rect2(-122.0, -252.0, 236.0, 252.0), [
 		Vector2(-122, -148), Vector2(-76, -230), Vector2(-28, -252), Vector2(-7, -250), Vector2(69, -176), Vector2(113, -18), Vector2(111, -7), Vector2(-50, -1), Vector2(-78, -5), Vector2(-118, -49)]],
-	9: [BossView.SHEETS[9], Rect2(1149, 918, 190, 218), Rect2(-107.0, -218.0, 190.0, 218.0), [
-		Vector2(-107, -164), Vector2(-105, -182), Vector2(-81, -212), Vector2(-50, -218), Vector2(-24, -210), Vector2(-16, -204), Vector2(64, -120), Vector2(82, -16), Vector2(80, -1), Vector2(-81, -3)]],
+	9: [NightView.SHEETS[1], NightView.FRAMES[3][7][0], NightView.FRAMES[3][7][1], [
+		Vector2(-82, -18), Vector2(-61, -104), Vector2(-15, -145), Vector2(28, -151), Vector2(65, -127), Vector2(63, -58), Vector2(83, -10), Vector2(76, -2), Vector2(-65, -1)]],
 	12: [BossView.SHEETS[12], Rect2(1135, 932, 190, 204), Rect2(-121.0, -204.0, 190.0, 204.0), [
 		Vector2(-121, -150), Vector2(-109, -174), Vector2(-85, -200), Vector2(-62, -204), Vector2(-20, -194), Vector2(64, -114), Vector2(68, -7), Vector2(66, -5), Vector2(46, -1), Vector2(-69, -7)]],
 	15: [BossView.SHEETS[15], Rect2(1143, 924, 196, 212), Rect2(-113.0, -212.0, 196.0, 212.0), [

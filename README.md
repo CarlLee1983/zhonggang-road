@@ -134,7 +134,11 @@
 
 茄苳公園買的單場補給會用在科博館前廣場。廣場的木乃伊會甩出繃帶，看到抬手就上下換線。科博館入口的水運機關大將舉拳報時，跳起來避開地面震波，近身還要防重拳。最後一聲鐘響會喚醒暴龍零號。暴龍戰若按 B 回公園，必須再過一次廣場。三井 Outlet 的購物客會揮動提袋，留意兩側的輪鞋客，等他們滑過再反擊。
 
-遇到廣三 SOGO 的搬運機時，上下移動可躲開紙箱。東海商圈第二波會遇到珍奶封膜機。看到封膜機壓板下降、噴口閃光時，可以往前貼近機身、上下換線，或在珍珠噴出前跳起。
+遇到廣三 SOGO 的搬運機時，上下移動可躲開紙箱。第五波音樂鐘敲響午夜，櫥窗女王會指揮假人，並從阿豪身旁召出鏡像。上下移動避開地面標記，或直接打斷女王的動作，解除鏡像和假人的加速。
+
+頂何厝補給後，市政府的七期超跑少爺會先用飛踢迎戰。他跪地打電話時暫時無敵，趁機調整站位。七期建商大亨接戰後，留意藍圖橫掃與重砸的兩段範圍，鈔票雨落下前移入安全區。父子共用一條血量，直接重試會保留補給，從少爺重新開打。
+
+東海商圈第二波會遇到珍奶封膜機。看到封膜機壓板下降、噴口閃光時，可以往前貼近機身、上下換線，或在珍珠噴出前跳起。
 
 頭目戰先看起手和地面提示，等攻擊落空再上前。遇到移動的震波，留意亮起的前緣。大招期間若出現薄荷綠波紋，就往那條安全帶移動。失控吊櫃機有三個階段，後期加入雙貨櫃夾擊和失控輸送帶。
 
@@ -174,7 +178,7 @@
 | 章節 | 地點 | 頭目 |
 | --- | --- | --- |
 | 舊城風雲 | 台中車站、第一廣場、綠川、第二市場、中華路夜市、茄苳公園、科博館前廣場、科博館 | 六角霸主、暴龍零號 |
-| 不夜商圈 | 廣三 SOGO、頂何厝、市政府 | 西裝執行長 |
+| 不夜商圈 | 廣三 SOGO、頂何厝、市政府 | 七期超跑少爺 → 七期建商大亨 |
 | 七期暗潮 | 新光三越、大遠百、秋紅谷 | 輪鞋飛燕 |
 | 朝馬暴走 | 朝馬轉運站、朝馬路口、台中交流道 | 扳手師傅 |
 | 東海夜行 | 澄清醫院、台中榮總、東海大學 | 蒙面拳師 |
@@ -198,6 +202,7 @@ godot --headless --script tests/race_audio_test.gd
 godot --mute-audio --script tests/race_visual_test.gd
 godot --headless --script tests/combat_test.gd
 godot --headless --script tests/old_city_test.gd
+godot --headless --script tests/sogo_midnight_test.gd
 godot --mute-audio --script tests/old_city_visual_test.gd
 godot --headless --script tests/baseball_test.gd
 godot --headless --script tests/combo_test.gd
@@ -213,6 +218,7 @@ godot --mute-audio --script tests/hero_visual_test.gd
 godot --mute-audio --script tests/special_charge_visual_test.gd
 godot --mute-audio --script tests/mob_visual_test.gd
 godot --mute-audio --script tests/boss_visual_test.gd
+godot --mute-audio --script tests/boss_finish_test.gd
 godot --mute-audio --script tests/baseball_visual_test.gd
 godot --headless --fixed-fps 60 --script tests/play_test.gd
 godot --path .

@@ -11,6 +11,8 @@ var _expect: Callable
 func run(enter_executive: Callable, check: Callable) -> void:
 	_enter = enter_executive
 	_expect = check
+	_call_for_help()
+	_specials()
 	_lanes()
 	_briefcase_recovery()
 	_phase_change()
@@ -19,11 +21,52 @@ func run(enter_executive: Callable, check: Callable) -> void:
 	_challenges()
 
 
+func _call_for_help() -> void:
+	var game := _start_move(70.0, false)
+	var boss := game.enemies[0]
+	var battle := game.executive
+	var wallet := game.cash
+	var health := game.hero.hp
+	boss.hp = 445
+	_tick(game, 1, true)
+	_expect.call(boss.hp == 444 and not battle.father and battle.phase == "call" and boss.pose == "call"
+		and battle.danger_zones().is_empty(), "crossing 180 damage stops the son's kick and starts the call")
+	_tick(game, 94, true)
+	_expect.call(game.state == "fight" and game.cash == wallet and boss.hp == 444
+		and game.hero.hp == health and battle.phase == "call", "neither fighter takes damage or settles during the call")
+	_tick(game)
+	_expect.call(battle.father and battle.phase == "warn" and battle.move == "briefcase", "father takes over after 1.6 seconds")
+
+
+func _specials() -> void:
+	for kind in ["burst", "team", "ultimate", "stunned"]:
+		var game := _start_move(70.0, false)
+		var boss := game.enemies[0]
+		game.energy = Combat.MAX_ENERGY
+		if kind != "ultimate":
+			boss.hp = 445
+		if kind == "stunned":
+			game.boss_stun = 2.0
+			_tick(game, 1, true)
+		elif kind == "team":
+			game.call_team()
+			game.step(2.5, Vector2.ZERO, false, false, false)
+		else:
+			game.use_special(1.0 if kind == "ultimate" else 0.0, Vector2.ZERO, 1)
+			game.step(game.super_duration(), Vector2.ZERO, false, false, false)
+		_expect.call(boss.hp == 444 and game.executive.phase == "call" and game.boss_stun == 0.0,
+			"%s stops at the son's HP limit without stunning the father" % kind)
+		game.energy = Combat.MAX_ENERGY
+		_expect.call(not game.can_special(), "the call cannot be interrupted by another special")
+		_tick(game, 96)
+		_expect.call(game.executive.father and boss.hp == 444, "father joins on time after %s" % kind)
+
+
 func _lanes() -> void:
 	for sample: Array in [["shoe", 70, 28.75, 13], ["shoe", 70, 29.25, 0],
 			["briefcase", 185, 48.75, 19], ["briefcase", 185, 49.25, 0],
 			["cards", 325, 8.75, 15], ["cards", 325, 9.25, 0]]:
-		var game := _start_move(sample[1])
+		var game := _start_move(sample[1], sample[0] != "shoe")
 		var battle := game.executive
 		var health := game.hero.hp
 		_expect.call(battle.phase == "warn" and battle.move == sample[0], "position selects the %s tell" % sample[0])
@@ -40,14 +83,14 @@ func _lanes() -> void:
 		_expect.call(health - game.hero.hp == sample[3] and battle.result == ("hit" if sample[3] else "dodge"),
 			"%s damage and feedback agree with the announced edge" % sample[0])
 
-	var mirrored := _start_move(325.0, 1)
+	var mirrored := _start_move(325.0, true, 1)
 	var hp := mirrored.hero.hp
 	_until(mirrored, "recover")
 	_expect.call(mirrored.executive.direction == 1 and mirrored.hero.hp == hp - 15, "cards travel through the mirrored tell")
 
 
 func _briefcase_recovery() -> void:
-	var game := _start_move(185.0)
+	var game := _start_move(185.0, true)
 	var boss := game.enemies[0]
 	var initial := game.hero.hp
 	game.hero.pos.y += 55.0
@@ -62,8 +105,8 @@ func _briefcase_recovery() -> void:
 
 
 func _phase_change() -> void:
-	var changed := _start_move(155.0)
-	var comparison := _start_move(155.0)
+	var changed := _start_move(155.0, true)
+	var comparison := _start_move(155.0, true)
 	var boss := changed.enemies[0]
 	boss.hp = floori(boss.max_hp * 0.5) + 6
 	var battle := changed.executive
@@ -142,11 +185,20 @@ func _retry() -> void:
 		else:
 			game.retry_boss()
 		_expect.call(game.stage == 9 and game.hero.hp == (game.hero.max_hp if via_shop else entry_hp)
-			and game.cash == entry_wallet and not game.executive.enraged
+			and game.cash == entry_wallet and not game.executive.father and not game.executive.enraged
 			and game.executive.danger_zones().is_empty() and not game.executive.safe_lane.has_area()
 			and game.enemies[0].hp == game.enemies[0].max_hp,
 			"executive retry restores entry progress, full boss health, and phase one without stale geometry")
+		_until(game, "warn")
+		_expect.call(game.executive.move == "shoe", "retry starts with the son")
+		_until(game, "recover")
+		game.enemies[0].hp = 445
+		game.hero.pos = game.enemies[0].pos - Vector2(70, 0)
+		_tick(game, 1, true)
+		_expect.call(game.executive.phase == "call", "son calls the father again after retry")
+		_until(game, "warn")
 		game.enemies[0].hp = floori(game.enemies[0].max_hp * 0.5)
+		_until(game, "enrage")
 		_until(game, "warn")
 		_expect.call(game.executive.move == "banknotes", "retry removes the last attempt's ultimate cooldown")
 
@@ -181,9 +233,12 @@ func _challenges() -> void:
 			"punch" if punch else "kick", loadout[0], elapsed * FRAME, game.hero.hp, game.state, ", ".join(moves.keys())])
 
 
-func _start_move(distance: float, direction := -1) -> Combat:
+func _start_move(distance: float, father: bool, direction := -1) -> Combat:
 	var game: Combat = _enter.call()
 	var boss := game.enemies[0]
+	if father:
+		game.executive.father = true
+		boss.hp = 444
 	boss.pos = Vector2(650, 600)
 	game.hero.facing = -direction
 	game.hero.pos = boss.pos + Vector2(distance * direction, 0)
@@ -194,6 +249,7 @@ func _start_move(distance: float, direction := -1) -> Combat:
 func _start_storm() -> Combat:
 	var game: Combat = _enter.call()
 	var boss := game.enemies[0]
+	game.executive.father = true
 	game.hero.pos = boss.pos - Vector2(89, 0)
 	boss.hp = floori(boss.max_hp * 0.5)
 	_until(game, "warn")

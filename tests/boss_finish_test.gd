@@ -31,6 +31,13 @@ func _run() -> void:
 		game.hero.hp = 84
 		var boss := game.enemies[0]
 		boss.pos.x = 629
+		if stage == 9:
+			boss.hp = 445
+			game.step(DT, Vector2.ZERO, false, true, false)
+			_expect(game.executive.phase == "call" and game.state == "fight", "no KO for the son")
+			for frame in 96:
+				game.step(DT, Vector2.ZERO, false, false, false)
+			_expect(game.executive.father, "finish the father only after the call")
 		boss.hp = 1
 		Input.action_press("kick")
 		scene._physics_process(DT)

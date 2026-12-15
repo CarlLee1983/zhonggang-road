@@ -31,6 +31,7 @@ func _run() -> void:
 	scene.set_physics_process(false)
 	for id: String in CASES:
 		await _check_actor(id)
+	await _check_midnight_hud()
 	print("Old city visuals: %d actors, %d failures" % [CASES.size(), failures])
 	quit(int(failures > 0))
 
@@ -106,3 +107,31 @@ func _check_frame(image: Image, foe: Combat.Fighter, frame: int) -> void:
 	if samples < 300 or matches < samples * 0.75:
 		failures += 1
 		printerr("%s %s frame %d: %d/%d matching pixels" % [foe.old_city, foe.pose, frame, matches, samples])
+
+
+func _check_midnight_hud() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.stage = Station.SOGO_STOP
+	game._load_encounter()
+	game.station.cleared = 4
+	game.hero.pos = Vector2(2030, 600)
+	scene.camera_x = Station.camera_target(2030, game.station.world_right)
+	for frame in 50:
+		game.step(1.0 / 60.0, Vector2.ZERO, false, false, false, scene.camera_x)
+	game.energy = Combat.TEAM_COST
+	if not game.enemies[0].mirror_active or not game.call_team():
+		failures += 1
+		printerr("Expected team special during a mirror warning")
+		return
+	# The 36px gold team title extends above the 22px warning's lettering.
+	var image := await _image("midnight-team")
+	var gold := 0
+	for y in range(184, 192):
+		for x in range(548, 732):
+			if image.get_pixel(x, y).to_rgba32() == scene.GOLD.to_rgba32():
+				gold += 1
+	if gold < 100:
+		failures += 1
+		printerr("Street hint obscures the special title (gold pixels: %d)" % gold)

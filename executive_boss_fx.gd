@@ -1,6 +1,6 @@
 extends RefCounted
 
-const BossView = preload("res://boss_view.gd")
+const NightView = preload("res://night_view.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const FX_SHEET = preload("res://assets/fx/executive_vfx.png")
 const Props = preload("res://boss_props.gd")
@@ -70,101 +70,64 @@ static func _banknote_floor(canvas: CanvasItem, battle: ExecutiveBoss, mark: Rec
 	GroundFx.lane(canvas, safe, MINT, GroundFx.REFUGE)
 
 
+static func draw_son_at_sideline(canvas: CanvasItem, offset: Vector2) -> void:
+	var feet := Vector2(1120, 500) - offset
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 55, Color("15112688"))
+	canvas.draw_set_transform(Vector2.ZERO)
+	NightView.draw(canvas, feet, -1, 2, 7)
+
+
 static func draw_chief(canvas: CanvasItem, battle: ExecutiveBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
 	var feet: Vector2 = boss.pos - offset
-	var weight := _progress(battle)
-	var frame := BossView.IDLE_A
-	var tilt := 0.0
-	match battle.phase:
-		"approach":
-			frame = BossView.idle_frame(elapsed) if boss.pose == "idle" else BossView.walk_frame(9, elapsed)
-		"warn", "active":
-			var attack_pose := _attack_pose(battle, feet, weight)
-			var attack_feet: Vector2 = attack_pose[0]
-			frame = attack_pose[1]
-			tilt = attack_pose[2]
-			feet = attack_feet
-		"recover":
-			frame = BossView.RECOVER if weight < 0.72 else BossView.IDLE_B
-			tilt = 0.12 * (1.0 - weight)
-		"enrage":
-			frame = BossView.WINDUP_B if weight < 0.35 else BossView.STRIKE_B
-			feet.x += sin(battle.time * 57.0) * 7
-			tilt = -0.16 * sin(weight * PI)
+	var frame := 0
 	var tint := Color("ffe0c1") if battle.enraged else Color.WHITE
 	if hit:
 		tint = Color(1.42, 0.68, 0.6)
-		frame = BossView.HURT
-	BossView.draw(canvas, 9, feet, frame, boss.facing, tilt, tint)
-	_draw_case(canvas, battle, feet, frame, boss.facing, tilt, tint)
+		frame = 6 if battle.father else 5
+	elif battle.phase == "approach":
+		if boss.pose == "walk" and elapsed > 0.0:
+			frame = int(elapsed * 5.0) % 2
+	elif battle.father:
+		frame = _father_frame(battle)
+	elif battle.phase == "call":
+		frame = 6 if battle.time < 0.39 else 7
+	elif battle.phase == "recover":
+		frame = 5 if battle.time < 0.23 else 0
+	else:
+		frame = 4 if battle.phase == "active" else (3 if battle.time >= 0.26 else 2)
+		feet += _kick_offset(battle)
+	NightView.draw(canvas, feet, boss.facing, 3 if battle.father else 2, frame, tint)
 
 
-static func _draw_case(canvas: CanvasItem, battle: ExecutiveBoss, feet: Vector2, frame: int,
-		facing: int, tilt: float, tint: Color) -> void:
-	var angle := _case_angle(battle)
-	Props.briefcase(canvas, _case_grip(feet, frame, facing, tilt), (angle + tilt) * facing, facing, tint)
+static func _kick_offset(battle: ExecutiveBoss) -> Vector2:
+	# The locked kick reaches 128 px. The outstretched shoe already covers 105.
+	if battle.phase == "active":
+		return Vector2(23 * battle.direction, -38)
+	if battle.time >= 0.26:
+		return Vector2(10 * battle.direction, -24)
+	return Vector2.ZERO
 
 
-static func _case_grip(feet: Vector2, frame: int, facing: int, tilt: float) -> Vector2:
-	return BossView.socket(9, frame, feet, facing, tilt)
-
-
-static func _case_angle(battle: ExecutiveBoss) -> float:
-	var angle := 0.06
-	if battle.move == "briefcase":
-		match battle.phase:
-			"warn":
-				angle = lerpf(0.06, -2.36, smoothstep(0.0, 1.0, _progress(battle)))
-			"active":
-				if battle.time < ExecutiveBoss.CASE_SWING:
-					var sweep := battle.time / ExecutiveBoss.CASE_SWING
-					angle = lerpf(-2.36, -0.63, sweep)
-				elif battle.time < ExecutiveBoss.CASE_SLAM:
-					var lift := smoothstep(ExecutiveBoss.CASE_SWING, ExecutiveBoss.CASE_SLAM, battle.time)
-					angle = lerpf(-0.63, -2.72, lift)
-				else:
-					var slam := smoothstep(ExecutiveBoss.CASE_SLAM, ExecutiveBoss.CASE_SLAM + 0.07, battle.time)
-					angle = lerpf(-2.72, -0.22, slam)
-			"recover":
-				angle = lerpf(-0.68, 0.06, smoothstep(0.72, 1.0, _progress(battle)))
-	return angle
-
-
-static func _attack_pose(battle: ExecutiveBoss, feet: Vector2, weight: float) -> Array:
-	var frame := BossView.IDLE_A
-	var tilt := 0.0
+static func _father_frame(battle: ExecutiveBoss) -> int:
 	match battle.phase:
-		"warn":
-			frame = BossView.WINDUP_A if weight < 0.55 else BossView.WINDUP_B
-			match battle.move:
-				"shoe":
-					feet.x -= battle.direction * weight * 19
-					tilt = -0.22 * weight
-				"briefcase":
-					tilt = -0.14 * weight
-				"cards":
-					feet.x -= battle.direction * weight * 11
-					tilt = -0.10 * weight
-				"banknotes":
-					tilt = -0.17
-					feet.y -= sin(weight * PI) * 14
+		"warn", "enrage":
+			if battle.move == "cards" and battle.phase == "warn":
+				return 2
+			return 2 if _progress(battle) < 0.38 else 3
 		"active":
-			frame = BossView.STRIKE_B
-			match battle.move:
-				"shoe":
-					frame = BossView.STRIKE_A
-					tilt = -0.10 + weight * 0.12
-				"briefcase":
-					tilt = -0.13 if battle.time > ExecutiveBoss.CASE_SWING and battle.time < ExecutiveBoss.CASE_SLAM else 0.18
-					if battle.time >= ExecutiveBoss.CASE_SLAM:
-						var impact := smoothstep(0.0, 0.10, battle.time - ExecutiveBoss.CASE_SLAM)
-						feet.y += 18.0 * (1.0 - impact)
-						tilt += 0.34 * (1.0 - impact)
-				"cards":
-					frame = BossView.STRIKE_B if weight < 0.54 else BossView.IDLE_B
-				"banknotes":
-					feet.y -= absf(sin(battle.time * 7.0)) * 11
-	return [feet, frame, tilt]
+			if battle.move == "briefcase":
+				if battle.time < ExecutiveBoss.CASE_SWING:
+					return 4
+				return 3 if battle.time < ExecutiveBoss.CASE_SLAM else 4
+			if battle.move == "banknotes":
+				return 3
+		"recover":
+			if battle.move == "briefcase" and battle.time < 0.37:
+				return 5
+			if _progress(battle) < 0.72:
+				return 2
+	return 0
 
 
 static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, offset: Vector2) -> void:
@@ -173,28 +136,26 @@ static func draw_effects(canvas: CanvasItem, battle: ExecutiveBoss, boss, hero, 
 	var axis := Vector2(facing, 1)
 	var weight := _progress(battle)
 	if battle.phase in ["warn", "active"]:
-		var pose := _attack_pose(battle, feet, weight)
-		var posed_feet := _pixel(pose[0])
-		var tilt: float = pose[2]
 		match battle.move:
 			"shoe":
+				var lifted := feet + _kick_offset(battle)
 				if battle.phase == "warn":
-					_charge(canvas, posed_feet + Vector2(62, -44) * axis, weight, facing)
+					_charge(canvas, lifted + Vector2(54, -58) * axis, weight, facing)
 				else:
-					var arc := posed_feet + Vector2(60, -84) * axis
+					var arc := lifted + Vector2(78, -89) * axis
 					BossVfx.draw(canvas, FX_SHEET, arc, mini(2, int(weight * 3)), facing)
 			"briefcase":
-				_case_impact(canvas, battle, offset, _case_grip(posed_feet, pose[1], facing, tilt), tilt)
+				_blueprint_effect(canvas, battle, offset, feet)
 			"cards":
 				if battle.phase == "warn":
-					_charge(canvas, posed_feet + Vector2(65, -121) * axis, weight, facing)
+					_charge(canvas, feet + Vector2(72, -70) * axis, weight, facing)
 					for index in 3:
-						var fan := posed_feet + Vector2(54 + 11 * index, -113 - index * 8) * axis
+						var fan := feet + Vector2(62 + 11 * index, -62 - index * 8) * axis
 						Props.item(canvas, Props.Gear.CARD, fan, Vector2(28, 16), (index - 1) * 0.32 * facing, facing)
 				else:
 					_flight(canvas, battle, offset)
 			"banknotes":
-				var hand := posed_feet + (Vector2(105, -127) * axis).rotated(tilt * facing)
+				var hand := feet + (Vector2(-59, -50) if _father_frame(battle) == 2 else Vector2(54, -180)) * axis
 				if battle.phase == "warn":
 					_charge(canvas, hand, weight, facing)
 				elif battle.time < ExecutiveBoss.BURST_WINDOW or battle.time >= ExecutiveBoss.BURSTS[1]:
@@ -217,16 +178,15 @@ static func _charge(canvas: CanvasItem, center: Vector2, weight: float, facing: 
 	BossVfx.draw(canvas, FX_SHEET, center, 10 if weight < 0.62 else 11, facing)
 
 
-static func _case_impact(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2, grip: Vector2, tilt: float) -> void:
+static func _blueprint_effect(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2, feet: Vector2) -> void:
 	var facing := battle.direction
 	var axis := Vector2(facing, 1)
-	var edge := grip + (Vector2(28, 53) * axis).rotated((_case_angle(battle) + tilt) * facing)
+	var edge := feet + (Vector2(-59, -50) if _father_frame(battle) == 2 else Vector2(54, -180)) * axis
 	if battle.phase == "warn":
 		_charge(canvas, edge, _progress(battle), facing)
 	elif battle.time < ExecutiveBoss.CASE_SWING:
 		var early := battle.time < ExecutiveBoss.CASE_SWING * 0.5
-		# The leading glint follows the free corner, clear of the case handle.
-		var arc := edge + (Vector2(0, 36) if early else Vector2(-40, -26)) * axis
+		var arc := feet + (Vector2(94, -94) if early else Vector2(104, -43)) * axis
 		BossVfx.draw(canvas, FX_SHEET, arc, 3 if early else 4, facing)
 	elif battle.time < ExecutiveBoss.CASE_SLAM:
 		_charge(canvas, edge, smoothstep(ExecutiveBoss.CASE_SWING, ExecutiveBoss.CASE_SLAM, battle.time), facing)

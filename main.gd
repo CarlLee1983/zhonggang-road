@@ -583,6 +583,7 @@ func _physics_process(dt: float) -> void:
 	var executive_dodge := game.executive.result_time if game.executive != null else 0.0
 	var chapter_boss_phase := game.chapter_boss.phase if game.chapter_boss != null else ""
 	var chapter_boss_feedback := game.chapter_boss.result_count if game.chapter_boss != null else 0
+	var was_midnight := game.station != null and game.station.midnight
 	var station_clears := game.station.cleared if game.station != null else 0
 	var rear_notice := game.station.rear_notice if game.station != null else 0.0
 	var station_poses: Array[String] = []
@@ -667,6 +668,8 @@ func _physics_process(dt: float) -> void:
 		failed_attempt_time += run_time - _attempt_started_at
 		run_time = _attempt_started_at
 	if game.station != null:
+		if game.station.midnight and not was_midnight:
+			sound.cue("midnight")
 		if rear_notice == 0.0 and game.station.rear_notice > 0.0:
 			sound.cue("street_rear")
 		var elite_defeated := false
@@ -679,7 +682,7 @@ func _physics_process(dt: float) -> void:
 			if station_poses[i] != "warn" and enemy.pose == "warn" and enemy.old_city == "general":
 				sound.cue("hour_chime")
 			elif station_poses[i] != "warn" and enemy.pose == "warn" and (
-					(stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
+					enemy.mirror_active or (stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
 				sound.cue("station_warn")
 			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast"]:
 				sound.cue("street_pulse" if enemy.pose in ["pulse", "broadcast"] else "station_whoosh")
@@ -1165,12 +1168,15 @@ func _draw_scenery() -> void:
 	if game.station != null:
 		var left := roundf(camera_x) - _shake()
 		if game.stage == Station.SOGO_STOP:
-			DistrictView.draw(scenery, game.stage, left, elapsed)
+			DistrictView.draw(scenery, game.stage, left, elapsed, game.station.midnight)
 		else:
 			station_view.street(scenery, left, elapsed, game.stage)
 		for enemy: Combat.Fighter in game.enemies:
 			StreetEnemiesView.draw_floor(scenery, enemy, left)
-			StreetEnemiesView.draw_contact(scenery, enemy, left)
+			if enemy.mirror_visible:
+				StationView.OldCityView.mirror(scenery, enemy, left, elapsed)
+			else:
+				StreetEnemiesView.draw_contact(scenery, enemy, left)
 		return
 	if game.stage >= 8:
 		DistrictView.draw(scenery, game.stage, roundf(camera_x) - _shake(), elapsed)
@@ -1192,6 +1198,8 @@ func _draw_scenery() -> void:
 			scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
 			scenery.draw_set_transform(Vector2.ZERO)
 			return
+	if game.executive != null and game.executive.father:
+		ExecutiveFx.draw_son_at_sideline(scenery, Vector2(roundf(camera_x) - _shake(), 0))
 	if finish != null:
 		finish.draw_backdrop(scenery)
 		return
@@ -1774,7 +1782,8 @@ func _hud() -> void:
 		var phase_label := "  •  暴怒" if angry else ""
 		if game.chapter_boss != null and game.chapter_boss.chapter == 8:
 			phase_label = ["", "  •  強化", "  •  暴走"][game.chapter_boss.tier - 1]
-		_center(stop.boss + phase_label, 46, 26, GOLD if angry else Color.WHITE)
+		var boss_name: String = Route.FATHER_NAME if game.executive != null and game.executive.father else stop.boss
+		_center(boss_name + phase_label, 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
 	if game.station != null:
@@ -1835,8 +1844,11 @@ func _hud() -> void:
 		if _near_river_bench():
 			rest_hint = "E  看紀念圖　 →  繼續" if race_won else "E  看底片　 →  繼續"
 		_center(rest_hint, 694, 22)
-	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and visit_time < 4.0:
+	var calling := game.executive != null and game.executive.phase == "call"
+	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (visit_time < 4.0 or calling):
 		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
+		if calling:
+			line = "少爺：爸！快來救我！"
 		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 		draw_rect(Rect2(620 - width / 2, 126, width + 40, 44), Color("10152bdf"))
 		draw_rect(Rect2(620 - width / 2, 126, 5, 44), MINT)
@@ -1874,6 +1886,11 @@ func _old_city_notice() -> String:
 				if foe.pose == "warn":
 					return "水運機關大將　報時！跳起避震" if foe.street_move == "container" else "水運機關大將　重拳！"
 				return "水運機關大將"
+			"queen":
+				if foe.mirror_active:
+					return "午夜櫥窗女王　鏡像攻擊！上下移動閃避"
+				return "音樂鐘響　午夜櫥窗女王"
+			"mannequin": names.append("櫥窗假人")
 			"chef": names.append("蛇肉攤老闆")
 			"ghost": names.append("幽靈放映師")
 			"commuter": names.append("趕車上班族")
@@ -1913,6 +1930,9 @@ func _draw_station_progress() -> void:
 		for i in range(9):
 			var x := 448 + i * 47
 			draw_rect(Rect2(x, 96 + int(i % 3) * 3, 10, 3), Color(MINT, alpha))
+	# The special title occupies the street hint row during the cinematic.
+	if game.team_time >= 0.0 or game.super_time >= 0.0:
+		return
 	var notice := _old_city_notice()
 	if not notice.is_empty():
 		var width_px := font.get_string_size(notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40

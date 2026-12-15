@@ -148,8 +148,9 @@ const SOGO_WAVES := [
 	], "roll_bit": 2, "rear": [
 		[Vector2(0, 562), 74, 1, "dash"], [Vector2(0, 642), 77, 2, "melee"],
 	]},
-	{"at": 2030.0, "landmark": "卸貨區", "foes": [
-		[Vector2(2250, 600), 105, LOADER_KIND, "loader"], [Vector2(2290, 568), 72, 1, "dash"],
+	{"at": 2030.0, "landmark": "午夜音樂鐘", "intro": "午夜櫥窗女王", "foes": [
+		[Vector2(2250, 600), 105, 1, "mirror", false, "queen"],
+		[Vector2(2290, 568), 72, 1, "dash", false, "mannequin"],
 	]},
 ]
 
@@ -275,6 +276,9 @@ var rear_pending := false
 var clear_advance := 0
 var cleared := 0
 var active := false
+var midnight: bool:
+	get:
+		return stage == SOGO_STOP and (cleared == waves.size() or (active and cleared == waves.size() - 1))
 var flash := 0.0
 var attempt := 1
 var assisted := false

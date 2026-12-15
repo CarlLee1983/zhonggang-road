@@ -202,6 +202,8 @@ func _test_stun() -> bool:
 		game.hero.pos = boss.pos - Vector2(distance, 0)
 		if stage == 6:
 			ai.enraged = true
+		elif stage == 9:
+			ai.father = true
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 		_expect(ai.phase == "warn", "stage %d starts a real attack" % stage)
 		if stage == 9:
