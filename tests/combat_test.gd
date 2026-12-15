@@ -23,7 +23,7 @@ func _initialize() -> void:
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
 		_test_plaza_pulse, _test_plaza_retry, _test_plaza_kingpin, _test_kingpin_strikes, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
-		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_museum_assistance_scope, _test_later_upgrades_and_fight_retry, _test_late_local_enemies, _test_pearl_wave, _test_pearl_volley,
+		_test_boss_rewards, _test_ultimate_boss, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_museum_assistance_scope, _test_later_upgrades_and_fight_retry, _test_late_local_enemies, _test_pearl_wave, _test_pearl_volley,
 		_test_pearl_interrupt, _test_pearl_edge, _test_pearl_reentry, _test_local_human_strikes, _test_skater_charge, _test_full_campaign,
 	]
 	for test: Callable in tests:
@@ -548,7 +548,9 @@ func _test_plaza_kingpin() -> bool:
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_expect(game.enemies.size() == 1 and kingpin.hp == 30 and kingpin.pose == "knocked_down"
 		and game.state == "fight" and game.cash == 460, "team damage leaves the miniboss alive and the arena locked")
-	_expect(game.call_team(), "a second team attack can finish the miniboss")
+	_expect(game.energy == 8 and not game.call_team(), "a single remaining bar cannot summon the team again")
+	game.energy = 16
+	_expect(game.call_team(), "a second team attack can finish the miniboss after refilling")
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_expect(game.state == "clear" and game.cash == 600 and game.hero.hp == 82,
 		"the bridge pays the same wave and street rewards without an elite bonus")
@@ -816,7 +818,7 @@ func _test_market_retry() -> bool:
 	game.buy(3)
 	game.buy(4)
 	_walk_to_exit(game)
-	_expect(game.enemies[0].hp == 300 and game.hero.hp == 82, "the market begins at the player's entry health")
+	_expect(game.enemies[0].hp == 510 and game.hero.hp == 82, "the market begins at the player's entry health")
 	for attempt in range(1, 5):
 		var initial_hp := game.hero.hp
 		for frame in range(300):
@@ -846,7 +848,7 @@ func _test_market_retry() -> bool:
 			game.retry_boss()
 		_expect(game.cash == 30 and game.hero.max_hp == 115, "boss retries preserve purchases or allow buying them again")
 		if attempt < 4:
-			_expect(game.stage == 3 and game.state == "fight" and game.enemies[0].hp == 300
+			_expect(game.stage == 3 and game.state == "fight" and game.enemies[0].hp == 510
 				and game.hero.hp == 82 and not game.boss_assisted and not game.market.enraged,
 				"immediate retry restores entry life and restarts the boss at full health in phase one")
 	game.retry_boss(true)
@@ -861,11 +863,34 @@ func _test_market_retry() -> bool:
 	_expect(game.hero.hp == 115 and game.boss_assisted, "aid persists for retries of the same boss")
 	game.hero.pos.x = game.enemies[0].pos.x - 135.0
 	game.step(FRAME, Vector2.ZERO, false, true, false)
-	_expect(game.enemies[0].hp == 293, "the offensive snack still increases damage after a retry")
+	_expect(game.enemies[0].hp == 503, "the offensive snack still increases damage after a retry")
 	_fight_encounter(game, false, true)
 	_expect(game.state == "clear" and game.cash == 330 and not game.boss_assisted
 		and game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
 		"boss victory awards the same cash and ends aid and next-fight effects")
+	return true
+
+
+func _test_ultimate_boss() -> bool:
+	var game := _enter_market()
+	var wallet := game.cash
+	_expect(game.use_special(0.9, Vector2.UP, 1) and game.super_kind == "ultimate" and game.energy == 0,
+		"three bars override directional selection at the market entrance")
+	game.step(game.super_duration(), Vector2.ZERO, false, false, false)
+	_expect(game.enemies[0].hp == 270 and game.boss_stun == 3.0 and game.energy == 0,
+		"the ultimate damages and stuns the surviving boss once without recharging")
+	game.state = "lost"
+	game.retry_boss()
+	_expect(game.energy == 24 and game.boss_stun == 0.0 and game.enemies[0].hp == 510,
+		"retry restores entry energy and clears ultimate stun")
+	game.enemies[0].hp = 1
+	_expect(game.use_special(1.0, Vector2.ZERO, 1), "the ultimate can start again after retry")
+	game.step(game.super_impact_time(), Vector2.ZERO, false, false, false)
+	_expect(game.state == "fight" and game.cash == wallet and game.enemies[0].hp == 0,
+		"keep the defeated boss through the ultimate's follow-through")
+	game.step(game.super_duration() - game.super_time, Vector2.ZERO, false, false, false)
+	_expect(game.state == "clear" and game.cash == wallet + 300 and game.enemies.is_empty()
+		and game.super_time < 0.0 and game.boss_stun == 0.0, "the ultimate ends with a single boss reward and no stun")
 	return true
 
 

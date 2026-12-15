@@ -199,11 +199,9 @@ func _strike(boss, hero) -> int:
 		"pounce":
 			boss.pos = pounce_position()
 			front = pounce_front()
-	if _hit or hero.invuln > 0.0 or hero.height >= JUMP_CLEARANCE or not front.has_point(hero.pos):
+	if _hit or hero.height >= JUMP_CLEARANCE or not front.has_point(hero.pos):
 		return 0
-	_hit = true
-	_feedback("hit", hero.pos)
-	return damage + (3 if enraged else 0)
+	return _contact(hero, damage + (3 if enraged else 0))
 
 
 func _meteor_strike(hero, damage: int) -> int:
@@ -224,14 +222,23 @@ func _meteor_strike(hero, damage: int) -> int:
 		_volley += 1
 		_hit = false
 		return 0
-	if _hit or not in_crater or hero.invuln > 0.0:
+	if _hit or not in_crater:
 		return 0
-	var capped := mini(damage, floori(hero.max_hp * 0.35) - _damage_dealt)
-	_damage_dealt += capped
+	return _contact(hero, mini(damage, floori(hero.max_hp * 0.35) - _damage_dealt))
+
+
+func _contact(hero, damage: int) -> int:
+	if damage > 0 and hero.try_evade_contact():
+		_hit = true
+		return 0
+	if hero.invuln > 0.0:
+		return 0
 	_hit = true
-	if capped > 0:
+	if damage > 0:
+		if move == "meteors":
+			_damage_dealt += damage
 		_feedback("hit", hero.pos)
-	return capped
+	return damage
 
 
 func _feedback(kind: String, feet: Vector2) -> void:

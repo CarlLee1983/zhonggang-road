@@ -190,10 +190,15 @@ func _strike(boss, hero) -> int:
 		if time + ACTIVE_EPSILON < start:
 			break
 		var in_danger: bool = live_zone().has_point(hero.pos) and (move == "tornado" or hero.height < 28.0)
-		if not _pulse_done and in_danger and hero.invuln <= 0.0 and time < end:
+		if not _pulse_done and in_danger and time < end:
 			var damage := _strike_damage
 			if move == "tornado":
 				damage = mini(damage, floori(hero.max_hp * 0.35) - _damage_dealt)
+			if damage > 0 and hero.try_evade_contact():
+				_pulse_done = true
+				return 0
+			if hero.invuln > 0.0:
+				return 0
 			_damage_dealt += damage
 			_pulse_done = true
 			if damage > 0:

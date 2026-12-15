@@ -23,6 +23,7 @@ var _jump_ticks := 7
 var _dash_path := PackedVector2Array()
 var _trail := Vector2.ZERO
 var _failures := 0
+var _evade_age := -1.0
 
 
 func _initialize() -> void:
@@ -108,6 +109,21 @@ func _check_close_combat(facing: int) -> void:
 	hero.dodge_direction = Vector2(facing, 0)
 	hero._pose_time = Combat.DODGE_TIME * 0.5
 	var dash := await _silhouette(hero)
+	# Compare the same dash pose, with and without the echo at the point of contact.
+	var normal := await _render(hero)
+	_evade_age = 0.08
+	var flash := await _render(hero)
+	_evade_age = 0.40
+	var faded := await _render(hero)
+	_evade_age = -1.0
+	var changed := 0
+	for y in range(ANCHOR.y - 140, ANCHOR.y):
+		for dx in range(84, 156):
+			var x := ANCHOR.x - facing * dx
+			if flash.get_pixel(x, y).a > normal.get_pixel(x, y).a + 0.10:
+				changed += 1
+	_expect(changed > 450, "perfect dodge leaves a visible echo at the attack")
+	_expect(normal.get_data() == faded.get_data(), "the echo fades before the response window closes")
 	_expect(_top(dash) > _top(idle) + 20, "dodge leans into the dash")
 	_expect(_strike_reach(dash.get_data(), facing) > 63, "dodge leans toward travel during a reversal")
 	var moving := await _render(hero)
@@ -746,6 +762,9 @@ func _gold_pixels(fighter: Combat.Fighter, side := 0) -> PackedInt32Array:
 
 
 func _draw_hero() -> void:
+	if _evade_age >= 0.0:
+		var side := int(_fighter.dodge_direction.x)
+		HeroView.draw_dodge_echo(_canvas, Vector2(ANCHOR) - Vector2(99 * side, 0), side, _evade_age)
 	HeroView.draw_hero(_canvas, Vector2(ANCHOR), _fighter, _elapsed, _airborne, _charge, _trail,
 		_punch_lead, _dash_facing, _dashing, _dash_path, _jump_ticks)
 

@@ -11,6 +11,8 @@ func run(enter_market: Callable, check: Callable) -> void:
 	_market_game = enter_market
 	_expect = check
 	_roundhouse_edges()
+	_perfect_dodge()
+	_dodge_first_pulse()
 	_formation_and_counter()
 	_sidekick_sweep()
 	_phase_change()
@@ -75,6 +77,42 @@ func _roundhouse_edges() -> void:
 			"entering the corridor between pulses or after the last kick deals no damage")
 
 
+func _perfect_dodge() -> void:
+	var game: Combat = _market_game.call()
+	var boss: Combat.Fighter = game.enemies[0]
+	game.hero.pos = boss.pos - Vector2(130, 0)
+	game.energy = 0
+	var hp := game.hero.hp
+	_tick(game, 44)
+	var controls := Combat.Controls.new()
+	controls.dash_direction = 1
+	game.step(FRAME, Vector2.ZERO, false, false, false, -1.0, false, false, false, controls)
+	_expect.call(game.market.phase == "warn" and game.market.zone.has_point(game.hero.pos)
+		and game.energy == 0 and game.dodge_counter_time == 0.0, "dashing inside a warning earns nothing")
+	_tick(game)
+	_expect.call(game.market.is_live() and game.market.zone.has_point(game.hero.pos)
+		and game.hero.hp == hp and game.market.result != "hit" and game.energy == 1
+		and is_equal_approx(game.dodge_counter_time, 0.45), "DD through a live roundhouse earns a counter without hit feedback")
+
+
+func _dodge_first_pulse() -> void:
+	var game: Combat = _market_game.call()
+	game.hero.max_hp = 100
+	game.hero.hp = 100
+	game.enemies[0].hp = 255
+	game.hero.pos = game.enemies[0].pos - Vector2(130, 0)
+	_tick(game)
+	_until(game, "warn")
+	_tick(game, 83)
+	var controls := Combat.Controls.new()
+	controls.dash_direction = -1
+	game.step(FRAME, Vector2.ZERO, false, false, false, -1.0, false, false, false, controls)
+	_expect.call(game.market.move == "tornado" and game.dodge_counter_time > 0.0 and game.hero.hp == 100,
+		"the first tornado pulse is perfectly dodged")
+	_until(game, "recover")
+	_expect.call(game.hero.hp == 76, "an evaded pulse does not use up the tornado damage cap")
+
+
 func _formation_and_counter() -> void:
 	for setup: Array in [[90.0, "palms", 42], [130.0, "roundhouse", 86], [280.0, "sidekick", 56]]:
 		var game: Combat = _market_game.call()
@@ -127,11 +165,11 @@ func _phase_change() -> void:
 		_tick(game)
 	var saved_zone: Rect2 = changed.market.zone
 	# A real kick received during the wind-up takes the boss to exactly 50%.
-	boss.hp = 156
+	boss.hp = 261
 	_tick(reference, 16)
 	_tick(changed, 15)
 	_tick(changed, 1, Vector2.ZERO, true)
-	_expect.call(boss.hp == 150 and reference_boss.hp == 300 and not changed.market.enraged,
+	_expect.call(boss.hp == 255 and reference_boss.hp == 510 and not changed.market.enraged,
 		"crossing half during the tell defers rage until the announced move finishes")
 	var windup := _until(reference, "active")
 	_expect.call(_until(changed, "active") == windup and changed.market.zone == saved_zone
@@ -152,7 +190,7 @@ func _tornado() -> void:
 		game.hero.max_hp = case[1]
 		game.hero.hp = case[1]
 		var boss: Combat.Fighter = game.enemies[0]
-		boss.hp = 150
+		boss.hp = 255
 		game.hero.pos = boss.pos - Vector2(130, 0)
 		var initial: int = game.hero.hp
 		_tick(game)

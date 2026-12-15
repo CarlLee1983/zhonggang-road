@@ -153,7 +153,7 @@ func step(boss, hero, dt: float) -> int:
 		"active":
 			if time + EPSILON < duration():
 				return _strike(boss, hero, dt)
-			if _damage == 0:
+			if _spent.is_empty():
 				_feedback("dodge", hero.pos)
 			boss.pose = "recover"
 			phase = "recover"
@@ -407,13 +407,18 @@ func _strike(boss, hero, dt: float) -> int:
 			continue
 		if part.force > 0 and hero.height < 26.0:
 			hero.pos = _clamp(hero.pos.move_toward(area.get_center(), part.force * dt))
-		if part.damage == 0 or _spent.has(part.group) or hero.invuln > 0.0 or hero.height >= part.jump:
+		if part.damage == 0 or _spent.has(part.group) or hero.height >= part.jump:
 			continue
 		var damage: int = part.damage
 		if is_ultimate():
 			damage = mini(damage, floori(hero.max_hp * 0.35) - _damage)
 		elif tier > 1:
 			damage += 2
+		if damage > 0 and hero.try_evade_contact():
+			_spent[part.group] = true
+			continue
+		if hero.invuln > 0.0:
+			continue
 		_spent[part.group] = true
 		if damage > 0:
 			_damage += damage

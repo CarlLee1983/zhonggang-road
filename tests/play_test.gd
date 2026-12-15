@@ -181,7 +181,7 @@ func _play(main: Node) -> bool:
 	await _tap(KEY_C)
 	_expect(absf(main.run_time - market_entry_time) < 0.1, "C preserves the time through market entry")
 	if not _expect(game.state == "fight" and game.stage == 3 and game.cash == 40
-			and game.attack_bonus == 3 and game.hero.hp == 115 and game.enemies[0].hp == 300,
+			and game.attack_bonus == 3 and game.hero.hp == 115 and game.enemies[0].hp == 510,
 			"C immediately restarts the market with purchases intact"):
 		return false
 	for i in 1800:
@@ -329,11 +329,13 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 		var turn: bool = offset.x * game.hero.facing < -16.0
 		var approach := turn or absf(offset.x) > 155.0
 		var dodge: bool = boss and target.pose == "warn"
+		# At the port gate, jump over telegraphed street attacks while kicking.
+		var jump: bool = dodge or (game.stage == 25 and target.pose == "warn")
 		# Move into kick range, then release the attack on a boss warning to jump.
 		var buttons := [
 			approach and offset.x < 0, approach and offset.x > 0,
 			offset.y < -30, offset.y > 30,
-			not dodge and not approach and absf(offset.y) < 48, dodge,
+			not dodge and not approach and absf(offset.y) < 48, jump,
 		]
 		if game.market != null or game.museum != null or game.executive != null or game.chapter_boss != null:
 			var inputs: Array

@@ -147,7 +147,7 @@ func _run() -> void:
 	await _cancel_charge(game, foe)
 	await _air_charge(main, game, foe)
 	await _dash_punch(main, game, foe)
-	game.energy = 16
+	game.energy = 24
 	foe.pos = game.hero.pos + Vector2(42, 0)
 	foe._recovery = 10.0
 	foe.hp = 120
@@ -155,19 +155,24 @@ func _run() -> void:
 	await _tap_key(KEY_J)
 	for frame in 48:
 		await physics_frame
-	_expect(foe.hp == 81 and game.energy == 16, "non-overlapping K then J still combo with full bars")
+	_expect(foe.hp == 81 and game.energy == 24, "non-overlapping K then J still combo with full bars")
 	await _team_input(game, foe)
 	await _team_key(game, foe)
+	await _special_selection(main, game)
 	for first: Key in [KEY_J, KEY_K]:
 		await _overlapping_attacks(game, first, 0)
 		await _overlapping_attacks(game, first, 3)
 	await _defense_keys(main, game)
 	await _dodge_keys(game)
+	await _cancel_dodge_counter(main, game)
+	await _dodge_window_end(game)
+	await _early_kick_before_dodge(game)
 	await _dodge_after_guard(game)
 	await _frozen_keys(main, game)
 	for follow_up: Key in [KEY_J, KEY_K, KEY_L]:
 		await _grab_keys(game, follow_up)
 		await _guard_counter(game, follow_up)
+		await _dodge_counter(game, follow_up)
 	await _grab_keys(game, KEY_L, true)
 	await _grab_keys(game, KEY_L, true, true)
 	await _kick_after_guard_cancel(game)
@@ -235,6 +240,7 @@ func _dodge_keys(game: Combat) -> void:
 	for key: Key in [KEY_A, KEY_D, KEY_LEFT, KEY_RIGHT]:
 		if await _fresh_encounter(game) == null:
 			return
+		var energy := game.energy
 		await _tap_key(key)
 		var origin := game.hero.pos
 		for frame in 12:
@@ -245,6 +251,8 @@ func _dodge_keys(game: Combat) -> void:
 		var sign_x := -1 if key in [KEY_A, KEY_LEFT] else 1
 		_expect(game.hero.pose == "dodge" and (game.hero.pos.x - origin.x) * sign_x > 0,
 			"two presses of %s 13 ticks apart dodge in that direction" % OS.get_keycode_string(key))
+		_expect(game.energy == energy and game.dodge_counter_time == 0.0,
+			"dodging without an incoming hit earns no energy or counter")
 	if await _fresh_encounter(game) == null:
 		return
 	_key(KEY_A, true)
@@ -272,6 +280,91 @@ func _dodge_keys(game: Combat) -> void:
 	await physics_frame
 	await _tap_key(KEY_LEFT)
 	_expect(game.hero.pose != "dodge", "restart clears the first tap")
+
+
+func _dodge_box(game: Combat) -> Combat.Fighter:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return null
+	var hp := game.hero.hp
+	var energy := game.energy
+	await _tap_key(KEY_A)
+	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
+	await _tap_key(KEY_A)
+	_expect(game.hero.pose == "dodge" and game.hero.facing == -1 and foe.pos.x > game.hero.pos.x and
+		game.hero.hp == hp and game.station.projectiles.is_empty(), "double A dodges the box with a foe behind")
+	_expect(game.energy == energy + 1 and is_equal_approx(game.dodge_counter_time, 0.45),
+		"dodging the box on the first tick earns one energy and a 0.45 second counter")
+	return foe
+
+
+func _cancel_dodge_counter(main: Node, game: Combat) -> void:
+	for cancel: Key in [KEY_P, KEY_R]:
+		if await _dodge_box(game) == null:
+			return
+		main.hit_stop = 0.05
+		await _tap_key(KEY_J)
+		await _tap_key(cancel)
+		await physics_frame
+		if cancel == KEY_P:
+			_expect(main.paused, "pause interrupts the buffered dodge counter")
+			await _tap_key(KEY_P)
+		else:
+			_expect(not game.started and game.dodge_counter_time == 0.0, "restart clears the dodge counter")
+		for frame in 30:
+			await physics_frame
+		_expect(not main.paused and game.attack_count == 0, "no delayed counter after %s" % OS.get_keycode_string(cancel))
+
+
+func _early_kick_before_dodge(game: Combat) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_D)
+	await _tap_key(KEY_D)
+	await _tap_key(KEY_K)
+	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
+	for frame in 16:
+		await physics_frame
+	_expect(game.dodge_counter_time > 0.0 and game.attack_count == 0,
+		"a kick tapped before the dodge succeeds cannot spend the counter or block the next input")
+	await _tap_key(KEY_J)
+	_expect(game.hero.pose == "punch" and foe.hp == 97, "the fresh J wins after a pre-contact K")
+
+
+func _dodge_window_end(game: Combat) -> void:
+	for jump in [false, true]:
+		if await _dodge_box(game) == null:
+			return
+		for frame in (17 if jump else 26):
+			await physics_frame
+		if jump:
+			await _tap_key(KEY_SPACE)
+			await physics_frame
+			_expect(game.hero.height > 0.0 and game.dodge_counter_time == 0.0, "jump closes the ground counter")
+		else:
+			_expect(game.dodge_counter_time > 0.0, "one tick remains on the visible prompt")
+		await _tap_key(KEY_J)
+		await physics_frame
+		_expect(game.attack_count == 1 and game.hero.pose == "punch",
+			"a fresh J still works in the air or on the last visible counter tick")
+
+
+func _dodge_counter(game: Combat, key: Key) -> void:
+	var foe := await _dodge_box(game)
+	if foe == null:
+		return
+	var origin := game.hero.pos
+	await _tap_key(key)
+	_expect(game.hero.pos == origin and game.hero.facing == 1 and game.hero.pose != "dodge",
+		"%s immediately stops the dodge and turns toward the foe" % OS.get_keycode_string(key))
+	match key:
+		KEY_J:
+			_expect(foe.hp == 97 and game.hero.pose == "punch", "dodge counter J hits for 23")
+		KEY_K:
+			_expect(foe.hp == 84 and game.hero.pose == "kick", "dodge counter K hits for 36")
+		KEY_L:
+			_expect(game.grabbed == foe and foe.hp == 120, "dodge counter L grabs the light foe")
 
 
 func _dodge_after_guard(game: Combat) -> void:
@@ -338,7 +431,7 @@ func _kick_after_guard_cancel(game: Combat) -> void:
 	var foe := await _fresh_encounter(game)
 	if foe == null:
 		return
-	game.energy = 16
+	game.energy = 24
 	_key(KEY_J, true)
 	for frame in 55:
 		await physics_frame
@@ -346,7 +439,7 @@ func _kick_after_guard_cancel(game: Combat) -> void:
 	await physics_frame
 	await _tap_key(KEY_K)
 	_expect(game.hero.pose == "kick" and not game.hero.knee_kick and not game.hero.spin_kick
-			and foe.hp == 81 and game.energy == 16,
+			and foe.hp == 81 and game.energy == 24,
 		"after Shift cancels charge, a fresh K kicks normally while J stays held")
 	_key(KEY_J, false)
 
@@ -355,7 +448,7 @@ func _grab_keys(game: Combat, follow_up: Key, reverse := false, release_early :=
 	var foe := await _fresh_encounter(game)
 	if foe == null:
 		return
-	game.energy = 16
+	game.energy = 24
 	_key(KEY_L, true)
 	for frame in 6:
 		await physics_frame
@@ -371,7 +464,7 @@ func _grab_keys(game: Combat, follow_up: Key, reverse := false, release_early :=
 	await physics_frame
 	if reverse and not release_early:
 		_key(KEY_A, false)
-	_expect(game.grabbed == null and game.energy == 16, "a grab follow-up releases immediately even with full bars")
+	_expect(game.grabbed == null and game.energy == 24, "a grab follow-up releases immediately even with full bars")
 	match follow_up:
 		KEY_J:
 			_expect(foe.hp == 105 and game.hero.knee_kick, "L then J releases with a knee")
@@ -398,6 +491,104 @@ func _grab_keys(game: Combat, follow_up: Key, reverse := false, release_early :=
 	_expect(game.attack_count == attacks, "holding a grab follow-up cannot auto-kick or charge a punch")
 
 
+func _hold_special(game: Combat, ticks: int) -> void:
+	var energy := game.energy
+	_key(KEY_I, true)
+	for frame in ticks:
+		await physics_frame
+	_expect(game.energy == energy and game.team_time < 0 and game.super_time < 0,
+		"holding I for %d ticks never fires before release" % ticks)
+	_key(KEY_I, false)
+	await physics_frame
+
+
+func _special_selection(main: Node, game: Combat) -> void:
+	var target := await _fresh_encounter(game)
+	if target == null:
+		return
+	target.hp = 1
+	game.energy = 8
+	_key(KEY_D, true)
+	_key(KEY_I, true)
+	_key(KEY_I, false)
+	await physics_frame
+	_key(KEY_D, false)
+	for frame in 16:
+		await physics_frame
+	_expect(game.super_kind == "rush" and not main.station_view.bursts.is_empty()
+		and main.station_view.bursts[-1].direction == 1, "a lethal rush sends a crossed target forward")
+
+	for guarding in [true, false]:
+		if await _fresh_encounter(game) == null:
+			return
+		game.energy = 16
+		if guarding:
+			_key(KEY_SHIFT, true)
+		else:
+			main.hit_stop = 0.09
+		await physics_frame
+		await _tap_key(KEY_I)
+		await physics_frame
+		_key(KEY_SHIFT, false)
+		_expect(game.super_kind == "burst" and game.energy == 8,
+			"release I once during guard or hit-stop")
+
+	if await _fresh_encounter(game) == null:
+		return
+	game.energy = 24
+	_key(KEY_I, true)
+	for frame in 30:
+		await physics_frame
+	await _tap_key(KEY_P)
+	await physics_frame
+	_expect(main.paused, "pause during special selection")
+	await _tap_key(KEY_P)
+	await physics_frame
+	_key(KEY_I, false)
+	await physics_frame
+	_expect(not main.paused and game.energy == 24 and game.team_time < 0 and game.super_time < 0,
+		"pause cancels a held I even when released after resume")
+	await _tap_key(KEY_I)
+	await physics_frame
+	_expect(game.energy == 16 and game.super_time >= 0 and game.team_time < 0,
+		"a fresh tap starts at one bar even with three available")
+
+	# At 60 Hz the second and third tiers begin on ticks 24 and 54.
+	await _special_release(game, 24, 23, 16, "personal")
+	await _special_release(game, 24, 53, 8, "team")
+	await _special_release(game, 24, 54, 0, "ultimate")
+	await _special_release(game, 23, 72, 7, "team")
+	await _special_release(game, 15, 72, 7, "personal")
+
+	if await _fresh_encounter(game) == null:
+		return
+	game.energy = 24
+	_key(KEY_I, true)
+	await physics_frame
+	_key(KEY_A, true)
+	await physics_frame
+	_key(KEY_I, false)
+	_key(KEY_A, false)
+	await physics_frame
+	_expect(game.energy == 16 and game.super_kind == "spin",
+		"pressing back after I selects a spin relative to the original facing")
+
+
+func _special_release(game: Combat, energy: int, ticks: int, remaining: int, expected: String) -> void:
+	if await _fresh_encounter(game) == null:
+		return
+	game.energy = energy
+	await _hold_special(game, ticks)
+	var fired := "none"
+	if game.team_time >= 0:
+		fired = "team"
+	elif game.super_time >= 0:
+		fired = "ultimate" if game.super_kind == "ultimate" else "personal"
+	_expect(game.energy == remaining and fired == expected,
+		"%d energy, %d ticks: expected %s with %d left, got %s with %d" % [
+			energy, ticks, expected, remaining, fired, game.energy])
+
+
 func _team_key(game: Combat, foe: Combat.Fighter) -> void:
 	for frame in 45:
 		await physics_frame
@@ -407,12 +598,12 @@ func _team_key(game: Combat, foe: Combat.Fighter) -> void:
 	var before := game.attack_count
 	await _tap_key(KEY_I)
 	await physics_frame
-	_expect(game.team_time < 0 and game.energy == 7 and game.attack_count == before,
+	_expect(game.team_time < 0 and game.super_time < 0 and game.energy == 7 and game.attack_count == before,
 		"I with less than one bar does nothing")
-	game.energy = 16
+	game.energy = 24
+	await _hold_special(game, 24)
+	_expect(game.team_time >= 0 and game.energy == 8, "releasing at 0.4 seconds spends two of three bars")
 	_key(KEY_I, true)
-	await physics_frame
-	_expect(game.team_time >= 0 and game.energy == 8, "I calls the team with one bar")
 	for frame in 140:
 		await physics_frame
 	_key(KEY_K, true)
@@ -423,17 +614,19 @@ func _team_key(game: Combat, foe: Combat.Fighter) -> void:
 	_expect(game.hero.height == 0, "holding Space through the end of I does not jump")
 	_key(KEY_K, false)
 	_key(KEY_SPACE, false)
+	_key(KEY_I, true, true)
+	await physics_frame
 	_key(KEY_I, false)
 	await physics_frame
-	_expect(game.team_time < 0 and game.energy == 8 and foe.hp == 350,
-		"holding I through the cinematic hits the elite once and keeps the second bar")
+	_expect(game.team_time < 0 and game.super_time < 0 and game.energy == 8 and foe.hp == 350,
+		"holding I through the cinematic hits the elite once and keeps the remaining bar")
 
 
 func _overlapping_attacks(game: Combat, first: Key, gap: int) -> void:
 	var foe := await _fresh_encounter(game)
 	if foe == null:
 		return
-	game.energy = 16
+	game.energy = 24
 	var second := KEY_K if first == KEY_J else KEY_J
 	_key(first, true)
 	if gap > 0:
@@ -445,7 +638,7 @@ func _overlapping_attacks(game: Combat, first: Key, gap: int) -> void:
 	await physics_frame
 	_key(first, false)
 	_key(second, false)
-	_expect(game.energy == 16 and game.team_time < 0 and game.attack_count == 1,
+	_expect(game.energy == 24 and game.team_time < 0 and game.attack_count == 1,
 		"overlapping J and K %d ticks apart attack without summoning" % gap)
 	if gap == 0:
 		_expect(foe.hp == (105 if second == KEY_J else 96), "the latest simultaneous key wins with full bars")
@@ -460,10 +653,10 @@ func _team_input(game: Combat, foe: Combat.Fighter) -> void:
 	foe.elite = true
 	foe.hp = 500
 	foe._recovery = 10.0
-	game.energy = 16
+	game.energy = 24
 	var before := game.attack_count
-	await _tap_key(KEY_I)
-	_expect(game.energy == 8 and game.attack_count == before, "I spends one bar without attacking")
+	await _hold_special(game, 30)
+	_expect(game.energy == 8 and game.attack_count == before, "I spends two bars without a normal attack")
 	var origin := game.hero.pos
 	var target := foe.pos
 	var hp := game.hero.hp
@@ -493,8 +686,9 @@ func _team_input(game: Combat, foe: Combat.Fighter) -> void:
 	for frame in 9:
 		await physics_frame
 	_expect(game.team_time < 0, "I tapped during the cinematic cannot queue another summon")
-	_expect(game.energy == 8 and game.attack_count == before, "the first cinematic consumes only one bar")
-	await _tap_key(KEY_I)
+	_expect(game.energy == 8 and game.attack_count == before, "the first cinematic consumes only two bars")
+	game.energy = 16
+	await _hold_special(game, 30)
 	_expect(game.energy == 0 and game.attack_count == before, "a fresh I calls the team again")
 	# Tap close enough to the end that an ordinary attack or jump buffer would survive.
 	for frame in 140:
@@ -861,7 +1055,7 @@ func _charge_after_missed_hook(game: Combat, foe: Combat.Fighter) -> void:
 
 
 func _cancel_charge(game: Combat, foe: Combat.Fighter) -> void:
-	game.energy = 16  # A late K still cancels a long-held J with both bars full.
+	game.energy = 24  # A late K still cancels a long-held J with all bars full.
 	for cancel in ["early", "pause", "kick", "hurt", "guard"]:
 		foe.pos = game.hero.pos + Vector2(42, 0)
 		foe.hp = 120

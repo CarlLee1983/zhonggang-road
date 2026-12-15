@@ -70,7 +70,7 @@ func _run() -> void:
 	game.stage = 3
 	game._load_encounter()
 	game.enemies[0].hp = 150
-	game.energy = 8
+	game.energy = 16
 	game.step(DT, Vector2.ZERO, true, false, false, 0, true)
 	var origin := game.hero.pos
 	_expect(game.dashing and game.call_team(), "call the team during a dash")
@@ -78,6 +78,56 @@ func _run() -> void:
 		scene._physics_process(DT)
 	_expect(scene.finish != null and game.hero.pos == origin and game.attack_count == 0,
 		"no leftover dash movement or punch during the victory sequence")
+	# A special can be the first hit of the fight. The victory flash must not reuse a previous hit.
+	for held in [0.0, Combat.ULTIMATE_HOLD]:
+		game.reset()
+		game.started = true
+		game.stage = 3
+		game._load_encounter()
+		scene.finish = null
+		scene.spark = Vector2.ZERO
+		var boss := game.enemies[0]
+		boss.pos = game.hero.pos + Vector2(130, 0)
+		boss.hp = 1
+		game.energy = Combat.MAX_ENERGY
+		_expect(game.use_special(held, Vector2.ZERO, 1), "activate a lethal special")
+		for tick in 80:
+			scene._physics_process(DT)
+			if scene.finish != null:
+				break
+		_expect(scene.finish != null and scene.spark.distance_to(boss.pos - Vector2(0, 90)) < 12,
+			"special victory flash starts at the defeated boss")
+	# The ultimate alone gets the vermilion cut-in. Pausing freezes its printed layers.
+	for held in [0.0, Combat.ULTIMATE_HOLD]:
+		game.reset()
+		game.started = true
+		game.stage = 3
+		game._load_encounter()
+		scene.finish = null
+		scene.paused = false
+		game.energy = Combat.MAX_ENERGY
+		_expect(game.use_special(held, Vector2.RIGHT, 1), "start a rush to inspect the cut-in")
+		for tick in 12:
+			scene._physics_process(DT)
+		var shot := await _capture()
+		var red := 0
+		for y in range(170, 350, 4):
+			for x in range(0, 1280, 4):
+				var color := shot.get_pixel(x, y)
+				if color.r > 0.74 and color.g < 0.32 and color.b < 0.32:
+					red += 1
+		_expect((red > 1250) == (held > 0.0), "only the ultimate shows the red portrait strip")
+		if held > 0.0:
+			scene.paused = true
+			scene._physics_process(DT)
+			var still := await _capture()
+			for tick in 6:
+				scene._physics_process(DT)
+			_expect(hash(still.get_data()) == hash((await _capture()).get_data()), "pause freezes the cut-in")
+			scene.paused = false
+	scene.queue_free()
+	await process_frame
+	await process_frame
 	print("Boss finishes: nine final blows, pause, exit, rewards, ending, %d failures" % failures)
 	quit(int(failures > 0))
 

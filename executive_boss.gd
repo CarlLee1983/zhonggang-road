@@ -37,7 +37,6 @@ var _zones: Array[Rect2] = []
 var _spent: Array[bool] = [false, false]
 var _cooldown := 0.0
 var _damage_dealt := 0
-var _any_hit := false
 
 
 func interrupt(boss) -> void:
@@ -51,7 +50,6 @@ func interrupt(boss) -> void:
 	safe_lane = Rect2()
 	_zones.clear()
 	_spent.fill(false)
-	_any_hit = false
 	_damage_dealt = 0
 
 
@@ -95,7 +93,7 @@ func step(boss, hero, dt: float) -> int:
 		"active":
 			if time + EPSILON < duration():
 				return _strike(boss, hero)
-			if not _any_hit:
+			if not _spent.has(true):
 				_feedback("dodge", hero.pos)
 			boss.pose = "recover"
 			phase = "recover"
@@ -151,7 +149,6 @@ func _begin(chosen: String, boss, hero) -> void:
 	safe_lane = Rect2()
 	_zones.clear()
 	_spent.fill(false)
-	_any_hit = false
 	_damage_dealt = 0
 	match move:
 		"shoe":
@@ -209,16 +206,21 @@ func _strike(boss, hero) -> int:
 
 
 func _hit(hero, area: Rect2, index: int, damage: int, clearance: float) -> int:
-	if _spent[index] or hero.invuln > 0.0 or hero.height >= clearance or not area.has_point(hero.pos):
+	if _spent[index] or hero.height >= clearance or not area.has_point(hero.pos):
 		return 0
 	if move == "banknotes":
 		damage = mini(damage, floori(hero.max_hp * 0.35) - _damage_dealt)
-		_damage_dealt += damage
 	elif enraged:
 		damage += 2
+	if damage > 0 and hero.try_evade_contact():
+		_spent[index] = true
+		return 0
+	if hero.invuln > 0.0:
+		return 0
 	_spent[index] = true
 	if damage > 0:
-		_any_hit = true
+		if move == "banknotes":
+			_damage_dealt += damage
 		_feedback("hit", hero.pos)
 	return damage
 

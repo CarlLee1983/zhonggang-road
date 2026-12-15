@@ -37,11 +37,11 @@ func _test_energy() -> bool:
 	game.enemies.append(Combat.Fighter.new(foe.pos, 100, 1, -1))
 	game.step(FRAME, Vector2.ZERO, true, false, false)
 	_expect(game.energy == 2, "one punch charges once per enemy damaged")
-	game.energy = 15
+	game.energy = 23
 	game.step(0.30, Vector2.ZERO, false, true, false)
-	_expect(game.energy == 15 and game.attack_count == 1, "a kick cannot skip the jab recovery")
+	_expect(game.energy == 23 and game.attack_count == 1, "a kick cannot skip the jab recovery")
 	game.step(0.05, Vector2.ZERO, false, true, false)
-	_expect(game.energy == 16, "a kick hitting two foes stops at two bars")
+	_expect(game.energy == 24, "a kick hitting two foes stops at three bars")
 
 	game = _street()
 	game.enemies[0].pos = game.hero.pos + Vector2(300, 0)
@@ -53,7 +53,7 @@ func _test_energy() -> bool:
 
 
 func _test_wave_clear() -> bool:
-	var game := _street(8)
+	var game := _street(16)
 	var foe := game.enemies[0]
 	foe.hp = 300
 	var origin := game.hero.pos
@@ -75,7 +75,7 @@ func _test_wave_clear() -> bool:
 
 func _test_timing() -> bool:
 	for fps in [60, 120]:
-		var game := _street(8)
+		var game := _street(16)
 		var foe := game.enemies[0]
 		foe.hp = 100
 		foe._recovery = 5.0
@@ -98,11 +98,12 @@ func _test_volley() -> bool:
 	near.elite = true
 	near._recovery = 5.0
 	game.enemies.append(near)
-	game.energy = 7
-	_expect(not game.call_team() and game.energy == 7, "partial bars cannot be spent")
+	game.energy = 15
+	_expect(not game.can_call_team() and not game.call_team() and game.energy == 15, "one point short cannot call the team")
+	game.energy = 24
+	_expect(game.can_call_team() and game.call_team() and game.energy == 8, "three bars pay two for the team")
 	game.energy = 16
-	_expect(game.can_call_team() and game.call_team(), "a full bar calls the team")
-	_expect(not game.call_team() and game.energy == 8, "one active team spends only one bar")
+	_expect(not game.call_team() and game.energy == 16, "an active team prevents another spend")
 	_expect(game.team_time == 0.0 and game.team_origin == origin,
 		"formation starts at the hero's feet")
 	_expect(game.team_targets == [near, far] and game.enemies == [far, near],
@@ -119,8 +120,8 @@ func _test_volley() -> bool:
 	_expect(near.pos.x < start.x and near.pose == "knocked_down", "surviving elite is pushed back and knocked down")
 	_expect(game.enemies_defeated == 1 and game.cash == 0, "no premature elite reward")
 	game.step(0.85, Vector2.ZERO, false, false, false)
-	_expect(near.hp == 200 and game.energy == 8, "no repeat damage or energy from baseballs")
-	_expect(game.team_time == -1.0 and game.call_team(), "second bar available at 2.5 seconds")
+	_expect(near.hp == 200 and game.energy == 16, "no repeat damage or energy from baseballs")
+	_expect(game.team_time == -1.0 and game.call_team() and game.energy == 0, "exactly two bars can be spent at 2.5 seconds")
 	_expect(game.team_targets == [near] and game.team_starts == [near.pos], "new call resets the lineup")
 	near.hp = 150
 	game.step(2.5, Vector2.ZERO, false, false, false)
@@ -129,14 +130,14 @@ func _test_volley() -> bool:
 
 
 func _test_street_retry() -> bool:
-	var game := _street(13)
+	var game := _street(21)
 	_expect(game.call_team(), "street team called")
 	game.step(2.5, Vector2.ZERO, false, false, false)
 	game.state = "lost"
 	game.step(FRAME, Vector2.ZERO, false, false, false)
 	_expect(game.state == "lost" and game.team_time < 0.0, "no lingering team after defeat")
 	game.retry_checkpoint()
-	_expect(game.energy == 13 and not game.call_team(), "restore street entry energy and wait for a foe")
+	_expect(game.energy == 21 and not game.call_team(), "restore street entry energy and wait for a foe")
 	game.reset()
 	_expect(game.energy == 0, "new run has no energy")
 	return true
@@ -147,25 +148,25 @@ func _test_boss() -> bool:
 	game.stage = 1
 	game.station = null
 	game.state = "clear"
-	game.energy = 12
+	game.energy = 20
 	game.hero.pos.x = Combat.EXIT_X
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
-	_expect(game.state == "rest" and game.energy == 12 and not game.call_team(), "carry energy into rest")
+	_expect(game.state == "rest" and game.energy == 20 and not game.call_team(), "carry energy into rest")
 	game.hero.pos.x = Combat.EXIT_X
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
 	_expect(game.stage == 3 and game.call_team(), "start market boss with saved energy")
 	var boss := game.enemies[0]
 	game.step(1.65, Vector2.ZERO, false, false, false)
-	_expect(boss.hp == 150 and game.energy == 4, "guarded boss takes 150 damage without charging")
+	_expect(boss.hp == 360 and game.energy == 4, "guarded boss takes 150 damage without charging")
 	game.state = "lost"
 	game.retry_boss()
-	_expect(game.energy == 12 and game.team_time < 0.0, "boss retry restores bar and cancels team")
+	_expect(game.energy == 20 and game.team_time < 0.0, "boss retry restores bar and cancels team")
 	game.call_team()
 	game.step(2.5, Vector2.ZERO, false, false, false)
 	_expect(game.boss_stun == 3.0, "boss is stunned before checkpoint restore")
 	game.state = "lost"
 	game.retry_checkpoint()
-	_expect(game.state == "rest" and game.energy == 12 and game.boss_stun == 0.0, "return to shop resets stun and restores energy")
+	_expect(game.state == "rest" and game.energy == 20 and game.boss_stun == 0.0, "return to shop resets stun and restores energy")
 	game.hero.pos.x = Combat.EXIT_X
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
 	game.enemies[0].hp = 9
@@ -183,7 +184,7 @@ func _enter_boss(stage: int) -> Combat:
 	game.stage = Combat.Route.ORDER[Combat.Route.ORDER.find(stage) - 1]
 	game.station = null
 	game.state = "clear"
-	game.energy = 16
+	game.energy = 24
 	game.hero.pos.x = Combat.EXIT_X
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
 	return game
@@ -243,12 +244,16 @@ func _test_relaunch() -> bool:
 	boss.hp = 600
 	game.call_team()
 	game.step(2.5, Vector2.ZERO, false, false, false)
-	_expect(game.boss_stun == 3.0 and game.call_team(), "can relaunch during stun")
+	_expect(game.boss_stun == 3.0 and not game.call_team() and game.energy == 8, "one remaining bar cannot relaunch")
+	game.energy = 15
+	game.hero.pos = boss.pos - Vector2(75, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(game.energy == 16 and game.call_team() and game.energy == 0, "a punch completes the second bar during stun")
 	game.step(2.5, Vector2.ZERO, false, false, false)
-	_expect(game.boss_stun == 3.0 and boss.hp == 300, "new cinematic grants a fresh stun")
+	_expect(game.boss_stun == 3.0 and boss.hp == 285, "new cinematic grants a fresh stun")
 	game.step(3.1, Vector2.ZERO, false, false, false)
 	_expect(game.chapter_boss.tier == 3, "crane enters last tier after stun")
-	game.energy = 8
+	game.energy = 16
 	boss.hp = 150
 	game.call_team()
 	game.step(2.5, Vector2.ZERO, false, false, false)

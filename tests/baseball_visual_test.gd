@@ -51,7 +51,7 @@ func _run() -> void:
 	]
 	_game.enemies[0].elite = true
 	_game.enemies[1].elite = true
-	_expect(_game.call_team(), "call_team starts baseball sequence")
+	_expect(_game.call_team() and _game.energy == 0, "two bars start the baseball sequence")
 
 	var checkpoints := [
 		[0.55, "team_01_run_in.png"],

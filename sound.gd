@@ -164,6 +164,7 @@ func _ready() -> void:
 	_register("hurt", [Vector3(185, 65, 0.21)])
 	_register("station_warn", [Vector3(659, 620, 0.12), Vector3(880, 790, 0.15)])
 	_register("station_whoosh", [Vector3(135, 405, 0.13)])
+	_register("perfect_dodge", [Vector3(880, 1319, 0.055), Vector3(1760, 1661, 0.105)])
 	_register("station_dodge", [Vector3(697, 982, 0.10)])
 	_register("street_rear", [Vector3(445, 745, 0.12), Vector3(445, 910, 0.17)])
 	_register("street_pulse", [Vector3(165, 66, 0.28)])

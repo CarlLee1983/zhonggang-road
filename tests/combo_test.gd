@@ -8,6 +8,8 @@ var failed := 0
 
 
 func _initialize() -> void:
+	for test: Callable in [_test_special_meter, _test_directional_specials, _test_special_wave]:
+		_expect(test.call() == true, "%s completed" % test.get_method())
 	_test_grab()
 	_test_grab_exclusions()
 	_test_grab_finishers()
@@ -16,6 +18,7 @@ func _initialize() -> void:
 	_test_heavy_guard()
 	_test_anchor_guard()
 	_test_dodge()
+	_expect(_test_perfect_dodge(), "perfect dodge cases completed")
 	_test_repeated_punch_requests()
 	_test_kick_intervals()
 	_test_spin_launch()
@@ -39,6 +42,84 @@ func _initialize() -> void:
 	_test_pose_progress()
 	print("Punch combo: %d failed" % failed)
 	quit(1 if failed > 0 else 0)
+
+
+func _test_special_meter() -> bool:
+	var game := Combat.new()
+	_ready_target(game)
+	game.energy = 7
+	_expect(not game.can_special() and not game.use_special(1.0, Vector2.ZERO, 1) and game.energy == 7,
+		"a long hold cannot spend a partial bar")
+	for sample: Array in [[7, 0], [8, 1], [15, 1], [16, 2], [23, 2], [24, 3]]:
+		game.energy = sample[0]
+		_expect(game.special_tier(1.0) == sample[1], "long hold at %d points uses whole bars only" % game.energy)
+	game.energy = 23
+	_tap_punch(game)
+	_expect(game.energy == 24, "a punch fills the third energy bar")
+	_expect(game.special_tier(0.399) == 1 and game.special_tier(0.4) == 2
+		and game.special_tier(0.899) == 2 and game.special_tier(0.9) == 3, "charge thresholds include their first instant")
+	_expect(game.use_special(0.4, Vector2.LEFT, 1) and game.energy == 8 and game.team_time >= 0.0,
+		"holding for two bars starts the team attack and leaves one bar")
+	_expect(not game.use_special(0.0, Vector2.ZERO, 1) and game.energy == 8, "the team locks out personal attacks")
+	return true
+
+
+func _test_directional_specials() -> bool:
+	for move: Array in [
+		["burst", Vector2.ZERO], ["rush", Vector2.LEFT], ["spin", Vector2.RIGHT],
+		["hook", Vector2(-1, -1)], ["slam", Vector2(1, 1)], ["fly", Vector2.DOWN],
+	]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		var kind: String = move[0]
+		var origin := game.hero.pos
+		if kind != "spin":
+			foe.pos.x = origin.x - 55
+		if kind == "fly":
+			game.step(FRAME, Vector2.ZERO, false, false, true)
+			game.hero.height = 135.0
+		game.energy = 24
+		_expect(game.use_special(0.0, move[1], -1) and game.super_kind == kind and game.super_time >= 0.0,
+			"%s uses jump, then vertical, then direction relative to the original left facing" % kind)
+		_expect(not game.call_team() and not game.use_special(0.0, Vector2.ZERO, 1) and game.energy == 16,
+			"%s cannot be overwritten or charged twice" % kind)
+		_wait_frames(game, 16)
+		if kind == "fly":
+			_expect(game.hero.height > 38 and game.hero.height < 70, "a high flying kick drops into contact range")
+		if kind == "hook":
+			_expect(foe.pose == "launched", "the hook sends a light target flying")
+		if kind == "spin":
+			_expect(game.hero.facing == 1, "the back spin turns toward the rear target")
+		var impact_hp := foe.hp
+		_wait_frames(game, 32)
+		_expect(impact_hp < 100 and foe.hp == impact_hp and game.energy == 16 and game.super_time < 0.0 and game.hero.height == 0.0,
+			"%s strikes the intended target and finishes grounded without recharging" % kind)
+		if kind in ["rush", "fly"]:
+			_expect(game.hero.pos.x < origin.x - 55, "%s crosses the target going left" % kind)
+	var miss := Combat.new()
+	var behind := _ready_target(miss)
+	miss.energy = 8
+	_expect(miss.use_special(0.0, Vector2.LEFT, -1), "start a rush facing away from the opponent")
+	_wait_frames(miss, 48)
+	_expect(behind.hp == 100 and miss.energy == 0, "a rush misses targets behind it and still costs a full bar")
+	return true
+
+
+func _test_special_wave() -> bool:
+	var game := Combat.new()
+	game.energy = 15
+	var foe := _ready_target(game)
+	foe.hp = 1
+	_expect(game.use_special(1.0, Vector2.ZERO, 1) and game.super_kind == "burst" and game.energy == 7,
+		"holding with a partial second bar falls back to one bar")
+	game.step(1.0, Vector2.ZERO, false, false, false)
+	_expect(game.enemies.is_empty() and game.station.cleared == 1 and game.enemies_defeated == 1
+		and game.cash == 60 and game.energy == 7, "a large step through a lethal burst settles one street wave")
+	game.state = "lost"
+	game.retry_checkpoint()
+	_expect(game.energy == 15 and game.cash == 0 and game.super_time < 0.0 and not game.can_special(),
+		"retry restores street entry energy and waits for the next encounter")
+	return true
 
 
 func _control_step(game: Combat, controls: Combat.Controls, move := Vector2.ZERO) -> void:
@@ -119,7 +200,7 @@ func _test_grab_interruptions() -> void:
 		_expect(game.grabbed == foe, "hold begins before %s" % scenario)
 		match scenario:
 			"team":
-				game.energy = Combat.ENERGY_BAR
+				game.energy = 16
 				_expect(game.call_team(), "the team can interrupt a grab")
 			"lethal":
 				foe.hp = 30
@@ -277,6 +358,58 @@ func _test_dodge() -> void:
 	_expect(game.hero.pos == Vector2(game.station.enemy_right, start.y), "the dash stops at the right edge")
 
 
+func _test_perfect_dodge() -> bool:
+	var game := Combat.new()
+	_ready_target(game)
+	var controls := Combat.Controls.new()
+	controls.dash_direction = -1
+	for box in 2:
+		game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": Station.BOX_RANGE})
+	_control_step(game, controls)
+	_expect(game.hero.hp == 100 and game.station.projectiles.is_empty() and game.energy == 1
+		and is_equal_approx(game.dodge_counter_time, 0.45), "AA through two boxes earns one point and one counter")
+	_wait_frames(game, 26)
+	_expect(game.dodge_counter_time > 0.0, "the counter remains available through frame 26")
+	_wait_frames(game, 1)
+	_expect(is_zero_approx(game.dodge_counter_time), "the counter expires after 0.45 seconds")
+
+	for scenario in ["last millisecond", "expired", "wrong lane", "already immune"]:
+		game = Combat.new()
+		_ready_target(game)
+		# Keep the dash against the boundary so only timing and lane affect contact.
+		game.hero.pos.x = game.station.hero_left()
+		if scenario == "already immune":
+			game.hero.invuln = 0.5
+		var initial_energy := 24 if scenario == "last millisecond" else 0
+		game.energy = initial_energy
+		_control_step(game, controls)
+		_expect(game.energy == initial_energy and game.dodge_counter_time == 0.0, "an empty dash earns nothing")
+		var offset := Vector2(0, Station.BOX_LANE + 1) if scenario == "wrong lane" else Vector2.ZERO
+		game.station.projectiles.append({"pos": game.hero.pos + offset, "direction": 1, "remaining": Station.BOX_RANGE})
+		game.step(0.12 if scenario == "expired" else 0.119, Vector2.ZERO, false, false, false)
+		_expect(game.hero.pose == "dodge" and game.hero.hp == 100
+			and game.station.projectiles.is_empty() == (scenario != "wrong lane"), "%s checks projectile contact" % scenario)
+		if scenario == "last millisecond":
+			_expect(game.energy == 24 and game.dodge_counter_time > 0.0, "a full meter still allows a counter at 119 ms")
+			game.reset()
+			_expect(game.dodge_counter_time == 0.0, "reset clears an unused counter")
+		else:
+			_expect(game.energy == 0 and game.dodge_counter_time == 0.0, "%s grants no dodge reward" % scenario)
+
+	game = Combat.new()
+	var foe := _ready_target(game)
+	foe._recovery = 0.0
+	for frame in 120:
+		if foe.pose == "warn" and foe._pose_time <= FRAME:
+			break
+		_wait_frames(game, 1)
+	controls.dash_direction = 1
+	_control_step(game, controls)
+	_expect(foe.pose == "punch" and game.hero.hp == 100 and game.energy == 1
+		and game.dodge_counter_time > 0.0, "DD through a street punch earns a counter")
+	return true
+
+
 func _test_repeated_punch_requests() -> void:
 	var game := Combat.new()
 	var foe := _ready_target(game)
@@ -341,7 +474,7 @@ func _test_spin_conditions() -> void:
 		if scenario == "team":
 			foe.elite = true
 			foe.hp = Combat.TEAM_DAMAGE + 100
-			game.energy = Combat.ENERGY_BAR
+			game.energy = 16
 			_expect(game.call_team(), "team attack starts after JJ")
 			_wait_frames(game, roundi(Combat.TEAM_DURATION / FRAME))
 			_expect(game.team_time < 0.0 and foe in game.enemies, "target survives the cinematic")

@@ -14,6 +14,8 @@ const MARKET = preload("res://assets/market.png")
 const OLD_CITY_DISTRICTS := preload("res://assets/district0.png")
 const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
+const UltimateFx = preload("res://ultimate_fx.gd")
+const ThrowFx = preload("res://throw_fx.gd")
 const StrikeInk = preload("res://strike_ink.gd")
 const MarketFx = preload("res://market_boss_fx.gd")
 const MuseumFx = preload("res://museum_boss_fx.gd")
@@ -56,6 +58,7 @@ var chief := Node2D.new()
 var game := Combat.new()
 var sound := Sound.new()
 var station_view := StationView.new()
+var _throw_fx := ThrowFx.new()
 var _teammates: Array = []
 var street_reward := ""
 var street_reward_time := 0.0
@@ -116,6 +119,9 @@ var transition := 0.0
 var wait_for_release := false
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
 var _punch_hold := 0.0
+var _special_hold := -1.0
+var _special_facing := 1
+var _special_move := Vector2.ZERO
 var _charged_strike := false
 var _dash_path := PackedVector2Array()
 var _air_time := 0.0
@@ -196,6 +202,7 @@ func _pause_on_focus_loss() -> void:
 
 
 func _reset_combat_input() -> void:
+	_special_hold = -1.0
 	_guard_held = false
 	_guard_pressed = false
 	_cancel_pending_attack()
@@ -254,14 +261,22 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_released("guard"):
 		_guard_held = false
 		return
-	if game.team_time >= 0.0 or _attack_tap == "team" or paused or wait_for_release or shopping or finish != null:
+	if game.team_time >= 0.0 or game.super_time >= 0.0 or _attack_tap == "special":
+		return
+	if paused or wait_for_release or shopping or finish != null:
 		return
 	if intro != null and intro.time < BossIntro.FIGHT:
 		return
 	if event is InputEventKey and game.state in ["fight", "clear"] and game.grabbed == null and not _guard_held:
 		_track_dash(event)
-	if event.is_action_pressed("special") and game.can_call_team():
-		_attack_tap = "team"
+	if event.is_action_pressed("special") and _special_hold < 0.0 and game.can_special():
+		_special_facing = game.hero.facing
+		_special_hold = 0.0
+		return
+	if event.is_action_released("special") and _special_hold >= 0.0:
+		# The direction key can also be released before the next physics tick.
+		_special_move = Input.get_vector("west", "east", "north", "south")
+		_attack_tap = "special"
 		return
 	if event.is_action_pressed("guard"):
 		_guard_pressed = true
@@ -289,6 +304,17 @@ func _physics_process(dt: float) -> void:
 		_hop_blocked = false
 	var attack_tap := _attack_tap
 	_attack_tap = ""
+	var special_held := _special_hold
+	if attack_tap == "special":
+		_special_hold = -1.0
+	elif _special_hold >= 0.0:
+		if not Input.is_action_pressed("special") or not game.can_special():
+			_special_hold = -1.0
+		else:
+			_special_hold += dt
+			var tier := game.special_tier(_special_hold)
+			if tier > game.special_tier(special_held):
+				sound.cue("punch_ready" if tier == 3 else "station_dodge")
 	var controls := Combat.Controls.new()
 	controls.guard_pressed = _guard_pressed
 	_guard_pressed = false
@@ -332,6 +358,7 @@ func _physics_process(dt: float) -> void:
 		finish = null
 		_teammates.clear()
 		station_view.reset()
+		_throw_fx.impacts.clear()
 		street_reward_time = 0.0
 		shopping = false
 		wait_for_release = true
@@ -417,6 +444,7 @@ func _physics_process(dt: float) -> void:
 		return
 	elapsed += dt
 	station_view.tick(dt)
+	_throw_fx.tick(dt)
 	street_reward_time = maxf(0.0, street_reward_time - dt)
 	if game.started:
 		visit_time += dt
@@ -439,8 +467,9 @@ func _physics_process(dt: float) -> void:
 	var grappling := game.grabbed != null
 	if grappling and attack_tap == "grab":
 		move = _throw_move
-	var follow_up := grappling or (game.counter_time > 0.0 and attack_tap != "")
-	if attack_tap != "team" and (follow_up or attack_tap == "grab" or controls.guard_held):
+	var counter := game.counter_time > 0.0 or game.dodge_counter_time > 0.0
+	var follow_up := grappling or (counter and attack_tap != "")
+	if attack_tap != "special" and (follow_up or attack_tap == "grab" or controls.guard_held):
 		controls.grab_pressed = attack_tap == "grab"
 		controls.punch_pressed = follow_up and attack_tap == "punch"
 		controls.kick_pressed = follow_up and attack_tap == "kick"
@@ -450,17 +479,21 @@ func _physics_process(dt: float) -> void:
 			if follow_up or controls.grab_pressed:
 				_attack_tap = attack_tap
 		attack_tap = ""
-	if attack_tap == "team" and game.call_team():
-		_reset_combat_input()
-		_kick_landed = false
-		_charged_strike = false
-		impact = 0.0
-		hit_stop = 0.0
-		if intro != null:
-			_clear_intro()
-		frozen = false
+	if attack_tap == "special":
 		attack_tap = ""
-		sound.cue("team_call")
+		if game.use_special(special_held, _special_move, _special_facing):
+			_reset_combat_input()
+			_kick_landed = false
+			_charged_strike = false
+			impact = 0.0
+			hit_stop = 0.0
+			if intro != null:
+				_clear_intro()
+			frozen = false
+			if game.team_time >= 0.0:
+				sound.cue("team_call")
+			else:
+				sound.cue("executive_ultimate" if game.super_kind == "ultimate" else "station_whoosh")
 	if attack_tap != "":
 		_punch_hold = 0.0
 		var window := ATTACK_BUFFER_TIME
@@ -470,7 +503,7 @@ func _physics_process(dt: float) -> void:
 		_follow_up_extension = window - ATTACK_BUFFER_TIME
 		buffered.punch = window if attack_tap == "punch" else 0.0
 		buffered.kick = window if attack_tap == "kick" else 0.0
-	if game.team_time >= 0.0:
+	if game.team_time >= 0.0 or game.super_time >= 0.0:
 		# Keys pressed during the cinematic must be released before auto-repeat resumes.
 		_kick_blocked = Input.is_action_pressed("kick")
 		_hop_blocked = Input.is_action_pressed("hop")
@@ -539,12 +572,26 @@ func _physics_process(dt: float) -> void:
 		_dash_path.clear()
 		_dash_path.append(game.hero.pos - Vector2(0, height))
 	var team_before := game.team_time
+	var super_before := game.super_time
+	var awaiting_hit := super_before >= 0.0 and game.super_hits.is_empty()
 	var was_dashing := game.dashing
 	# A held K repeats the basic kick. Only a fresh tap can branch into a knee or spin.
 	var repeat_kick := kick and float(buffered.kick) <= 0.0
+	var dodge_window := game.dodge_counter_time
 	var guard_flash := game.guard_flash
 	var dodging := game.hero.pose == "dodge"
 	game.step(dt, move, punch, kick, jump, camera_x, charged, holding and _punch_hold > 0.0, repeat_kick, controls)
+	var collision_directions := {}
+	for event in game.throw_impacts:
+		_throw_fx.add(event)
+		collision_directions[event.target] = event.direction
+		sound.cue("team_impact" if event.cargo else "museum_impact")
+	if game.dodge_counter_time > dodge_window:
+		# An attack queued before contact must not start recovery over the counter prompt.
+		buffered.punch = 0.0
+		buffered.kick = 0.0
+		_kick_blocked = Input.is_action_pressed("kick")
+		sound.cue("perfect_dodge")
 	if game.guard_flash > guard_flash:
 		sound.cue("station_dodge" if game.perfect_guard else "museum_impact")
 	if not dodging and game.hero.pose == "dodge":
@@ -569,6 +616,18 @@ func _physics_process(dt: float) -> void:
 		if team_before < Combat.TEAM_IMPACT and game.team_time >= Combat.TEAM_IMPACT:
 			sound.cue("team_impact")
 			spark = targets[0].pos - Vector2(0, 92)
+	if awaiting_hit and not game.super_hits.is_empty():
+		spark = game.super_hits[0] - Vector2(0, 90)
+		match game.super_kind:
+			"ultimate":
+				sound.cue("boss_land")
+				sound.cue("museum_impact")
+			"fly", "spin":
+				sound.cue("kick")
+			"slam":
+				sound.cue("boss_land")
+			_:
+				sound.cue("punch")
 	if stage != game.stage and game.state == "fight":
 		_attempt_started_at = run_time
 	if previous == "fight" and game.state == "lost":
@@ -623,9 +682,11 @@ func _physics_process(dt: float) -> void:
 		buffered.kick = 0.0
 	if game.hero.hp < hp or stage != game.stage or game.state != "fight":
 		_punch_hold = 0.0
+	if _special_hold >= 0.0 and (stage != game.stage or not game.can_special()):
+		_special_hold = -1.0
 	if game.hero.pose != "punch":
 		_charged_strike = false
-	if height == 0 and game.hero.height > 0:
+	if height == 0 and game.hero.height > 0 and super_before < 0.0:
 		buffered.hop = 0.0
 		sound.cue("jump")
 	# Changing to the ending score stops existing cues. Start the final hit afterwards.
@@ -634,7 +695,7 @@ func _physics_process(dt: float) -> void:
 	var hit_shown := false
 	for i in targets.size():
 		if targets[i].hp < health[i]:
-			if not hit_shown and team_before < 0.0:
+			if not collision_directions.has(targets[i]) and not hit_shown and team_before < 0.0 and super_before < 0.0:
 				if grappling and controls.grab_pressed:
 					# A throw has no fist or boot contact to anchor fragments to.
 					impact = 0.0
@@ -644,9 +705,10 @@ func _physics_process(dt: float) -> void:
 					_hit(targets[i], "kick" if _kick_landed else "punch", dt, contacts[i])
 				hit_shown = true
 			if targets[i].pose == "defeated":
-				var away := game.hero.facing
-				if team_before >= 0.0:
-					away = 1 if targets[i].pos.x >= game.hero.pos.x else -1
+				var away: int = collision_directions.get(targets[i], game.hero.facing)
+				if team_before >= 0.0 or super_before >= 0.0:
+					var origin := game.super_origin if super_before >= 0.0 else game.team_origin
+					away = 1 if targets[i].pos.x >= origin.x else -1
 				else:
 					sound.cue("station_defeat")
 				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll)
@@ -686,6 +748,7 @@ func _physics_process(dt: float) -> void:
 		_kick_landed = false
 		_reset_combat_input()
 		station_view.reset()
+		_throw_fx.impacts.clear()
 		visit_time = 0
 		transition = 0.34
 		camera_x = 0
@@ -698,6 +761,8 @@ func _physics_process(dt: float) -> void:
 		BaseballView.update_actors(_teammates, game, camera_x)
 		return
 	_teammates.clear()
+	if game.super_time >= 0.0:
+		return
 	if game.station != null and game.station.active:
 		camera_x = game.station.arena_left
 		return
@@ -971,6 +1036,9 @@ func _pin_kick_spark() -> void:
 
 
 func _draw_hero(canvas: CanvasItem, feet: Vector2, silhouette: HeroView.Silhouette = null) -> void:
+	if game.super_time >= 0.0:
+		HeroView.draw_special(canvas, feet, game, silhouette)
+		return
 	var trail := Vector2.ZERO
 	var facing := 0
 	if game.dashing or _charged_strike:
@@ -1007,6 +1075,12 @@ func _draw_punch_power(canvas: CanvasItem, feet: Vector2) -> void:
 func _shake() -> float:
 	if finish != null:
 		return finish.shake()
+	if game.super_time >= 0.0 and not game.super_hits.is_empty():
+		var since_hit := game.super_time - game.super_impact_time()
+		var ultimate := game.super_kind == "ultimate"
+		var span := 0.26 if ultimate else 0.14
+		if since_hit >= 0.0 and since_hit < span:
+			return roundf((9.0 if ultimate else 6.0) * cos(since_hit * 121.0) * (1.0 - since_hit / span))
 	var age := game.team_time - Combat.TEAM_IMPACT
 	if age >= 0 and age < 0.18:
 		return roundf(5.0 * cos(age * 117) * (1.0 - age / 0.18))
@@ -1130,12 +1204,61 @@ func _draw_river_bench(left: float) -> void:
 		scenery.draw_rect(Rect2(x, film.end.y - 3, 3, 2), INK)
 
 
+func _draw_special_hits(offset: Vector2) -> void:
+	var seconds := game.super_time - game.super_impact_time()
+	if seconds < 0.0 or seconds > 0.34:
+		return
+	var kind := game.super_kind
+	var facing := game.hero.facing
+	if kind in ["burst", "slam"]:
+		var origin := game.hero.pos - offset - Vector2(0, 12 if kind == "slam" else 68)
+		for side in [-1, 1]:
+			var reach: float = side * (40 + 140 * ease(seconds / 0.34, 0.38))
+			StrikeInk.sweep(self, origin, origin + Vector2(reach * 0.6, 12),
+				origin + Vector2(reach, -36), 18, MINT, Color.WHITE, 1.0 - seconds / 0.34)
+	for feet in game.super_hits:
+		var point := feet - offset - Vector2(0, 84)
+		match kind:
+			"ultimate":
+				UltimateFx.impact(self, point, facing, seconds)
+			"hook":
+				# This sheet includes five ticks of ordinary punch anticipation.
+				point += Vector2(-32 * facing, -60)
+				StrikeInk.ground_hook(self, point, facing, seconds + 5.0 / 60.0)
+			"spin", "fly":
+				point.y -= 49 if kind == "fly" else 7
+				StrikeInk.kick_hit(self, point, facing, seconds / 0.24, kind == "fly")
+			"burst", "slam":
+				var side := 1 if feet.x >= game.hero.pos.x else -1
+				StrikeInk.contact(self, point, side, seconds / 0.34, MINT)
+			_:
+				StrikeInk.charge_hit(self, point, facing, seconds)
+
+
+func _draw_grand_slam(origin: Vector2, age: float) -> void:
+	# Send the final ball over the far stands, away from the closest screen edge.
+	var side := 1 if origin.x < 640 else -1
+	var travel := Vector2(930 * side, -670)
+	var t := clampf(age / 0.65, 0.0, 1.0)
+	var ball := origin + travel * t
+	StrikeInk.sweep(self, origin, origin + travel * t * 0.52, ball, 30, Color("f64823"), GOLD, 1.0 - t)
+	draw_circle(ball, 19, INK)
+	draw_circle(ball, 16, Color.WHITE)
+	for seam in [-1, 1]:
+		var angle := PI if seam > 0 else 0.0
+		draw_arc(ball + Vector2(seam * 18, 0), 13, angle - 1.1, angle + 1.1, 10, Color("dc3546"), 3, true)
+
+
 func _draw() -> void:
 	if race != null:
 		_race_view.draw(self, font, race, paused, race_album, race_reduced)
 		return
 	if game.state == "won" and ending_time >= EndingView.CUT:
 		EndingView.draw_full(self, font, ending_time, run_time, game.enemies_defeated, game.deaths, game.cash)
+		if ending_time >= EndingView.SCORE_REVEAL:
+			var opacity := smoothstep(EndingView.SCORE_REVEAL, EndingView.SCORE_REVEAL + 0.4, ending_time)
+			draw_string(font, Vector2(84, 674), _rating_summary(), HORIZONTAL_ALIGNMENT_LEFT,
+				-1, 20, Color(EndingView.GOLD, opacity))
 		if paused:
 			_center("P  繼續", 688, 22, MINT)
 		return
@@ -1152,12 +1275,20 @@ func _draw() -> void:
 	_add_allies(actors, false)
 	var offset := Vector2(roundf(camera_x) - shake, 0)
 	if game.station != null:
+		if game.cargo_pos != Vector2.ZERO:
+			ThrowFx.pile(self, game.cargo_pos - offset)
 		station_view.draw_effects(self, offset.x)
 		for projectile: Dictionary in game.station.projectiles:
 			if projectile.get("quake", false):
 				StreetEnemiesView.quake(self, projectile.pos - offset, projectile.direction, elapsed)
 			else:
 				actors.append(projectile)
+	if game.dodge_counter_time > 0.0:
+		HeroView.draw_dodge_echo(self, game.dodge_point - offset, game.dodge_facing,
+			Combat.DODGE_COUNTER_TIME - game.dodge_counter_time)
+	if game.super_kind == "ultimate":
+		UltimateFx.backdrop(self, game.super_time, game.hero.facing, game.super_origin - offset,
+			game.hero.pos - offset, game.super_impact_time())
 	# At one depth, draw the mast, then its box, then the hero.
 	actors.sort_custom(_actor_before)
 	var airborne: HeroView.Silhouette
@@ -1248,8 +1379,12 @@ func _draw() -> void:
 			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, offset)
 		elif game.chapter_boss != null:
 			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, offset)
-	if game.team_time >= 0.0:
+	if game.super_time >= 0.0:
+		_draw_special_hits(offset)
+	elif game.team_time >= 0.0:
 		var age := game.team_time - Combat.TEAM_IMPACT
+		if game.station == null and game.team_targets[0].hp == 0 and age >= 0.0:
+			_draw_grand_slam(game.team_starts[0] - offset - Vector2(0, 90), age)
 		if age >= 0.0 and age < 0.18:
 			for target in game.team_starts:
 				StrikeInk.burst(self, target - offset - Vector2(0, 90), 1, 55, GOLD, Color.WHITE, 1.0 - age / 0.18)
@@ -1291,6 +1426,7 @@ func _draw() -> void:
 			var ray := Vector2.RIGHT.rotated(i * TAU / 9.0)
 			var color := Color(GOLD if i % 2 else Color.WHITE, sqrt(strength))
 			draw_line(center + ray * inner_radius, center + ray * outer_radius, color, width, true)
+	_throw_fx.draw(self, font, offset)
 	if finish != null:
 		finish.draw(self, font, spark - Vector2(roundf(camera_x) - shake, 0))
 		if paused:
@@ -1394,25 +1530,102 @@ func _draw_kingpin_bar(feet: Vector2, foe: Combat.Fighter) -> void:
 		_label("!", origin + Vector2(73, -34), 36, GOLD)
 
 
+const SPECIAL_NAMES := {
+	"burst": "原地爆氣", "rush": "前衝拳", "spin": "後旋踢",
+	"hook": "上勾拳", "slam": "下砸", "fly": "空中飛踢",
+	"team": "全員出擊！", "ultimate": "中港路直直挵・究極版",
+}
+const SPECIAL_COLORS := [MINT, GOLD, Color("ff8550")]
+
+
 func _draw_team_energy() -> void:
-	var ready := game.can_call_team()
-	draw_rect(Rect2(21, 95, 74, 24), INK)
-	draw_circle(Vector2(35, 107), 9, Color.WHITE)
-	for side in [-1, 1]:
-		var seam := Vector2(35 + side * 10, 107)
-		var angle := PI if side > 0 else 0.0
-		draw_arc(seam, 7, angle - 1.1, angle + 1.1, 10, Color("dc3546"), 2, true)
-	draw_rect(Rect2(56, 98, 27, 18), GOLD if ready else Color("b3bfca"))
-	draw_string(font, Vector2(56, 113), "I", HORIZONTAL_ALIGNMENT_CENTER, 27, 17, INK)
-	for bar in 2:
-		var x := 106 + bar * 123
+	var ready := game.can_special()
+	var choosing := ready and _special_hold >= 0.0
+	var tier := game.special_tier(_special_hold) if choosing else 0
+	draw_rect(Rect2(21, 94, 74, 24), INK)
+	draw_rect(Rect2(25, 97, 22, 18), GOLD if ready else Color("b3bfca"))
+	draw_string(font, Vector2(25, 112), "I", HORIZONTAL_ALIGNMENT_CENTER, 22, 17, INK)
+	draw_string(font, Vector2(48, 112), "必殺", HORIZONTAL_ALIGNMENT_CENTER, 45, 16, Color.WHITE)
+	for bar in 3:
+		var x := 106 + bar * 82
 		var hits := clampi(game.energy - bar * Combat.ENERGY_BAR, 0, Combat.ENERGY_BAR)
-		draw_rect(Rect2(x, 94, 119, 21), INK)
-		var tint := GOLD if hits == Combat.ENERGY_BAR else MINT
+		draw_rect(Rect2(x, 94, 78, 24), INK)
+		var tint: Color = SPECIAL_COLORS[bar] if hits == Combat.ENERGY_BAR else Color("64bcda")
 		for i in Combat.ENERGY_BAR:
-			draw_rect(Rect2(x + 4 + i * 14, 98, 13, 13), tint if i < hits else Color("354563"))
+			draw_rect(Rect2(x + 4 + i * 9, 98, 8, 16), tint if i < hits else Color("354563"))
 			if i < hits:
-				draw_rect(Rect2(x + 4 + i * 14, 98, 13, 3), tint.lightened(0.5))
+				draw_rect(Rect2(x + 4 + i * 9, 98, 8, 4), tint.lightened(0.5))
+		if bar < tier:
+			draw_rect(Rect2(x + 1, 95, 76, 22), Color.WHITE, false, 2)
+	if choosing:
+		var move := Input.get_vector("west", "east", "north", "south")
+		var kind := game.special_kind(tier, move, _special_facing)
+		var accent: Color = SPECIAL_COLORS[tier - 1]
+		draw_rect(Rect2(437, 638, 406, 60), INK)
+		_center("放開 I     %d 條    %s" % [tier, SPECIAL_NAMES[kind]], 671, 23, accent)
+		for i in 3:
+			var x := 449 + i * 128
+			var full := game.energy >= (i + 1) * Combat.ENERGY_BAR
+			var progress := 1.0
+			if i == 1:
+				progress = minf(1.0, _special_hold / Combat.TEAM_HOLD)
+			elif i == 2:
+				progress = clampf(inverse_lerp(Combat.TEAM_HOLD, Combat.ULTIMATE_HOLD, _special_hold), 0, 1)
+			draw_rect(Rect2(x, 682, 124, 6), Color("455471") if full else Color("292f43"))
+			if full:
+				draw_rect(Rect2(x, 682, 124 * progress, 6), SPECIAL_COLORS[i])
+	elif game.super_time >= 0.0:
+		if game.super_kind == "ultimate":
+			UltimateFx.panel(self, font, game.super_time, game.super_impact_time())
+			if not game.super_hits.is_empty():
+				var contact := game.super_hits[0] - Vector2(roundf(camera_x) - _shake(), 0)
+				UltimateFx.stamp(self, font, contact, game.super_time - game.super_impact_time())
+		else:
+			_center(SPECIAL_NAMES[game.super_kind], 215, 32, MINT)
+	elif game.team_time >= 0.0:
+		var slam := game.station == null and game.team_targets[0].hp == 0
+		_center("滿貫全壘打！" if slam else SPECIAL_NAMES.team, 215, 48 if slam else 36, GOLD)
+
+
+const RANK_COLORS := [Color("b3bfca"), Color("82ceff"), MINT, Color("c7ff68"),
+	GOLD, Color("ffab54"), Color("ff7768"), Color("ff84dc")]
+
+
+func _rating_summary() -> String:
+	var rating := game.rating
+	return "本章最高連擊 %d    最高評級 %s %s" % [
+		rating.best, rating.GRADES[rating.peak], rating.TITLES[rating.peak]]
+
+
+func _draw_rating() -> void:
+	var rating := game.rating
+	if game.state == "clear":
+		var summary := _rating_summary()
+		var width := font.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		draw_rect(Rect2(1232 - width, 116, width + 24, 46), Color("10152bf2"))
+		_right(summary, 1244, 146, 18, GOLD)
+		return
+	# The hit clock drives the punch-in too, so pause and hit stop freeze both bars.
+	var pulse := smoothstep(rating.HIT_WINDOW - 0.18, rating.HIT_WINDOW, rating.remaining)
+	var accent: Color = RANK_COLORS[rating.rank]
+	var grade: String = rating.GRADES[rating.rank]
+	var size := 32 if grade.length() == 1 else 25
+	draw_rect(Rect2(1060, 116, 196, 50), Color("10152bf2"))
+	draw_rect(Rect2(1060, 116, 5, 50), accent)
+	draw_string(font, Vector2(1066, 148 - roundf(pulse * 2)), grade,
+		HORIZONTAL_ALIGNMENT_CENTER, 68, size, accent.lerp(Color.WHITE, pulse))
+	draw_string(font, Vector2(1134, 146), rating.TITLES[rating.rank],
+		HORIZONTAL_ALIGNMENT_CENTER, 114, 21, Color.WHITE)
+	draw_rect(Rect2(1072, 155, 176, 5), Color("354563"))
+	draw_rect(Rect2(1072, 155, roundf(176 * rating.progress()), 5), accent)
+	if rating.hits > 0:
+		var timer := rating.remaining / rating.HIT_WINDOW
+		var tint := Color("ff7768") if timer < 0.25 else GOLD
+		draw_rect(Rect2(930, 116, 124, 50), Color("10152bf2"))
+		_right(str(rating.hits), 997, 148, 29 + roundi(pulse * 6), tint.lerp(Color.WHITE, pulse))
+		_label("連擊", Vector2(1005, 146), 20)
+		draw_rect(Rect2(938, 155, 108, 5), Color("354563"))
+		draw_rect(Rect2(938, 155, roundf(108 * timer), 5), tint)
 
 
 func _hud() -> void:
@@ -1434,6 +1647,8 @@ func _hud() -> void:
 	if quiet:
 		_right("M  靜音中", 1251, 109, 17, MINT)
 	_draw_team_energy()
+	if game.started and game.state in ["fight", "clear"]:
+		_draw_rating()
 	if game.attack_bonus > 0:
 		_label("攻擊 +%d" % game.attack_bonus, Vector2(24, 139), 18, MINT)
 	if stop.type == "boss" and not game.enemies.is_empty():
@@ -1462,7 +1677,7 @@ func _hud() -> void:
 		if game.supply_damage_scale < 1.0:
 			supplies.append("減傷 20%")
 		_label("補給  " + "  /  ".join(supplies), Vector2(24, 164), 18, MINT)
-	if game.team_time >= 0.0:
+	if game.team_time >= 0.0 or game.super_time >= 0.0 or _special_hold >= 0.0:
 		if paused:
 			_overlay(stop)
 		return
@@ -1470,11 +1685,20 @@ func _hud() -> void:
 		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
 		_center(street_reward, 119, 19, MINT)
 	if not game.started:
-		_center("WASD / 方向鍵  移動    AA / DD  衝刺    J  拳 / 長按蓄力    K  踢    L  抓取    空白鍵  跳躍    Shift  防禦    I  全員出擊    P  暫停    M  靜音", 696, 20)
+		_center("WASD / 方向鍵  移動    AA / DD  衝刺    J  拳 / 長按蓄力    K  踢    L  抓取    空白鍵  跳躍    Shift  防禦    I  必殺 / 長按選招    P  暫停    M  靜音", 696, 20)
 	elif game.grabbed != null:
 		draw_rect(Rect2(391, 654, 498, 52), INK)
 		_center("J  膝撞      K  踹飛      L  摔投      反方向 + L  背摔", 686, 21)
 		draw_rect(Rect2(395, 697, 490 * game.grab_remaining / Combat.GRAB_TIME, 5), GOLD)
+	elif game.dodge_counter_time > 0.0:
+		var center := clampf(game.hero.pos.x - roundf(camera_x), 110, 1170)
+		var y := game.hero.pos.y - 245
+		var left := center - 85
+		draw_rect(Rect2(left - 4, y - 28, 178, 43), Color("11142bea"))
+		_label("完美閃避", Vector2(left + 3, y - 2), 21, MINT)
+		_label("J  K  L", Vector2(left + 104, y - 2), 19, GOLD)
+		draw_rect(Rect2(left, y + 6, 170, 4), Color("39506a"))
+		draw_rect(Rect2(left, y + 6, 170 * game.dodge_counter_time / Combat.DODGE_COUNTER_TIME, 4), MINT)
 	elif game.guard_flash > 0.0 or game.counter_time > 0.0:
 		var point := game.hero.pos - Vector2(roundf(camera_x) - _shake(), 86)
 		var side := game.hero.facing
