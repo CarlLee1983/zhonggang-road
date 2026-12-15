@@ -12,7 +12,7 @@ const NIGHT_DISTRICT_STOPS := ["sogo", "dinghe", "executive"]
 const WEST_STOPS := {
 	3: {"fight": "mitsukoshi", "rest": "top_city", "boss": "skater"},
 	4: {"fight": "chaoma", "rest": "chaoma_crossing", "boss": "mechanic"},
-	5: {"fight": "chengching", "rest": "veterans", "boss": "boxer"},
+	5: {"fight": "chengching", "rest": "veterans", "bridge": "bridge", "boss": "boxer"},
 	6: {"fight": "tunghai_market", "rest": "metropolitan", "boss": "wind_spirit"},
 	7: {"fight": "providence", "rest": "shalu", "boss": "captain"},
 	8: {"outlet": "outlet", "fight": "port_gate", "rest": "warehouse", "boss": "crane"},
@@ -24,7 +24,7 @@ const SCORES := {
 		"station": 0, "plaza": 8, "museum_plaza": 16, "chaoma": 24, "chengching": 32, "providence": 40,
 	}},
 	"cyberpunk_city": {"bpm": 138.0, "trim_db": -11.0, "bars": {
-		"night_market": 8, "sogo": 24, "mitsukoshi": 16, "tunghai_market": 32, "outlet": 56, "port_gate": 64,
+		"night_market": 8, "sogo": 24, "mitsukoshi": 16, "tunghai_market": 32, "bridge": 40, "outlet": 56, "port_gate": 64,
 	}},
 	"chinatown": {"bpm": 132.0, "trim_db": -18.0, "bars": {
 		"river": 0, "park": 4, "dinghe": 8, "top_city": 12, "chaoma_crossing": 16, "veterans": 2,
@@ -43,7 +43,7 @@ enum { SCORE_MASTER, SCORE_ACCENT, SCORE_PULSE }
 const LATE_BOSS_CUES := [
 	{"peck": [645, 219], "wing_guard": [197, 330, 197], "low_rush": [442, 284, 123], "rampage": [294, 440, 587, 391]},
 	{"heavy_slam": [165, 58], "double_slam": [165, 58, 165, 58], "traffic_charge": [98, 147, 196], "gridlock": [109, 196, 244, 398]},
-	{"jab": [406, 217], "counter": [740, 408, 642], "straight": [313, 137, 223], "hundred_fists": [191, 215, 291, 506]},
+	{"jab": [587], "counter": [880, 880], "horn_charge": [523, 392, 294], "hundred_fists": [523, 659, 784, 1047]},
 	{"wind_blade": [689, 539], "tornado": [287, 348, 570], "gust": [236, 389, 171], "turbulence": [311, 494, 695, 361]},
 	{"oar_sweep": [211, 161], "anchor": [128, 269, 101], "geyser": [402, 517, 798], "tidal_wave": [98, 156, 220, 447]},
 	{"arm_sweep": [249, 125], "container_drop": [147, 103, 72], "hook": [370, 196, 355],
@@ -203,6 +203,7 @@ func _ready() -> void:
 	_players["executive_ultimate"].volume_db = -15.0
 	for i in LATE_BOSS_CUES.size():
 		var moves: Dictionary = LATE_BOSS_CUES[i]
+		var cowbell := i + 3 == 5
 		for move: String in moves:
 			var pitches: Array = moves[move]
 			var notes: Array[Vector3] = []
@@ -210,9 +211,12 @@ func _ready() -> void:
 			for n in pitches.size():
 				var pitch: float = pitches[n]
 				var length := 0.12 + 0.065 * n if ultimate else 0.10 + 0.02 * n
-				notes.append(Vector3(pitch, pitch * (1.15 if ultimate else 0.83), length))
+				if cowbell:
+					notes.append(Vector3(pitch, pitch, length + 0.08))
+				else:
+					notes.append(Vector3(pitch, pitch * (1.15 if ultimate else 0.83), length))
 			var key := "chapter_boss_" + move
-			_register(key, notes)
+			_register_player(key, _effect(notes, Voice.BELL if cowbell else Voice.PULSE), &"Combat")
 			_players[key].volume_db = -15.0 if ultimate else -19.0
 		var base := 141.0 + i * 17.0
 		_register("chapter_boss_phase_%d_2" % (i + 3), [
@@ -236,7 +240,7 @@ func _prepare_city_scores() -> void:
 			var start_bar: int = track.bars[stop]
 			var retry_bar := 20 if stop == "shalu" else start_bar + 4
 			var entry := {
-				"ambience": _city_audio(stop, "ambience"),
+				"ambience": _city_audio("tunghai_market" if stop == "bridge" else stop, "ambience"),
 				"start_position": start_bar * bar_seconds,
 				"retry_position": retry_bar * bar_seconds,
 				"trim_db": track.trim_db,

@@ -7,13 +7,13 @@ const CHAPTER_STOPS := [
 	["廣三SOGO", "頂何厝", "市政府"],
 	["新光三越", "大遠百", "秋紅谷"],
 	["朝馬第零月台", "朝馬路口", "台中交流道"],
-	["澄清醫院", "台中榮總", "東海大學"],
+	["澄清醫院", "台中榮總", "女鬼橋", "東海大學"],
 	["東海商圈", "都會公園", "大肚山"],
 	["靜宜大學", "沙鹿老街", "梧棲"],
 	["三井Outlet", "台中港入口", "海港倉庫", "貨櫃碼頭"],
 ]
 
-const STREET_TOTALS := {0: 11, 1: 13, 4: 9, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 8, 29: 20}
+const STREET_TOTALS := {0: 11, 1: 13, 4: 9, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 8, 29: 20, 30: 1}
 const REAR_TOTALS := {4: 1, 7: 1, 10: 1, 13: 1, 16: 1, 19: 2, 22: 1, 25: 2, 29: 1}
 
 var passed := 0
@@ -25,8 +25,8 @@ func _initialize() -> void:
 		"舊城風雲", "不夜商圈", "七期暗潮", "朝馬暴走",
 		"東海夜行", "大肚山之巔", "海線狂潮", "港口決戰",
 	], "eight chapter titles in order")
-	_expect(Route.STOPS.size() == 30, "30 stops")
-	if Route.STOPS.size() == 30:
+	_expect(Route.STOPS.size() == 31, "31 stops")
+	if Route.STOPS.size() == 31:
 		_test_stops()
 		_test_streets()
 		_test_landmark_encounters()
@@ -40,6 +40,13 @@ func _test_stops() -> void:
 	_expect(Route.STOPS[15].boss == "中港路大塞獸", "the interchange traffic forms the chapter boss")
 	_expect(Route.STOPS[12].boss == "黑天鵝王", "Maple Garden introduces the black swan")
 	_expect(Route.STOPS[9].boss == "七期超跑少爺", "City Hall opens with the heir")
+	_expect(Route.next_stage(17) == 30 and Route.next_stage(30) == 18 and Route.next_stage(18) == 19,
+		"女鬼橋 sits between the veterans hospital and the university without renumbering later stops")
+	_expect("零號診間" in Route.STOPS[16].line and "午夜" in Route.STOPS[16].line, "midnight summons to room zero")
+	_expect(Route.STOPS[18].boss == "東海乳牛學長" and "東海商圈" in Route.STOPS[18].line, "the senior points toward the shopping district")
+	_expect(Route.STOPS[30].get("music") == "bridge", "女鬼橋 has its own night score")
+	_expect("女鬼橋" in Route.STOPS[16].get("clear_line", "") and "東海大學" in Route.STOPS[30].get("clear_line", ""),
+		"the hospital and bridge lead to the next encounter")
 	var intro_types := ["fight", "fight", "rest", "boss", "fight", "rest", "fight", "boss"]
 	var regular_types := ["fight", "rest", "boss"]
 	var port_types := ["fight", "fight", "rest", "boss"]
@@ -52,6 +59,8 @@ func _test_stops() -> void:
 		var types := regular_types
 		if chapter_index == 0:
 			types = intro_types
+		elif chapter_index == 4:
+			types = ["fight", "rest", "fight", "boss"]
 		elif chapter_index == CHAPTER_STOPS.size() - 1:
 			types = port_types
 		for stop_in_chapter in range(names.size()):
@@ -82,7 +91,7 @@ func _test_stops() -> void:
 	_expect(visited == Route.ORDER, "the visited route follows the advertised order")
 	_expect(stage == -1 and visited.back() == Route.FINAL_STAGE and Route.FINAL_STAGE == 27,
 		"貨櫃碼頭 is the terminal stage")
-	_expect(Route.next_stage(-1) == -1 and Route.next_stage(30) == -1, "unknown stages have no successor")
+	_expect(Route.next_stage(-1) == -1 and Route.next_stage(31) == -1, "unknown stages have no successor")
 	_expect(Route.STOPS[28].name == "科博館前廣場" and Route.STOPS[28].music == "museum_plaza",
 		"科博館前廣場 has a stable stage and dedicated score")
 	_expect(Route.STOPS[29].name == "三井Outlet" and Route.STOPS[29].music == "outlet",
@@ -102,16 +111,21 @@ func _test_streets() -> void:
 		var count := 5 if stop.chapter <= 2 else (6 if stop.chapter <= 5 else 8)
 		if index in [0, 1]:
 			count = 7
+		elif index == Route.BRIDGE_STAGE:
+			count = 1
 		_expect(station.waves.size() == count, "%s has %d waves" % [stop.name, count])
 		_expect(station.attack_limit == 1 and station.enemy_limit == 2, "%s limits simultaneous pressure" % stop.name)
 		var reroll := Station.new(index, 15)
 		_expect(station.waves[0].foes.size() == 1 and station.waves[0] == reroll.waves[0],
 			"%s preserves its solo introduction on every run" % stop.name)
-		if index != 0:
+		if index == Route.BRIDGE_STAGE:
+			_expect(station.waves[0].foes[0][2] == Station.GHOST_KIND, "女鬼學姊 waits alone on the bridge")
+		elif index != 0:
 			_expect(station.waves != reroll.waves, "%s rerolls its reinforcements between runs" % stop.name)
 		for lineup in [station, reroll]:
 			_test_street_roster(lineup, stop.name)
-		_test_street_boundaries(station, stop.name, 2220.0 if stop.chapter <= 2 else 3180.0)
+		var exit := 2220.0 if stop.chapter <= 2 else 3180.0
+		_test_street_boundaries(station, stop.name, 1440.0 if index == Route.BRIDGE_STAGE else exit)
 
 
 func _test_street_roster(station: Station, name: String) -> void:
@@ -185,6 +199,10 @@ func _test_landmark_encounters() -> void:
 		for role in [[Station.STALL_KIND, "stall"], [1, "dash"], [2, "heavy"], [1, "melee"], [2, "melee"]]:
 			_expect(legacy.has(role), "night market roll %d preserves %s" % [roll, role])
 	_expect(Station.new(7, 0).waves[1].foes[0][2] == Station.ELITE_KIND, "廣三SOGO opens its second wave with an elite loader")
+	for roll in range(8):
+		var finale: Dictionary = Station.new(16, roll).waves.back()
+		_expect(finale.landmark == "零號診間" and finale.foes[0][2] == Station.KIOSK_KIND,
+			"the registration kiosk opens room zero for hospital roll %d" % roll)
 	var food_lane: Dictionary = Station.new(19, 0).waves[1]
 	_expect(food_lane.landmark == "餐館街" and food_lane.foes[0][2] == Station.PEARL_KIND,
 		"東海商圈 introduces the pearl machine at 餐館街")

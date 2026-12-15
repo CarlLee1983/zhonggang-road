@@ -1,5 +1,6 @@
 extends RefCounted
 
+const TunghaiView = preload("res://tunghai_view.gd")
 const ChaomaView = preload("res://chaoma_view.gd")
 const SeventhView = preload("res://seventh_view.gd")
 const BossView = preload("res://boss_view.gd")
@@ -22,7 +23,7 @@ const MINT := Color("a6ffe4")
 const PALETTES := {
 	3: [Color("bf9fff"), Color("ff9569")],
 	4: [Color("ffac51"), Color("8fceff")],
-	5: [Color("c698ff"), Color("f6bae0")],
+	5: [Color("ffcf50"), Color("ff9856")],
 	6: [Color("72ddbd"), Color("c9ed78")],
 	7: [Color("66d0f2"), Color("ffc070")],
 	8: [Color("ef9448"), Color("72f2f6")],
@@ -46,15 +47,10 @@ static func _pose(battle: Battle, boss, elapsed: float) -> Vector4:
 			frame = BossView.WINDUP_A if weight < 0.55 else BossView.WINDUP_B
 			tilt = -0.02 - smoothstep(0.10, 0.91, weight) * 0.055
 			shift.x -= battle.direction * weight * 13.0
-			if battle.move == "counter":
-				shift.y += 10.0
-				tilt = -0.11
-			elif battle.move in ["container_drop", "twin_containers", "collapse"]:
+			if battle.move in ["container_drop", "twin_containers", "collapse"]:
 				tilt = -0.12 * weight
 		"active":
-			frame = BossView.STRIKE_B if battle.move == "straight" or boss.pose == "kick" or weight >= 0.55 else BossView.STRIKE_A
-			if battle.move == "hundred_fists":
-				frame = BossView.STRIKE_A if int(battle.time * 12.0) % 2 == 0 else BossView.STRIKE_B
+			frame = BossView.STRIKE_B if boss.pose == "kick" or weight >= 0.55 else BossView.STRIKE_A
 			tilt = 0.23 * (1.0 - weight)
 		"recover":
 			frame = BossView.RECOVER if weight < 0.72 else BossView.IDLE_B
@@ -164,6 +160,30 @@ static func draw_brood(canvas: CanvasItem, battle: Battle, offset: Vector2, rest
 	SeventhView.draw(canvas, feet, battle.direction, 3, frame)
 
 
+static func _cow_frame(battle: Battle, boss, elapsed: float) -> int:
+	match battle.phase:
+		"approach":
+			return 1 + int(elapsed * 5.0) % 2 if elapsed > 0 and boss.pose == "walk" else 0
+		"warn":
+			match battle.move:
+				"counter": return 0
+				"horn_charge": return 5
+				_: return 3
+		"active":
+			if battle.move == "horn_charge":
+				return 6
+			if battle.move == "counter" and battle.active_zones().is_empty():
+				return 0
+			if battle.is_ultimate() and battle.active_zones().is_empty():
+				return 3
+			return 4
+		"enrage":
+			return 5 if _progress(battle) < 0.4 else 3
+		"recover":
+			return 8 if _progress(battle) < 0.78 else 0
+	return 0
+
+
 static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
 	if battle.chapter == 3:
 		var swan_tint := Color(1.4, 0.69, 0.61) if hit else Color.WHITE
@@ -173,17 +193,16 @@ static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2
 		var beast_frame := 7 if hit else _beast_frame(battle, boss, elapsed)
 		ChaomaView.draw(canvas, boss.pos - offset, boss.facing, 4, beast_frame, Color(1.4, 0.69, 0.61) if hit else Color.WHITE)
 		return
+	if battle.chapter == 5:
+		var cow_frame := 7 if hit else _cow_frame(battle, boss, elapsed)
+		TunghaiView.draw(canvas, TunghaiView.COW, cow_frame, boss.pos - offset, boss.facing)
+		return
 	var pose := _pose(battle, boss, elapsed)
 	var feet: Vector2 = boss.pos - offset + Vector2(pose.x, pose.y)
 	var frame := BossView.HURT if hit else int(pose.z)
 	var tilt := pose.w
 	var weight := _progress(battle)
 	var tint := Color.WHITE
-	if battle.phase == "active" and battle.move == "straight":
-		var color: Color = PALETTES[battle.chapter][0]
-		for index in range(3, 0, -1):
-			BossView.draw(canvas, (battle.chapter + 1) * 3, feet - Vector2(index * boss.facing * 38.0, index * 5.0),
-				frame, boss.facing, tilt, Color(color, 0.36 - index * 0.075))
 	if battle.tier > 1:
 		var face: Color = PALETTES[battle.chapter][1]
 		tint = Color.WHITE.lerp(face, 0.20 if battle.tier == 2 else 0.36)
@@ -201,6 +220,10 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 		return
 	if battle.chapter == 4:
 		_beast_effects(canvas, battle, boss, offset)
+		_feedback(canvas, battle, hero, offset)
+		return
+	if battle.chapter == 5:
+		_cow_effects(canvas, battle, boss, offset)
 		_feedback(canvas, battle, hero, offset)
 		return
 	var pose := _pose(battle, boss, 0.0)
@@ -227,6 +250,38 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 		var sockets := _strike_socket(battle, feet, frame, facing, pose.w, weight)
 		_draw_strikes(canvas, battle, sockets, facing, offset, sheet)
 	_feedback(canvas, battle, hero, offset)
+
+
+static func _cow_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vector2) -> void:
+	var feet: Vector2 = boss.pos - offset
+	var facing: int = boss.facing
+	var sheet: Texture2D = EFFECTS[5]
+	var tick := int(battle.time * 12)
+	match battle.phase:
+		"warn":
+			# The bell moves with the chest in guard, crouch and punch windup.
+			var bell := Vector2(-3, -115)
+			if battle.move == "counter":
+				bell = Vector2(29, -113)
+			elif battle.move == "horn_charge":
+				bell = Vector2(58, -47)
+			var center := feet + bell * Vector2(facing, 1)
+			var scale := 0.50 + 0.25 * _progress(battle)
+			BossVfx.draw(canvas, sheet, center, 8 + tick % 2, facing, 0, Vector2.ONE * scale, Color("ffcf50"))
+		"active":
+			if battle.move == "horn_charge":
+				var rear := feet - Vector2(70 * facing, 100)
+				BossVfx.draw(canvas, sheet, rear, tick % 4, facing, 0, Vector2.ONE * 0.75, Color("ffcf50"))
+			else:
+				var fist := feet + Vector2(136 * facing, -142)
+				_draw_strikes(canvas, battle, PackedVector2Array([fist, fist]), facing, offset, sheet)
+		"recover":
+			for i in 3:
+				var angle := battle.time * 6.0 + i * TAU / 3.0
+				var star := feet + Vector2(facing * 42 + cos(angle) * 35, -225 + sin(angle) * 9)
+				BossVfx.draw(canvas, sheet, star, 10, facing)
+		"enrage":
+			BossVfx.draw(canvas, sheet, feet - Vector2(0, 96), 12 + tick % 4, facing)
 
 
 static func _beast_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vector2) -> void:
@@ -482,7 +537,6 @@ static func _lane_strikes(canvas: CanvasItem, battle: Battle, live: Rect2, offse
 			5:
 				point.y -= 16 + index % 3 * 5
 				BossVfx.draw(canvas, sheet, point, beat, facing, 0.0, Vector2.ONE * 0.46)
-				Props.item(canvas, Props.Gear.GLOVE, point + Vector2(25 * facing, 0), Vector2(34, 25), 0.0, facing)
 			6:
 				var height := _lane_height(battle, live, offset)
 				BossVfx.draw(canvas, sheet, point - Vector2(0, 72 * height), 4 + beat, facing, 0.0, Vector2(0.7, height))

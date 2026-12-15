@@ -75,6 +75,10 @@ const MENU := [
 ]
 
 const STATION_ROLES := {
+	"float_dash": {"speed": 190.0, "trigger": 260.0, "lane": Station.CART_LANE, "warn": 0.75, "rest": 1.4, "damage": 13, "rush": 635.0, "duration": 0.46},
+	"sweep": {"speed": 174.0, "trigger": 122.0, "lane": 45.0, "reach": 148.0, "warn": 0.9, "rest": 1.5, "damage": 16},
+	"paper": {"speed": 158.0, "trigger": 138.0, "lane": 37.0, "reach": 165.0, "warn": 0.85, "rest": 1.45, "damage": 14},
+	"ram": {"speed": 158.0, "trigger": 220.0, "lane": Station.CART_LANE, "warn": 0.7, "rest": 1.5, "damage": 16, "rush": 570.0, "duration": 0.42},
 	"ticket": {"speed": 184.0, "trigger": 98.0, "lane": 33.0, "reach": 112.0, "warn": 0.8, "rest": 1.1, "damage": 12},
 	# The swinging bag extends 94 px from her feet, plus 26 px to the edge of the hero's torso.
 	"handbag": {"speed": 150.0, "trigger": 108.0, "lane": 42.0, "reach": 120.0, "warn": 1.05, "rest": 1.35, "damage": 15},
@@ -269,6 +273,8 @@ var team_time := -1.0
 var team_origin := Vector2.ZERO
 var team_targets: Array[Fighter] = []
 var team_starts: Array[Vector2] = []
+var has_ticket := false
+var has_photo := false
 var cash: int
 var state: String
 var started: bool
@@ -307,6 +313,8 @@ func reset() -> void:
 	stage = 0
 	energy = 0
 	cash = 0
+	has_ticket = false
+	has_photo = false
 	started = false
 	attack_count = 0
 	kick_connected = false
@@ -385,7 +393,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		repeat_kick: bool = false, controls: Controls = null) -> void:
 	cargo_pushed = false
 	throw_impacts.clear()
-	if dt <= 0.0 or state == "lost" or state == "won":
+	if dt <= 0.0 or state in ["lost", "won", "dialogue"]:
 		return
 	if not started:
 		if move == Vector2.ZERO and not punch and not kick and not jump \
@@ -397,6 +405,10 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		_station_entry = _progress_snapshot()
 	if team_time >= 0.0 or super_time >= 0.0:
 		dt = _step_team(dt) if team_time >= 0.0 else _step_super(dt)
+		if state == "dialogue":
+			_end_team()
+			_end_super()
+			return
 		# With no survivors, settle rewards on the exact frame the cinematic ends.
 		if team_time >= 0.0 or super_time >= 0.0 or (dt == 0.0 and not enemies.is_empty()):
 			return
@@ -413,6 +425,8 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	var movement := move.limit_length()
 	if dt > 0.0:
 		_step_hero(dt, movement, punch, kick, jump, charged, repeat_kick, controls, charging)
+	if state == "dialogue":
+		return
 	if traffic != null:
 		var damage := traffic.tick(dt, hero.pos)
 		if damage > 0:
@@ -482,6 +496,16 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 			return
 
 
+func answer_ghost(ask: bool) -> void:
+	if state != "dialogue":
+		return
+	has_photo = has_ticket and ask
+	enemies.clear()
+	station.clear_wave()
+	station.assisted = false
+	state = "clear"
+
+
 func is_chapter_end() -> bool:
 	return stage == Route.FINAL_STAGE or Route.STOPS[Route.next_stage(stage)].chapter != Route.STOPS[stage].chapter
 
@@ -545,6 +569,7 @@ func buy(index: int) -> String:
 func _progress_snapshot() -> Dictionary:
 	return {
 		"rating": rating.snapshot(),
+		"has_ticket": has_ticket, "has_photo": has_photo,
 		"energy": energy, "cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
 		"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
 		"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
@@ -553,6 +578,8 @@ func _progress_snapshot() -> Dictionary:
 
 func _restore_progress(progress: Dictionary) -> void:
 	rating.restore(progress.rating)
+	has_ticket = progress.has_ticket
+	has_photo = progress.has_photo
 	energy = progress.energy
 	cash = progress.cash
 	hero.hp = progress.hp
@@ -844,7 +871,7 @@ func _sweep_impact(origin: Vector2, damage: int) -> void:
 				rating.hit(move)
 			# Keep the boss visible until the cinematic finishes, even on a lethal hit.
 			continue
-		if enemy.elite or enemy._style == "kingpin":
+		if enemy.elite or enemy.kind == Station.GHOST_KIND or enemy._style == "kingpin":
 			var direction := 1 if enemy.pos.x >= origin.x else -1
 			_receive_hit(enemy, damage, 120.0, direction, 0.0)
 			enemy.pose = "knocked_down"
@@ -1417,6 +1444,15 @@ func _damage_boss(enemy: Fighter, damage: int, bypass_armor := false) -> void:
 
 func _remove_defeated(index: int) -> void:
 	var enemy := enemies[index]
+	# Every attack, including cinematic finishers, settles here before awarding a KO.
+	if enemy.kind == Station.GHOST_KIND and enemy.hp * 5 <= enemy.max_hp:
+		enemy.hp = roundi(enemy.max_hp * 0.2)
+		enemy.pose = "wait"
+		enemy._pose_time = 0.0
+		_reset_hero_action()
+		hero.height = 0.0
+		state = "dialogue"
+		return
 	if enemy.hp == 0:
 		enemy.thrown = false
 		enemy.throw_hits.clear()
@@ -1662,6 +1698,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 		cash += wave_cash
 		hero.hp = mini(hero.max_hp, hero.hp + wave_heal)
 		if last_wave:
+			if stage == Station.CHAOMA_STOP:
+				has_ticket = true
 			cash += STREET_CLEAR_CASH - station.clear_advance
 			hero.hp = mini(hero.max_hp, hero.hp + STREET_CLEAR_HEAL)
 			station.assisted = false
@@ -1859,6 +1897,10 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		move = "ticket"
 	elif enemy.old_city == "general":
 		move = "heavy" if enemy._last_street_move == "container" else "container"
+	elif move == "float_dash" and enemy._last_street_move == "float_dash":
+		move = "sweep"
+	elif move == "paper" and enemy._last_street_move == "paper":
+		move = "ram"
 	elif move == "shoulder" and enemy._last_street_move == "shoulder":
 		move = "jab"
 	elif move == "kingpin" and enemy._last_street_move == "kingpin":

@@ -12,7 +12,7 @@ const SPEED := {3: 245.0, 4: 174.0, 5: 208.0, 6: 158.0, 7: 171.0, 8: 144.0}
 const MOVES := {
 	3: ["peck", "wing_guard", "low_rush", "rampage"],
 	4: ["heavy_slam", "double_slam", "traffic_charge", "gridlock"],
-	5: ["jab", "counter", "straight", "hundred_fists"],
+	5: ["jab", "counter", "horn_charge", "hundred_fists"],
 	6: ["wind_blade", "tornado", "gust", "turbulence"],
 	7: ["oar_sweep", "anchor", "geyser", "tidal_wave"],
 	8: ["arm_sweep", "container_drop", "hook", "collapse", "twin_containers", "conveyor"],
@@ -29,7 +29,7 @@ const ATTACKS := {
 	"gridlock":        [1.40, 1.38, 2.10, "punch"],
 	"jab":             [0.47, 0.19, 0.68, "punch"],
 	"counter":         [0.91, 0.42, 1.25, "punch"],
-	"straight":        [0.70, 0.41, 0.90, "punch"],
+	"horn_charge":     [0.78, 0.48, 1.05, "walk"],
 	"hundred_fists":   [1.27, 1.50, 2.35, "punch"],
 	"wind_blade":      [0.63, 0.71, 0.74, "punch"],
 	"tornado":         [1.00, 1.32, 1.42, "punch"],
@@ -235,8 +235,8 @@ func _choose(offset: Vector2) -> String:
 		var preferred: float = [78.0, 195.0, 340.0, 226.0, 325.0][index]
 		if option in ["counter", "tornado"]:
 			preferred = 124.0
-		if option == "straight":
-			preferred = 196.0
+		if option == "horn_charge" and distance < 160.0:
+			continue
 		var history := _recent.find(option)
 		var novelty := 0.57 if history < 0 else history * 0.16
 		var score := novelty - absf(distance - preferred) / 168.0
@@ -258,7 +258,9 @@ func _reach_for(option: String) -> Vector2:
 			return Vector2(510, 30)
 		"counter", "tornado":
 			return Vector2(185, 42)
-		"wing_guard", "anchor", "straight":
+		"horn_charge":
+			return Vector2(420, 30)
+		"wing_guard", "anchor":
 			return Vector2(298, 46)
 		"wind_blade":
 			return Vector2(175, 30)
@@ -329,10 +331,12 @@ func _plan_strikes() -> void:
 		"counter":
 			# The tell is a guard. Without a player attack the counter whiffs.
 			_forward(218, 57, 0.05, 0.28, 21, "counter", 59)
-		"straight":
-			var length := clampf(absf(_target.x - origin.x) + 21.0, 147.0, 294.0)
-			_travel(_aim(49, _target.y), _aim(length, _target.y), Vector2(106, 40), 0.05, 0.32, 16, "fist", 37)
-			_follow(0.0, 0.34, _aim(length - 63.0, _target.y))
+		"horn_charge":
+			# Frame 6 puts the horns 125 px ahead of the feet. Commit to the starting lane.
+			var shoulder := Vector2(direction * 75, 0)
+			var stop := Vector2(_target.x, origin.y) - shoulder
+			_travel(origin + shoulder, stop + shoulder, Vector2(100, 64), 0.0, 0.45, 16, "charge", 56)
+			_follow(0.0, 0.45, stop)
 		"wind_blade":
 			_travel(_aim(36), _aim(230), Vector2(64, 50), 0.04, 0.62, 13, "wind", 47)
 		"tornado":

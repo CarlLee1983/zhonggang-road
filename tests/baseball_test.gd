@@ -214,7 +214,7 @@ func _test_stun() -> bool:
 			game.step(ai.duration(), Vector2.ZERO, false, false, false)
 			_expect(ai.phase == "active", "cards are in flight")
 		elif stage == 18:
-			_expect(ai.move == "counter", "interrupt the boxer's counter")
+			_expect(ai.move == "counter", "interrupt the cow's counter")
 		var start := boss.pos
 		var hp := boss.max_hp / 2 + 50
 		boss.hp = hp

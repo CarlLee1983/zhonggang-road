@@ -1,5 +1,6 @@
 extends RefCounted
 
+const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
 const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
@@ -29,6 +30,9 @@ static func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: f
 
 
 static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1, entry_age := 1.0) -> void:
+	if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
+		_draw_tunghai(canvas, feet, foe, time)
+		return
 	var night_human := NightHumansView.variant(stop, foe.kind, foe._style)
 	if night_human:
 		NightHumansView.draw(canvas, feet, foe, time, night_human)
@@ -134,6 +138,25 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 	MachineFx.draw(canvas, feet, foe.kind, foe.facing, foe.pose, foe._pose_time, time, foe.street_move, foe.elite)
 
 
+static func _draw_tunghai(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+	var ghost := foe.kind == Station.GHOST_KIND
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 51 if ghost else 62, Color(INK, 0.6))
+	canvas.draw_set_transform(Vector2.ZERO)
+	var frame := 0
+	match foe.pose:
+		"entry": frame = 0 if ghost or foe._pose_time > Station.ELITE_ENTRY * 0.6 else 1
+		"walk": frame = 1 if ghost else 2
+		"warn": frame = 3 if ghost or foe.street_move == "ram" else 4
+		"charge": frame = 2 if ghost else 6
+		"punch": frame = 4 if ghost else 5
+		"hurt", "launched", "knocked_down": frame = 5 if ghost else 7
+		"wait": frame = 6
+	if ghost and frame < 6:
+		feet.y -= roundf(13 + 7 * sin(time * 4))
+	TunghaiView.draw(canvas, TunghaiView.GHOST if ghost else TunghaiView.KIOSK, frame, feet, foe.facing)
+
+
 static func _machine_signal(canvas: CanvasItem, foe: Combat.Fighter, time: float, moving: bool, load: float) -> void:
 	var warn := foe.pose == "warn"
 	var pulse := 0.4 + 0.4 * sin(time * 29.0)
@@ -195,6 +218,8 @@ static func human_texture(canvas: CanvasItem, kind: int, style: String, age: flo
 
 
 static func draw_contact(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:
+	if foe.kind == Station.GHOST_KIND:
+		return
 	var feet := (foe.pos - Vector2(left, 0)).round()
 	var frame: int
 	match foe.pose:

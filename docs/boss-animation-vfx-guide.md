@@ -1,17 +1,17 @@
 # Zhonggang Road 頭目逐格動作與 16-bit 像素特效實作指南
 
-九位頭目均使用右向 16 格本體圖集與像素技能特效。下表的本體位於 `assets/bosses/`，特效位於 `assets/fx/`。
+頭目使用右向本體圖集與像素技能特效。第五章的九格整身動作由 `tunghai_view.gd` 定位。下表的本體位於 `assets/bosses/`，特效位於 `assets/fx/`。
 
 ## 目前進度總覽
 
-| Stage | 頭目 | 對應檔案 | 本體 16 格圖集 | 16-bit 像素特效 | 道具／掛點需求（`boss_visual_test.gd` 驗收） |
+| Stage | 頭目 | 對應檔案 | 本體圖集 | 16-bit 像素特效 | 道具／掛點需求（`boss_visual_test.gd` 驗收） |
 | --- | --- | --- | --- | --- | --- |
 | 3 | 六角霸主 | `market_boss_fx.gd` | ✅ `assets/bosses/market_boss.png` | ✅ `market_vfx.png`、`market_vfx_heavy.png` | 無道具掛點 |
 | 6 | 暴龍零號 | `museum_boss_fx.gd` | ✅ `museum_boss.png` | ✅ `museum_vfx.png` | 無道具掛點 |
 | 9 | 西裝執行長 | `executive_boss_fx.gd` | ✅ `executive_boss.png` | ✅ `executive_vfx.png` | `boss-gear.png` `BRIEFCASE` 手部握持掛點 |
 | 12 | 輪鞋飛燕 | `chapter_boss_fx.gd`（第 3 章） | ✅ `skater_boss.png` | ✅ `skater_vfx.png` | `SKATE` 地面掉落物 |
 | 15 | 扳手師傅 | `chapter_boss_fx.gd`（第 4 章） | ✅ `mechanic_boss.png` | ✅ `mechanic_vfx.png` | `WRENCH` 手部握持掛點 + `TIRE` |
-| 18 | 蒙面拳師 | `chapter_boss_fx.gd`（第 5 章） | ✅ `boxer_boss.png` | ✅ `boxer_vfx.png` | 無額外道具掛點 |
+| 18 | 東海乳牛學長 | `chapter_boss_fx.gd`（第 5 章） | ✅ `tunghai_cow.png` | ✅ `boxer_vfx.png` | 牛鈴隨架防、低頭及蓄拳姿勢定位 |
 | 21 | 山風之靈 | `chapter_boss_fx.gd`（第 6 章） | ✅ `wind_boss.png` | ✅ `spirit_vfx.png` | `warn` 時需有 `FEATHER` 掛點 |
 | 24 | 梧棲船長 | `chapter_boss_fx.gd`（第 7 章） | ✅ `captain_boss.png` | ✅ `captain_vfx.png` | `OAR` 手部握持掛點 + `ANCHOR` |
 | 27 | 失控吊櫃機 | `chapter_boss_fx.gd`（第 8 章） | ✅ `crane_boss.png` | ✅ `crane_vfx.png` | `BOOM` / `PISTON` / `HOOK` 關節掛點 |

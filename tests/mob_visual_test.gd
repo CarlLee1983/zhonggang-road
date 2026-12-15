@@ -6,7 +6,7 @@ const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
 const StationView = preload("res://station_view.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
-const CELL := Vector2i(400, 324)
+const CELL := Vector2i(400, 336)
 const CELL_FEET := Vector2i(CELL.x / 2, CELL.y - 99)
 const COLUMNS := 6
 const DT := 1.0 / 60.0
@@ -108,6 +108,7 @@ func _run() -> void:
 	await _check_machine_movement(idle)
 	await _check_patrol_guard()
 	await _check_machine_facing()
+	await _check_tunghai_poses()
 	await _check_human_walk_cycles()
 	await _check_human_combat_poses()
 	await _check_human_defeat_spin()
@@ -163,7 +164,7 @@ func _check_attacks(idle: Image) -> Image:
 			"loader":
 				foe.pose = "throw"
 				foe._pose_time = Station.BOX_INTERVAL
-			"dash", "skater", "tow", "gurney", "courier":
+			"dash", "skater", "tow", "gurney", "courier", "float_dash":
 				foe.pose = "charge"
 				foe._pose_time = Combat.charge_time(foe)
 			"broadcast":
@@ -548,7 +549,7 @@ func _check_machine_movement(idle: Image) -> void:
 		for i in _keys.size():
 			var key: String = _keys[i]
 			var foe: Combat.Fighter = _cases[key]
-			if foe.kind < Station.CART_KIND:
+			if foe.kind < Station.CART_KIND or foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
 				continue
 			var feet := _cell(i) + CELL_FEET
 			var changed := _wheel_changes(first, later, feet)
@@ -565,6 +566,53 @@ func _check_machine_movement(idle: Image) -> void:
 			"%s moves rolling parts independently of its chassis (%d changed pixels)" % [key, wheel_changes[key]])
 		_expect(not wheel_offsets.has(key), "%s stays grounded while moving (wheel offset %d px)" % [key, wheel_offsets.get(key, 0)])
 		_expect(not blocked_bars.has(key), "%s leaves space for its health bar while moving" % key)
+
+
+func _check_tunghai_poses() -> void:
+	var original_size := _viewport.size
+	_viewport.size = CELL
+	var feet := Vector2(CELL_FEET)
+	_human_foe = Combat.Fighter.new(feet, 175, Station.GHOST_KIND, 1, "float_dash")
+	_human_foe.pose = "walk"
+	_time = PI / 8
+	var high := _shoe_row(await _image())
+	_time = 3 * PI / 8
+	var low := _shoe_row(await _image())
+	_expect(high > 0 and high + 10 <= low and low < CELL_FEET.y - 3,
+		"the student floats above her shadow and changes altitude")
+	_human_foe.pose = "wait"
+	var kneeling := await _image()
+	_time = PI / 8
+	_expect(absi(_shoe_row(kneeling) - CELL_FEET.y) <= 5 and kneeling.get_data() == (await _image()).get_data(),
+		"the student settles on the bridge and stops hovering during dialogue")
+
+	_human_foe = Combat.Fighter.new(feet, 108, Station.KIOSK_KIND, 1, "paper")
+	_human_foe.pose = "warn"
+	for remaining in [0.62, 0.12]:
+		_human_foe._pose_time = remaining
+		_human_foe.street_move = "paper"
+		var lash := await _image()
+		_human_foe.street_move = "ram"
+		var ram := await _image()
+		_expect(_masks_differ(_body_mask(lash), _body_mask(ram)),
+			"kiosk lash and ram have distinct wind-up silhouettes at %.2f s remaining" % remaining)
+	var poses := {}
+	for pose in ["idle", "entry", "walk", "warn", "punch", "charge", "hurt", "defeated"]:
+		_human_foe.pose = pose
+		_human_foe.street_move = "ram" if pose == "charge" else "paper"
+		_human_foe._pose_time = 0.12
+		_defeat = pose == "defeated"
+		_time = 0.5
+		var image := await _image()
+		var body := image.get_region(Rect2i(0, 0, CELL.x, CELL_FEET.y - 14))
+		_expect(body.get_used_rect().size.y > 70 and not poses.has(hash(body.get_data())),
+			"kiosk shows a distinct full-body %s pose" % pose)
+		poses[hash(body.get_data())] = true
+		if pose == "walk":
+			_expect(absi(_shoe_row(image) - CELL_FEET.y) <= 8, "the sliding kiosk keeps its wheels on the street")
+	_defeat = false
+	_human_foe = null
+	_viewport.size = original_size
 
 
 func _wheel_changes(first: Image, later: Image, feet: Vector2i) -> int:
@@ -1036,11 +1084,12 @@ func _check_machine_surfaces(image: Image, pose: String, min_alpha := 0.9) -> vo
 		if foe.kind < Station.LOADER_KIND:
 			continue
 		_expect(_material_shades(image.get_region(_portrait(i)), min_alpha) >= 160,
-			"%s renders shaded machine surfaces during %s" % [_keys[i], pose])
+			"%s renders shaded surfaces during %s" % [_keys[i], pose])
 		if pose != "defeat":
 			var feet := _cell(i) + CELL_FEET
 			# The gameplay health bar occupies these coordinates above the machine.
-			var bar := image.get_region(Rect2i(feet + Vector2i(-39, -159), Vector2i(78, 11)))
+			var height := 230 if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND] else 159
+			var bar := image.get_region(Rect2i(feet + Vector2i(-39, -height), Vector2i(78, 11)))
 			_expect(bar.get_used_rect().size == Vector2i.ZERO,
 				"%s leaves its health bar clear during %s" % [_keys[i], pose])
 
@@ -1159,6 +1208,10 @@ func _check_clear_windup_floor() -> void:
 			moves.append("riposte")
 		if style == "tow":
 			moves.append("return")
+		if kind == Station.KIOSK_KIND:
+			moves.append("ram")
+		if kind == Station.GHOST_KIND:
+			moves.append("sweep")
 		for move: String in moves:
 			_floor_foe.rush_return = move == "return"
 			_floor_foe._rush_lane = 165.0
@@ -1224,7 +1277,10 @@ func _draw_mobs() -> void:
 		var stop := 1 if foe._style == "kingpin" else -1
 		if foe.kind == Station.STALL_KIND:
 			stop = _stall_stop
-		if _defeat:
+		if _defeat and foe.kind == Station.GHOST_KIND:
+			foe.pose = "wait"
+			StreetEnemiesView.draw_enemy(_canvas, feet, foe, _time)
+		elif _defeat:
 			_station_view.reset()
 			_station_view.defeat(feet, foe.kind, -foe.facing, foe._style, foe.elite, stop)
 			_station_view.tick(0.06)

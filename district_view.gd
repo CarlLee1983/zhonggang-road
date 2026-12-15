@@ -1,6 +1,8 @@
 extends RefCounted
 
+const TunghaiView = preload("res://tunghai_view.gd")
 const Station := preload("res://station.gd")
+const Route := preload("res://route.gd")
 const SOGO := preload("res://assets/sogo-night.png")
 const REST := preload("res://assets/dinghecuo-night.png")
 const LANDMARKS := [
@@ -57,6 +59,10 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnig
 
 static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: float) -> void:
 	var offset := roundf(left)
+	if stage == Route.BRIDGE_STAGE:
+		TunghaiView.draw_bridge(canvas, offset)
+		_reflections(canvas, Rect2(805 - offset, 402, 155, 62), Color("79ffff"), elapsed)
+		return
 	var backdrop: Texture2D = PANORAMAS[stage]
 	canvas.draw_set_transform(Vector2(-offset, 0))
 	if stage == Station.MUSEUM_PLAZA_STOP:

@@ -1588,7 +1588,7 @@ func _test_full_campaign() -> bool:
 	var game := Combat.new()
 	var rest_stages := [2, 5, 8, 11, 14, 17, 20, 23, 26]
 	var boss_stages := [3, 6, 9, 12, 15, 18, 21, 24, 27]
-	for stage in [0, 1, 2, 3, 4, 5, 28, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 29, 25, 26, 27]:
+	for stage in [0, 1, 2, 3, 4, 5, 28, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 30, 18, 19, 20, 21, 22, 23, 24, 29, 25, 26, 27]:
 		_expect(game.stage == stage and game.hero.hp > 0, "the campaign reaches stop %d alive" % stage)
 		if game.stage != stage:
 			return false
@@ -1615,6 +1615,12 @@ func _test_full_campaign() -> bool:
 				return false
 			var entry_cash := game.cash
 			_fight_encounter(game, false, boss)
+			if stage == 30:
+				if game.state != "dialogue" or not game.has_ticket:
+					_expect(false, "the no-shopping campaign reaches the bridge choice with the one-way ticket")
+					return false
+				game.answer_ghost(true)
+				_expect(game.has_photo and game.cash == entry_cash, "the ghost leaves a photo without a cash reward")
 			var outcome := "won" if stage == 27 else "clear"
 			_expect(game.state == outcome and game.hero.hp > 0, "stop %d can be defeated without shopping (%s at %d HP)" % [stage, game.state, game.hero.hp])
 			if game.state != outcome:

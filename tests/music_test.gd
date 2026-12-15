@@ -22,6 +22,7 @@ const ROUTE_MUSIC := [
 	["captain", "rapid5", 64, 68], ["port_gate", "cyberpunk_city", 64, 68],
 	["warehouse", "chinatown", 6, 10], ["crane", "rapid5", 72, 76],
 	["museum_plaza", "battle_fun", 16, 20], ["outlet", "cyberpunk_city", 56, 60],
+	["tunghai_market", "cyberpunk_city", 40, 44],
 ]
 const BAR_TOLERANCE_SECONDS := 0.15
 const BPM := {"battle_fun": 148.0, "cyberpunk_city": 138.0, "chinatown": 132.0, "rapid5": 180.0}
@@ -52,8 +53,8 @@ func _test_route_music() -> void:
 	var music := sound.get_node("Music") as AudioStreamPlayer
 	var ambience := sound.get_node("Ambience") as AudioStreamPlayer
 	var previous_scores: Array[AudioStreamSynchronized] = []
-	_expect(Route.ORDER.size() == 30 and Route.STOPS.size() == ROUTE_MUSIC.size(),
-		"the music map covers all 30 stops on the actual route")
+	_expect(Route.ORDER.size() == 31 and Route.STOPS.size() == ROUTE_MUSIC.size(),
+		"the music map covers all 31 stops on the actual route")
 	for id: int in Route.ORDER:
 		var stop: Dictionary = Route.STOPS[id]
 		var expected: Array = ROUTE_MUSIC[id]
@@ -124,17 +125,21 @@ func _test_street_mix(sound: Node, music: AudioStreamPlayer, score: AudioStreamS
 	_expect(score.get_sync_stream_volume(0) > master_trim_db - 4.0
 		and score.get_sync_stream_volume(0) < master_trim_db, "%s ramps the score when a wave enters" % location)
 	sound.set_street_mix(true, 0, 1.0, 0.5, false, wave_count)
-	_expect(score.get_sync_stream_volume(0) == master_trim_db and score.get_sync_stream_volume(1) == -14.0,
-		"%s adds light first-wave rhythm" % location)
+	_expect(score.get_sync_stream_volume(0) == master_trim_db and score.get_sync_stream_volume(1) == (0.0 if wave_count == 1 else -14.0),
+		"%s plays final-wave rhythm immediately only for a solo wave" % location)
 	sound.set_street_mix(false, 1, 1.0, 0.5, false, wave_count)
 	_expect(score.get_sync_stream_volume(0) == master_trim_db - 4.0 and score.get_sync_stream_volume(1) == -80.0,
 		"%s returns to the walking mix between waves" % location)
-	sound.set_street_mix(true, wave_count - 2, 0.25, 0.5, false, wave_count)
-	_expect(score.get_sync_stream_volume(1) == -8.0 and score.get_sync_stream_volume(2) == -80.0,
-		"%s builds rhythm and keeps the pulse quiet at 25%% HP" % location)
-	sound.set_street_mix(true, wave_count - 2, 0.24, 0.5, true, wave_count)
-	_expect(score.get_sync_stream_volume(1) == 0.0 and score.get_sync_stream_volume(2) == 0.0,
-		"%s builds to full rhythm for an elite and adds the low-health pulse" % location)
+	if wave_count > 1:
+		sound.set_street_mix(true, wave_count - 2, 0.25, 0.5, false, wave_count)
+		_expect(score.get_sync_stream_volume(1) == -8.0 and score.get_sync_stream_volume(2) == -80.0,
+			"%s builds rhythm and keeps the pulse quiet at 25%% HP" % location)
+		sound.set_street_mix(true, wave_count - 2, 0.24, 0.5, true, wave_count)
+		_expect(score.get_sync_stream_volume(1) == 0.0 and score.get_sync_stream_volume(2) == 0.0,
+			"%s builds to full rhythm for an elite and adds the low-health pulse" % location)
+	else:
+		sound.set_street_mix(true, 0, 0.24, 0.5, false, wave_count)
+		_expect(score.get_sync_stream_volume(2) == 0.0, "the bridge duel adds the low-health pulse")
 	sound.set_street_mix(true, wave_count - 1, 0.30, 0.5, false, wave_count)
 	_expect(score.get_sync_stream_volume(1) == 0.0 and score.get_sync_stream_volume(2) == 0.0,
 		"%s reaches full rhythm on wave %d and sustains the pulse at 30%% HP" % [location, wave_count])
@@ -244,6 +249,12 @@ func _test_boss_cues() -> void:
 		await create_timer(0.10).timeout
 		var playback := music.get_stream_playback()
 		var position := music.get_playback_position()
+		if id == 18:
+			for move in ["jab", "counter", "horn_charge", "hundred_fists"]:
+				var key := "chapter_boss_" + String(move)
+				var bell := sound.get_node_or_null(key) as AudioStreamPlayer
+				sound.cue(key)
+				_expect(bell != null and bell.playing and bell.bus == &"Combat", move + " has an audible warning")
 		if WARNINGS.has(location):
 			var warning := sound.get_node(WARNINGS[location]) as AudioStreamPlayer
 			sound.cue(String(warning.name))

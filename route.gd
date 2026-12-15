@@ -8,12 +8,13 @@ const TITLES := [
 ]
 
 # STOPS is indexed by stable stage ID. ORDER is the order players visit.
+const BRIDGE_STAGE := 30
 const ORDER := [
 	0, 1, 2, 3, 4, 5, 28, 6,
 	7, 8, 9,
 	10, 11, 12,
 	13, 14, 15,
-	16, 17, 18,
+	16, 17, BRIDGE_STAGE, 18,
 	19, 20, 21,
 	22, 23, 24,
 	29, 25, 26, 27,
@@ -41,9 +42,9 @@ const STOPS := [
 	{"name": "朝馬路口", "chapter": 4, "number": 2, "type": "rest", "boss": "", "line": "阿豪：車票背面畫著交流道，是阿凱的筆跡！"},
 	{"name": "台中交流道", "chapter": 4, "number": 3, "type": "boss", "boss": "中港路大塞獸", "line": "阿豪：這些車怎麼全往我這邊衝？"},
 
-	{"name": "澄清醫院", "chapter": 5, "number": 1, "type": "fight", "boss": "", "line": "搬貨機擋住急診車道，先讓救護車過。"},
+	{"name": "澄清醫院", "chapter": 5, "number": 1, "type": "fight", "boss": "", "line": "午夜廣播：請零號病人到零號診間。", "clear_line": "掛號機吐出一張紙，背面寫著女鬼橋。"},
 	{"name": "台中榮總", "chapter": 5, "number": 2, "type": "rest", "boss": "", "line": "阿凱傳來語音：我在車上，要往海邊了。"},
-	{"name": "東海大學", "chapter": 5, "number": 3, "type": "boss", "boss": "蒙面拳師", "line": "拳師：貨車抄了上大肚山的小路。"},
+	{"name": "東海大學", "chapter": 5, "number": 4, "type": "boss", "boss": "東海乳牛學長", "line": "學長：那台貨車剛轉進東海商圈！"},
 
 	{"name": "東海商圈", "chapter": 6, "number": 1, "type": "fight", "boss": "", "line": "巷裡散了一地紙箱，綁帶拖出一道車痕。"},
 	{"name": "都會公園", "chapter": 6, "number": 2, "type": "rest", "boss": "", "line": "阿豪在欄杆邊看見港口的吊臂亮了。"},
@@ -59,6 +60,7 @@ const STOPS := [
 
 	{"name": "科博館前廣場", "chapter": 1, "number": 7, "type": "fight", "music": "museum_plaza", "boss": "", "line": "水運儀象臺的報時木人，怎麼跑到廣場上了？"},
 	{"name": "三井Outlet", "chapter": 8, "number": 1, "type": "fight", "music": "outlet", "boss": "", "line": "顧客四散，踩輪鞋的人追著港區貨車。"},
+	{"name": "女鬼橋", "chapter": 5, "number": 3, "type": "fight", "music": "bridge", "boss": "", "line": "女鬼學姊：末班車……還會來嗎？", "clear_line": "學姊讓開了。橋那頭就是東海大學。"},
 ]
 
 

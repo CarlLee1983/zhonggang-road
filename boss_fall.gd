@@ -8,6 +8,7 @@ const GOLD := Color("f5bf59")
 const BRIGHT := Color("fff1b0")
 const INK := Color("241c2a")
 const NightView = preload("res://night_view.gd")
+const TunghaiView = preload("res://tunghai_view.gd")
 const ChaomaView = preload("res://chaoma_view.gd")
 const SeventhView = preload("res://seventh_view.gd")
 const BossView = preload("res://boss_view.gd")
@@ -20,8 +21,6 @@ const BODIES := {
 		Vector2(-122, -148), Vector2(-76, -230), Vector2(-28, -252), Vector2(-7, -250), Vector2(69, -176), Vector2(113, -18), Vector2(111, -7), Vector2(-50, -1), Vector2(-78, -5), Vector2(-118, -49)]],
 	9: [NightView.SHEETS[1], NightView.FRAMES[3][7][0], NightView.FRAMES[3][7][1], [
 		Vector2(-82, -18), Vector2(-61, -104), Vector2(-15, -145), Vector2(28, -151), Vector2(65, -127), Vector2(63, -58), Vector2(83, -10), Vector2(76, -2), Vector2(-65, -1)]],
-	18: [BossView.SHEETS[18], Rect2(1134, 940, 200, 196), Rect2(-122.0, -196.0, 200.0, 196.0), [
-		Vector2(-122, -112), Vector2(-82, -170), Vector2(-62, -186), Vector2(-48, -192), Vector2(-32, -196), Vector2(55, -142), Vector2(61, -134), Vector2(77, -14), Vector2(75, -1), Vector2(-78, -3)]],
 	21: [BossView.SHEETS[21], Rect2(1130, 930, 208, 206), Rect2(-126.0, -206.0, 208.0, 206.0), [
 		Vector2(-126, -108), Vector2(-116, -168), Vector2(-84, -198), Vector2(-49, -206), Vector2(-7, -182), Vector2(57, -140), Vector2(65, -126), Vector2(81, -3), Vector2(-68, -1), Vector2(-110, -37)]],
 	24: [BossView.SHEETS[24], Rect2(1145, 932, 190, 204), Rect2(-111.0, -204.0, 190.0, 204.0), [
@@ -41,11 +40,17 @@ static func draw(canvas: CanvasItem, stage: int, feet: Vector2, facing: int, dir
 	if stage == 12:
 		_settle_swan(canvas, feet, facing, time)
 		return
-	if stage == 15:
+	if stage in [15, 18]:
 		var recoil := direction * 112.0 * smoothstep(0.0, IMPACT, time)
-		var center := Vector2(clampf(feet.x + recoil, 196, 1084), feet.y)
+		var margin := 196.0 if stage == 15 else 125.0
+		var center := Vector2(clampf(feet.x + recoil, margin, 1280.0 - margin), feet.y)
 		_landing_dust(canvas, center, direction, time - IMPACT)
-		ChaomaView.draw(canvas, center, facing, 4, 7 if time < IMPACT else 8, Color.WHITE.lerp(GOLD, fade(time)))
+		var frame := 7 if time < IMPACT else 8
+		var tint := Color.WHITE.lerp(GOLD, fade(time))
+		if stage == 18:
+			TunghaiView.draw(canvas, TunghaiView.COW, frame, center, facing, tint)
+		else:
+			ChaomaView.draw(canvas, center, facing, 4, frame, tint)
 		_motes(canvas, center, -170, 170, time - 1.14)
 		return
 	if not BODIES.has(stage):

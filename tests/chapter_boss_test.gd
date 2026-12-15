@@ -6,7 +6,7 @@ const FRAME := 1.0 / 60.0
 const CASES := {
 	12: {"peck": 78, "wing_guard": 179, "low_rush": 340, "rampage": 210},
 	15: {"heavy_slam": 78, "double_slam": 153, "traffic_charge": 340, "gridlock": 210},
-	18: {"jab": 78, "counter": 145, "straight": 225, "hundred_fists": 210},
+	18: {"jab": 78, "counter": 145, "horn_charge": 340, "hundred_fists": 210},
 	21: {"wind_blade": 78, "tornado": 164, "gust": 340, "turbulence": 210},
 	24: {"oar_sweep": 78, "anchor": 195, "geyser": 340, "tidal_wave": 210},
 	27: {"arm_sweep": 78, "container_drop": 195, "hook": 478, "twin_containers": 226, "collapse": 210, "conveyor": 406},
@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_wing_return()
 	_beak_reach()
 	_phase_lock()
+	_horn_charge()
 	_counter_guard()
 	_hurt_protection()
 	_pressure()
@@ -218,21 +219,47 @@ func _phase_lock() -> void:
 		expect(battle.tier == sample[3], "%s changes tier after recovery" % sample[1])
 
 
+func _horn_charge() -> void:
+	for facing: int in [-1, 1]:
+		for sidestep: bool in [false, true]:
+			var game := enter_boss(18)
+			var bull := game.enemies[0]
+			bull.pos = Vector2(680, 600)
+			game.hero.pos = bull.pos + Vector2(340 * facing, 0)
+			var battle := game.chapter_boss
+			tick(game)
+			expect(battle.move == "horn_charge" and battle.duration() >= 0.7, "the bull lowers its horns before charging")
+			if sidestep:
+				game.hero.pos.y += 48
+			await_phase(game, "active")
+			expect(game.hero.hp == 100, "the horns cannot hit across the arena")
+			while battle.phase == "active" and game.hero.hp == 100:
+				tick(game)
+			if sidestep:
+				expect(game.hero.hp == 100 and bull.pos.y == 600 and battle.result == "dodge",
+					"the bull stays in its lane when the hero steps aside")
+			else:
+				expect(game.hero.hp < 100 and absf(game.hero.pos.x - bull.pos.x) <= 165,
+					"the bull must reach the hero to land its shoulder hit")
+			await_phase(game, "recover")
+			expect(battle.duration() >= 0.9 and battle.damage_taken(24) == 24, "the charge leaves an opening")
+
+
 func _counter_guard() -> void:
 	var game := _start_move(18, "counter")
 	await_phase(game, "recover")
-	expect(game.hero.hp == 100, "standing still lures the guarded boxer into a whiff")
+	expect(game.hero.hp == 100, "standing still lures the guarded bull into a whiff")
 
 	game = _start_move(18, "counter", 133.0)
 	var boss := game.enemies[0]
 	var health := boss.hp
 	game.step(FRAME, Vector2.ZERO, false, true, false)
-	expect(boss.hp == health, "attacking the guard does not damage the boxer")
+	expect(boss.hp == health, "attacking the guard does not damage the bull")
 	await_phase(game, "recover")
 	expect(game.hero.hp == 79, "attacking the guard triggers the announced retaliation")
 	game.hero.pos = boss.pos - Vector2(105, 0)
 	game.step(FRAME, Vector2.ZERO, false, true, false)
-	expect(boss.hp == health - 24, "the exposed boxer takes full damage after retaliation")
+	expect(boss.hp == health - 24, "the exposed bull takes full damage after retaliation")
 
 
 func _hurt_protection() -> void:
@@ -308,7 +335,7 @@ func _timing_and_clearance() -> void:
 
 
 func _retry() -> void:
-	for stage: int in [12, 15, 27]:
+	for stage: int in [12, 15, 18, 27]:
 		var game := enter_boss(stage)
 		var full := game.enemies[0].max_hp
 		game.enemies[0].hp = floori(full * 0.25)
@@ -386,9 +413,9 @@ func _start_move(stage: int, move: String, distance := -1.0) -> Combat:
 
 func enter_boss(stage: int) -> Combat:
 	var game := Combat.new()
-	# Enter from the shop exit so combat initializes the boss and its retry snapshot.
-	game.stage = stage - 1
-	game.state = "rest"
+	# Enter from the previous stop so combat initializes the boss and its retry snapshot.
+	game.stage = Combat.Route.ORDER[Combat.Route.ORDER.find(stage) - 1]
+	game.state = "rest" if Combat.Route.STOPS[game.stage].type == "rest" else "clear"
 	game.station = null
 	game.hero.pos.x = Combat.EXIT_X
 	game.step(FRAME, Vector2.RIGHT, false, false, false)

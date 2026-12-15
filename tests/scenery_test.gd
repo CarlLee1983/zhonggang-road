@@ -74,7 +74,7 @@ func _run() -> void:
 			_left = 76
 			_expect(_covered(await _image()), "%s covers the fixed arena with hit shake" % stop_name)
 	await _check_elite_entry()
-	print("Scenery: original city hall, 20 other stops, 8 continuous streets with backtracking and elite entry, %d failures" % _failures)
+	print("Scenery: original city hall, 21 other stops, 9 continuous streets with backtracking and elite entry, %d failures" % _failures)
 	quit(int(_failures > 0))
 
 

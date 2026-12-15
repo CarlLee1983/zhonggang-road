@@ -1,5 +1,6 @@
 extends Node2D
 
+const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
 const ChaomaView = preload("res://chaoma_view.gd")
 const Traffic = preload("res://chaoma_traffic.gd")
@@ -123,6 +124,7 @@ var boss_hit_flash: bool:
 		return boss_hit_direction == 0 and impact > 0.08
 var transition := 0.0
 var wait_for_release := false
+var _photo_exchange := -1.0
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
 var _punch_hold := 0.0
 var _special_hold := -1.0
@@ -273,7 +275,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if game.team_time >= 0.0 or game.super_time >= 0.0 or _attack_tap == "special":
 		return
-	if paused or wait_for_release or shopping or finish != null:
+	if paused or wait_for_release or shopping or finish != null or game.state == "dialogue":
 		return
 	if intro != null and intro.time < BossIntro.FIGHT:
 		return
@@ -402,13 +404,17 @@ func _physics_process(dt: float) -> void:
 	var pause_requested := Input.is_action_just_pressed("pause_game")
 	if not shopping or paused:
 		pause_requested = pause_requested or Input.is_action_just_pressed("back")
-	if pause_requested and (paused or finish != null or game.state in ["fight", "clear", "rest"]):
+	if pause_requested and (paused or finish != null or game.state in ["fight", "clear", "rest", "dialogue"]):
 		paused = not paused
 		_reset_combat_input()
 		sound.set_paused(paused)
 		return
 	if paused:
 		_adjust_volume()
+		return
+	if game.state == "dialogue":
+		run_time += dt
+		_step_ghost_dialogue(dt)
 		return
 	if intro != null:
 		if intro.time < BossIntro.FIGHT and Input.is_action_just_pressed("interact"):
@@ -446,9 +452,8 @@ func _physics_process(dt: float) -> void:
 			finish = null
 		return
 	if wait_for_release:
-		for action in ["west", "east", "north", "south", "punch", "kick", "hop", "special", "grab", "guard"]:
-			if Input.is_action_pressed(action):
-				return
+		if _combat_key_held():
+			return
 		wait_for_release = false
 	if not _race_held.is_empty():
 		return
@@ -700,6 +705,8 @@ func _physics_process(dt: float) -> void:
 					or (stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
 				sound.cue("station_warn")
 			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast"]:
+				if enemy.kind == Station.KIOSK_KIND and enemy.street_move == "paper":
+					station_view.print_slip(enemy.pos, enemy.facing)
 				sound.cue("street_pulse" if enemy.pose in ["pulse", "broadcast"] else "station_whoosh")
 				if enemy.pose in ["pulse", "canopy"] and enemy._charge_dodged:
 					station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
@@ -778,6 +785,13 @@ func _physics_process(dt: float) -> void:
 		_set_scene_music()
 	if previous != game.state and game.state == "lost":
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
+	if game.state == "dialogue":
+		_photo_exchange = -1.0
+		_reset_combat_input()
+		impact = 0.0
+		hit_stop = 0.0
+		_teammates.clear()
+		return
 	if previous != game.state and game.state != "fight":
 		if game.station != null and game.state == "clear":
 			sound.cue("station_won")
@@ -833,6 +847,32 @@ func _physics_process(dt: float) -> void:
 		pan_step = maxf(0.0, game.hero.pos.x - previous_x - 66.0 * dt)
 	var pan := move_toward(camera_x, follow, pan_step)
 	camera_x = game.station.keep_hero_visible(pan, game.hero.pos.x)
+
+
+func _combat_key_held() -> bool:
+	for action in ["west", "east", "north", "south", "punch", "kick", "hop", "special", "grab", "guard"]:
+		if Input.is_action_pressed(action):
+			return true
+	return false
+
+
+func _step_ghost_dialogue(dt: float) -> void:
+	if _photo_exchange >= 0.0:
+		_photo_exchange += dt
+		if _photo_exchange < 3.0:
+			return
+		game.answer_ghost(true)
+	elif Input.is_action_just_pressed("item2"):
+		game.answer_ghost(false)
+	elif game.has_ticket and Input.is_action_just_pressed("item1"):
+		_photo_exchange = 0.0
+		return
+	else:
+		return
+	_photo_exchange = -1.0
+	wait_for_release = _combat_key_held()
+	sound.cue("station_won")
+
 
 func _clear_intro() -> void:
 	intro = null
@@ -1186,6 +1226,8 @@ func _draw_scenery() -> void:
 			DistrictView.draw(scenery, game.stage, left, elapsed, game.station.midnight, elapsed - _midnight_start)
 		else:
 			station_view.street(scenery, left, elapsed, game.stage)
+			if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:
+				scenery.draw_rect(Rect2(0, 0, 1280, 720), Color("16134470"))
 		if game.station.coach_time >= 0.0:
 			station_view.draw_coach(scenery, game.station, left, game.hero.pos.x)
 		for enemy: Combat.Fighter in game.enemies:
@@ -1343,6 +1385,11 @@ func _draw() -> void:
 		if paused:
 			_center("P  繼續", 688, 22, MINT)
 		return
+	if game.state == "dialogue":
+		_draw_ghost_dialogue()
+		if paused:
+			_overlay(Route.STOPS[game.stage])
+		return
 	if intro != null and intro.time < BossIntro.FIGHT:
 		_draw_intro()
 		return
@@ -1435,6 +1482,8 @@ func _draw() -> void:
 			var night_stall := StationView.NightStallView.applies(game.stage, fighter.kind)
 			var tall := speaker or night_stall or StationView.StationCartView.applies(game.stage, fighter.kind)
 			var bar := feet + Vector2(-39, -192 if tall else -159)
+			if fighter.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
+				bar.y = feet.y - 230
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
 			if fighter.boost_time > 0.0:
@@ -1560,6 +1609,7 @@ func _draw() -> void:
 		var corner := Vector2(clampf(anchor.x - offset.x - width / 2, 8, 1272 - width), anchor.y + 17).round()
 		draw_rect(Rect2(corner, Vector2(width, 32)), INK)
 		_label(prompt, corner + Vector2(9, 23), 20, GOLD)
+	station_view.draw_slip(self, offset.x)
 	_throw_fx.draw(self, font, offset)
 	if finish != null:
 		finish.draw(self, font, spark - Vector2(roundf(camera_x) - shake, 0))
@@ -1797,7 +1847,43 @@ func _draw_rating() -> void:
 		draw_rect(Rect2(938, 155, roundf(108 * timer), 5), tint)
 
 
+func _draw_ghost_dialogue() -> void:
+	# Stage the exchange apart even when the last attack landed at point-blank range.
+	draw_rect(Rect2(0, 0, 1280, 720), Color("090c2355"))
+	var hero := Combat.Fighter.new(Vector2(432, 551), 1, 0, 1)
+	HeroView.draw_hero(self, hero.pos, hero, elapsed)
+	var t := _photo_exchange
+	var pose := 6 if t < 0.55 else (7 if t < 1.5 else 8)
+	var feet := Vector2(843, 551)
+	draw_set_transform(feet, 0, Vector2(1, 0.16))
+	draw_circle(Vector2.ZERO, 65, Color("15112699"))
+	draw_set_transform(Vector2.ZERO)
+	TunghaiView.draw(self, TunghaiView.GHOST, pose, feet, -1)
+	draw_rect(Rect2(291, 91, 698, 100), Color("10152bf0"))
+	draw_rect(Rect2(291, 91, 6, 100), MINT)
+	if t < 0:
+		_center("女鬼學姊　「末班車……還會來嗎？」", 130, 26)
+		var choices := "2　直接通過"
+		if game.has_ticket:
+			choices = "1　妳是不是在等人？　　　" + choices
+			TunghaiView.draw(self, TunghaiView.PROPS, 0, Vector2(640, 314), 1)
+		_center(choices, 172, 24, GOLD)
+	else:
+		_center("阿豪　「妳是不是在等人？」", 130, 26, GOLD)
+		if t >= 1.5:
+			_center("女鬼學姊　「請幫我收好這張照片。」", 172, 24)
+		var frame := 1 if t < 0.22 else 2
+		if t >= 1.85:
+			frame = 3 if t < 2.1 else (4 if t < 2.32 else 5)
+		if t < 0.85 or t >= 1.85:
+			TunghaiView.draw(self, TunghaiView.PROPS, frame, Vector2(640, 314), 1)
+
+
 func _boss_lane_hint() -> String:
+	if game.stage == 18 and game.chapter_boss != null and game.chapter_boss.phase == "warn":
+		match game.chapter_boss.move:
+			"horn_charge": return "牛角衝撞 ↑↓ 換線"
+			"counter": return "架防　停手"
 	if game.market != null and game.market.move == "tornado" and game.market.phase in ["warn", "active"]:
 		var danger := game.market.live_zone()
 		if not danger.has_point(game.hero.pos):
@@ -1955,6 +2041,9 @@ func _old_city_notice() -> String:
 		return "喂？港口那批貨，今晚就走。"
 	if game.state == "clear":
 		match game.stage:
+			16: return Route.STOPS[16].clear_line
+			Route.BRIDGE_STAGE:
+				return "收到學姊的泛黃照片。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
 			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？"
 			4: return "銀幕亮了。黑白電影裡，阿凱站在一座大鐘下。"
 			Station.MUSEUM_PLAZA_STOP: return "大將敲完最後一響。館裡傳來一聲低吼……"
@@ -1963,6 +2052,14 @@ func _old_city_notice() -> String:
 		return ""
 	var names := PackedStringArray()
 	for foe in game.enemies:
+		if foe.kind == Station.KIOSK_KIND:
+			if foe.pose == "warn":
+				return "怨念掛號機　衝撞！上下閃開" if foe.street_move == "ram" else "怨念掛號機　甩紙帶！退後"
+			return "午夜零號診間　怨念掛號機"
+		if foe.kind == Station.GHOST_KIND:
+			if foe.pose == "warn":
+				return "女鬼學姊　飛撲！上下閃開" if foe.street_move == "float_dash" else "女鬼學姊　橫掃！退後"
+			return "女鬼學姊"
 		match foe.old_city:
 			"ghost_driver":
 				if foe.pose == "warn":
@@ -2053,6 +2150,11 @@ func _draw_station_progress() -> void:
 	# The special title occupies the street hint row during the cinematic.
 	if game.team_time >= 0.0 or game.super_time >= 0.0:
 		return
+	if game.stage == Station.CHAOMA_STOP and progress.ticket_time >= 1.0:
+		var frame := 0 if progress.ticket_time < 1.55 else (1 if progress.ticket_time < 1.83 else 2)
+		TunghaiView.draw(self, TunghaiView.PROPS, frame, Vector2(640, 298), 1)
+	elif game.stage == 16 and game.state == "clear":
+		TunghaiView.draw(self, TunghaiView.PROPS, 6, Vector2(640, 277), 1)
 	var notice := _old_city_notice()
 	if progress.phone_phase != "":
 		_draw_phone_call(notice)

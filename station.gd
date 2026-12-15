@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Route = preload("res://route.gd")
+
 const START_X := 300.0
 const EXIT_X := START_X + 1920.0
 const LONG_EXIT_X := START_X + 2880.0
@@ -22,6 +24,8 @@ const COURIER_KIND := 12
 const BROADCAST_KIND := 13
 const CONTAINER_KIND := 14
 const PEARL_KIND := 15
+const KIOSK_KIND := 16
+const GHOST_KIND := 17
 const BOOST_RADIUS := 245.0
 const BOOST_TIME := 3.4
 const BROADCAST_RADII := Vector2(145.0, 68.0)
@@ -184,6 +188,7 @@ const MUSEUM_PLAZA_WAVES := [
 # Each later street opens with a solo introduction. Roll bits keep split
 # reinforcements and rear arrivals tied to their original choices.
 const LOCAL_UNITS := {
+	"kiosk": [108, KIOSK_KIND, "paper"],
 	"ghost_driver": [99, 2, "dash"],
 	"pom": [54, 1, "pounce"], "guard": [82, 2, "shoulder"], "madam": [106, 2, "handbag"],
 	"patrol": [106, PATROL_KIND, "patrol"], "tow": [99, TOW_KIND, "tow"],
@@ -220,7 +225,7 @@ const LONG_LAYOUTS := {
 			{"landmark": "急診車道", "foes": ["tow", "melee"], "roll_bit": 0, "alternates": ["dash", "heavy"]},
 			{"landmark": "接駁廊道", "foes": ["loader"], "roll_bit": 1, "rear": true},
 			{"landmark": "醫院側門", "foes": ["heavy", "melee"], "roll_bit": 1, "alternates": ["patrol", "dash"]},
-			{"landmark": "救護車灣", "foes": ["gurney", "dash"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
+			{"landmark": "零號診間", "foes": ["kiosk", "dash"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
 		]},
 	19: {"intro": "暴走外送機", "local": "courier", "landmark": "夜間食街",
 		"groups": [
@@ -306,6 +311,13 @@ var _opened := false
 
 func _init(stop: int = 0, roll: int = 0) -> void:
 	stage = stop
+	if stop == Route.BRIDGE_STAGE:
+		world_right = 1560.0
+		exit_x = 1440.0
+		waves = [{"at": 760.0, "landmark": "女鬼橋", "intro": "女鬼學姊", "foes": [
+			[Vector2(1060, 600), 175, GHOST_KIND, "float_dash"],
+		]}]
+		return
 	if LONG_LAYOUTS.has(stop):
 		exit_x = LONG_EXIT_X
 		world_right = LONG_WORLD_RIGHT
@@ -328,7 +340,7 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 
 
 static func is_street(stop: int) -> bool:
-	return stop in [0, 1, 4, SOGO_STOP, MUSEUM_PLAZA_STOP] or LONG_LAYOUTS.has(stop)
+	return stop in [0, 1, 4, SOGO_STOP, MUSEUM_PLAZA_STOP, Route.BRIDGE_STAGE] or LONG_LAYOUTS.has(stop)
 
 
 func _long_waves(layout: Dictionary, roll: int) -> Array:

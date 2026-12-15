@@ -1,5 +1,6 @@
 extends RefCounted
 
+const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
 const MachineFx = preload("res://mob_machine_fx.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
@@ -17,6 +18,7 @@ const PlazaSpeakerView = preload("res://plaza_speaker_view.gd")
 const PlazaNightView = preload("res://plaza_night_view.gd")
 const StationHumansView = preload("res://station_humans_view.gd")
 const Station = preload("res://station.gd")
+const Route = preload("res://route.gd")
 const DistrictView = preload("res://district_view.gd")
 const STREET = preload("res://assets/station-street.png")
 const PLAZA = preload("res://assets/plaza-street.png")
@@ -38,6 +40,9 @@ var plaza_bouncer := PlazaBouncerView.new()
 var bursts: Array[Dictionary] = []
 var _phone_feet := Vector2.ZERO
 var _ticket_side := 0
+var _slip_time := 0.0
+var _slip_origin := Vector2.ZERO
+var _slip_direction := 1
 var _evade_time := 0.0
 var _evade_feet := Vector2.ZERO
 var _evade_direction := 1
@@ -47,6 +52,7 @@ func reset() -> void:
 	bursts.clear()
 	_phone_feet = Vector2.ZERO
 	_ticket_side = 0
+	_slip_time = 0.0
 	_evade_time = 0.0
 
 
@@ -60,6 +66,9 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 	if OldCityView.SHEETS.has(old_city):
 		bursts.append({"old_city": old_city, "feet": feet, "direction": direction,
 			"duration": OldCityView.DEFEAT_TIME, "age": 0.0})
+		return
+	if kind == Station.KIOSK_KIND:
+		bursts.append({"kind": kind, "feet": feet, "direction": direction, "duration": 1.25, "age": 0.0})
 		return
 	var station_human := StationHumansView.applies(stop, kind)
 	var station_cart := StationCartView.applies(stop, kind)
@@ -95,7 +104,24 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 		"feet": feet, "kind": kind, "direction": direction, "style": style, "elite": elite, "age": 0.0})
 
 
+func print_slip(feet: Vector2, facing: int) -> void:
+	_slip_time = 1.04
+	_slip_origin = feet
+	_slip_direction = facing
+
+
+func draw_slip(canvas: CanvasItem, left: float) -> void:
+	# Let the 0.22 s lash finish. The loose paper no longer follows the kiosk.
+	if _slip_time <= 0.0 or _slip_time > 0.82:
+		return
+	var age := 0.82 - _slip_time
+	var frame := 6 if age < 0.24 else (7 if age < 0.48 else 8)
+	var pos := _slip_origin + Vector2(_slip_direction * (138 + 88 * age) - left, -117 + 148 * age * age)
+	TunghaiView.draw(canvas, TunghaiView.PROPS, frame, pos, _slip_direction)
+
+
 func tick(dt: float) -> void:
+	_slip_time = maxf(0.0, _slip_time - dt)
 	_evade_time = maxf(0.0, _evade_time - dt)
 	for i in range(bursts.size() - 1, -1, -1):
 		bursts[i].age += dt
@@ -104,7 +130,7 @@ func tick(dt: float) -> void:
 
 
 func street(canvas: CanvasItem, offset: float, time: float, stop: int) -> void:
-	if DistrictView.PANORAMAS.has(stop):
+	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
 		DistrictView.draw_street(canvas, stop, offset, time)
 		return
 	var background: Texture2D = PLAZA if stop == 1 else (NIGHT if stop == 4 else STREET)
@@ -345,6 +371,9 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
+		StreetEnemiesView.draw_enemy(canvas, feet - Vector2(0, 96 * sin(PI * flight)), foe, 0.0)
+		return
 	if OldCityView.SHEETS.has(foe.old_city):
 		OldCityView.knockdown(canvas, feet, away, flight, foe.old_city)
 		return
@@ -435,6 +464,10 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.get("kind") == Station.KIOSK_KIND:
+			var tint := Color(Color.WHITE, 1.0 - smoothstep(0.95, burst.duration, burst.age))
+			TunghaiView.draw(canvas, TunghaiView.KIOSK, 7 if burst.age < 0.2 else 8, feet - Vector2(left, 0), -direction, tint)
+			continue
 		if burst.has("old_city"):
 			if phone_active and burst.old_city == "madam":
 				continue

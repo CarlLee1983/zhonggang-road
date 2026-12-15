@@ -20,6 +20,7 @@ const STREET_RESULTS := {
 	MITSUKOSHI: {"waves": 6, "foes": 14, "cash": 410},
 	13: {"waves": 6, "foes": 14, "cash": 410},
 	16: {"waves": 6, "foes": 14, "cash": 410},
+	Route.BRIDGE_STAGE: {"waves": 1, "foes": 0, "cash": 0},
 	19: {"waves": 8, "foes": 21, "cash": 470},
 	22: {"waves": 8, "foes": 20, "cash": 470},
 	OUTLET: {"waves": 8, "foes": 20, "cash": 420},
@@ -30,6 +31,8 @@ const LOCAL_ENEMIES := {
 	MUSEUM_PLAZA: ["mummy"],
 	MITSUKOSHI: ["skater"],
 	13: ["ghost_driver"],
+	16: ["paper"],
+	Route.BRIDGE_STAGE: ["float_dash"],
 	OUTLET: ["shopper", "skater"],
 }
 const STOP_AUDIO_KEYS := {
@@ -38,7 +41,7 @@ const STOP_AUDIO_KEYS := {
 	7: "sogo", 8: "dinghe", 9: "executive",
 	MITSUKOSHI: "mitsukoshi", 11: "top_city", 12: "skater",
 	13: "chaoma", 14: "chaoma_crossing", 15: "mechanic",
-	16: "chengching", 17: "veterans", 18: "boxer",
+	16: "chengching", 17: "veterans", Route.BRIDGE_STAGE: "tunghai_market", 18: "boxer",
 	19: "tunghai_market", 20: "metropolitan", 21: "wind_spirit",
 	22: "providence", 23: "shalu", 24: "captain",
 	OUTLET: "outlet", 25: "port_gate", 26: "warehouse", Route.FINAL_STAGE: "crane",
@@ -473,6 +476,19 @@ func _cross_interchange(main: Node) -> bool:
 		"keyboard lane changes avoid the taxis and truck and trigger the boss intro")
 
 
+func _answer_bridge(game: RefCounted, ask: bool) -> bool:
+	if not _expect(game.state == "dialogue" and game.has_ticket and not game.has_photo,
+			"the Chaoma ticket opens the bridge choice"):
+		return false
+	await _tap(KEY_1 if ask else KEY_2)
+	for frame in 210:
+		if game.state != "dialogue":
+			break
+		await physics_frame
+	return _expect(game.state == "clear" and game.has_photo == ask,
+		"only asking the ghost with 1 awards the photo, and either choice opens the exit")
+
+
 func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 	var game = main.game
 	await _tap(KEY_R)
@@ -480,8 +496,8 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 		return false
 	var music := main.sound.get_node("Music") as AudioStreamPlayer
 	_expect(not music.playing, "station music waits for the first input")
-	if not _expect(Route.ORDER.size() == 30 and Route.STOPS.size() == 30 and Route.TITLES.size() == 8,
-			"campaign has 30 stops across eight chapters"):
+	if not _expect(Route.ORDER.size() == 31 and Route.STOPS.size() == 31 and Route.TITLES.size() == 8,
+			"campaign has 31 stops across eight chapters"):
 		return false
 	var upgraded_chapter := 0
 	var expected_deaths := 0
@@ -524,7 +540,7 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 					"one set of paid upgrades per chapter at %s" % label):
 				return false
 			upgraded_chapter = stop.chapter
-			if (strategy == "general" and stage == 5) or (strategy == "growth" and stage == 26):
+			if (strategy == "general" and stage == 5) or (strategy == "growth" and stage in [17, 26]):
 				var cash_before_supplies: int = game.cash
 				await _tap(KEY_4)
 				await _tap(KEY_5)
@@ -573,7 +589,13 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 
 			var cash_before: int = game.cash
 			var defeated_before: int = game.enemies_defeated
+			if strategy == "growth" and stage == 18:
+				_expect(game.supply_attack_scale == 1.2 and game.supply_damage_scale == 0.8,
+					"both dishes from the veterans hospital are active on entering the university boss fight")
 			var seen_styles := await _fight(game, is_boss)
+			if stage == Route.BRIDGE_STAGE:
+				if not await _answer_bridge(game, strategy != "skill"):
+					return false
 			var expected := "won" if stage == Route.FINAL_STAGE else "clear"
 			if not _expect(game.state == expected and game.enemies.is_empty(),
 					"%s reaches %s (was %s, HP %d)" % [label, expected, game.state, game.hero.hp]):
@@ -592,8 +614,12 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 				_expect(game.cash == cash_before + 300 + bonus and game.enemies_defeated == defeated_before + 1,
 					"%s awards one defeat, boss cash and the grade bonus only at chapter end" % label)
 				expected_defeated += 1
-			_expect(game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
-				"%s consumes any active tactical dishes" % label)
+			if strategy == "growth" and stage == Route.BRIDGE_STAGE:
+				_expect(game.supply_attack_scale == 1.2 and game.supply_damage_scale == 0.8,
+					"the bridge dialogue preserves both tactical dishes")
+			else:
+				_expect(game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
+					"%s consumes any active tactical dishes" % label)
 			_report_stop("fight_clear", game)
 		if next_stage != -1:
 			var street = game.station if stage in [4, 7] else null
@@ -643,6 +669,7 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 	await _tap(KEY_R)
 	_expect(game.stage == 0 and game.state == "fight" and not game.started
 		and game.cash == 0 and game.attack_bonus == 0 and game.hero.hp == 100 and game.hero.max_hp == 100
+		and not game.has_ticket and not game.has_photo
 		and game.enemies_defeated == 0 and game.deaths == 0 and main.run_time == 0.0,
 		"R resets the campaign after final victory")
 	_report_stop("replay", game)

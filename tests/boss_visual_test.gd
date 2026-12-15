@@ -26,7 +26,7 @@ const PROPS := {
 }
 const PREVIEW := {
 	3: "roundhouse", 6: "tail", 9: "briefcase", 12: Chapter.MOVES[3][0], 15: "heavy_slam",
-	18: "straight", 21: "wind_blade", 24: "oar_sweep", 27: "arm_sweep",
+	18: "horn_charge", 21: "wind_blade", 24: "oar_sweep", 27: "arm_sweep",
 }
 
 var _palettes := {}
@@ -98,6 +98,8 @@ func _run() -> void:
 			await _check_swan()
 		elif stage == 15:
 			await _check_beast()
+		elif stage == 18:
+			await _check_cow()
 		else:
 			_expect(BossView.has_sheet(stage), "stage %d has a dedicated boss sheet" % stage)
 			await _check_boss_sheet_motion(stage)
@@ -105,8 +107,6 @@ func _run() -> void:
 			await _check_grip(stage)
 		if stage in [24, 27]:
 			await _check_release(stage)
-		if stage == 18:
-			await _check_straight()
 		if not preview_dir.is_empty():
 			await _save_preview(preview_dir, stage, moves)
 	print("Boss visuals: %d poses across 9 bosses, %d failures" % [_poses, _failures])
@@ -206,21 +206,36 @@ func _mean_opacity(image: Image, area: Rect2i) -> float:
 	return total / float(area.get_area())
 
 
-func _check_straight() -> void:
-	_floor.visible = false
-	_chief.visible = false
-	for facing in [1, -1]:
-		_prepare("straight", facing)
-		_hero.pos.y = 540
-		_battle._begin("straight", _boss, _hero)
-		_pose("active", 0.16)
-		_battle._strike(_boss, _hero, 0.0)
-		var frame := await _capture()
-		var hand := Vector2i(_boss.pos) + Vector2i(114 * facing, -100)
-		var glove := frame.get_region(Rect2i(hand - Vector2i(30, 26), Vector2i(60, 52)))
-		_expect(glove.get_used_rect().size.x >= 25, "diagonal straight keeps its trail on the moving hand")
-	_floor.visible = true
-	_chief.visible = true
+func _check_cow() -> void:
+	_with_effects = false
+	for facing: int in [1, -1]:
+		_prepare("horn_charge", facing)
+		_pose("approach", 0.0)
+		_boss.pose = "walk"
+		_elapsed = -0.05
+		var guard := await _capture()
+		var standing := guard.get_used_rect()
+		_expect(standing.size.y >= 210 and abs(standing.end.y - 600) <= 4, "the bull stands grounded in the intro")
+		var poses := {hash(guard.get_data()): true}
+		for t in [0.10, 0.30]:
+			_elapsed = t
+			poses[hash((await _capture()).get_data())] = true
+		_expect(poses.size() == 3, "the bull takes two distinct steps out of its guard")
+		_pose("warn", 0.8)
+		var crouch := (await _capture()).get_used_rect()
+		_expect(crouch.size.y < standing.size.y - 50, "the bull visibly lowers its horns before charging")
+		_pose("active", 0.45)
+		var rush := (await _capture()).get_used_rect()
+		var front: Rect2 = _battle.active_zones()[0]
+		var contact := front.end.x if facing > 0 else front.position.x
+		var tip := rush.end.x if facing > 0 else rush.position.x
+		_expect(absf(tip - contact) < 8, "the charging bull meets its damage front")
+		_prepare("jab", facing)
+		_pose("active", 0.45)
+		var punch := (await _capture()).get_used_rect()
+		_expect(punch.size.x > standing.size.x + 48, "the extended punch clearly reaches past the guard")
+	_elapsed = 0.85
+	_with_effects = true
 
 
 func _check_release(stage: int) -> void:
@@ -276,7 +291,7 @@ func _check_boom() -> void:
 
 func _prepare(move: String, facing: int) -> void:
 	_boss = Combat.Fighter.new(Vector2(640, 600), 120, 3, facing, "Approach")
-	var distance := 340 if move in ["low_rush", "traffic_charge"] else 154
+	var distance := 340 if move in ["low_rush", "traffic_charge", "horn_charge"] else 154
 	_hero = Combat.Fighter.new(_boss.pos + Vector2(distance * facing, 0), 100, 0, -facing, "Approach")
 	match _stage:
 		3:
@@ -303,7 +318,7 @@ func _pose(phase: String, fraction: float) -> void:
 	_battle.time = _battle.duration() * fraction
 	if _battle is Chapter and phase == "active":
 		_boss.pose = Chapter.ATTACKS[_battle.move][3]
-		if _battle.move == "traffic_charge":
+		if _battle.move in ["traffic_charge", "horn_charge"]:
 			_battle._strike(_boss, _hero, 1.0 / 60.0)
 		elif _battle.move == "low_rush":
 			# Capture the first damaging frame after traveling to the marked lane.
@@ -552,8 +567,8 @@ func _save_preview(directory: String, stage: int, moves: Array) -> void:
 	var idle_frame := await _capture()
 	_expect(idle_frame.save_png(directory.path_join("%02d-idle.png" % stage)) == OK,
 		"stage %d idle preview saved" % stage)
-	var fps := 5.0 if stage in [9, 12, 15] else float(BossView.WALK_FPS[stage])
-	for i in ([0, 1] if stage in [9, 12, 15] else [0, 2, 4, 6]):
+	var fps := 5.0 if stage in [9, 12, 15, 18] else float(BossView.WALK_FPS[stage])
+	for i in ([0, 1] if stage in [9, 12, 15, 18] else [0, 2, 4, 6]):
 		_elapsed = (float(i) + 0.5) / fps
 		var walk_frame := await _capture()
 		_expect(walk_frame.save_png(directory.path_join("%02d-walk-%d.png" % [stage, i])) == OK,
