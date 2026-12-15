@@ -6,6 +6,7 @@ const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
 const StationCartView = preload("res://station_cart_view.gd")
+const OldCityView = preload("res://old_city_view.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
 const NightStallView = preload("res://night_stall_view.gd")
 const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
@@ -53,7 +54,11 @@ func evade(feet: Vector2, direction: int) -> void:
 	_evade_time = 0.24
 
 
-func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool, stop := -1, roll := 0) -> void:
+func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool, stop := -1, roll := 0, old_city := "") -> void:
+	if OldCityView.SHEETS.has(old_city):
+		bursts.append({"old_city": old_city, "feet": feet, "direction": direction,
+			"duration": OldCityView.DEFEAT_TIME, "age": 0.0})
+		return
 	var station_human := StationHumansView.applies(stop, kind)
 	var station_cart := StationCartView.applies(stop, kind)
 	var night_human := NightHumansView.variant(stop, kind, style)
@@ -352,6 +357,9 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	if OldCityView.SHEETS.has(foe.old_city):
+		OldCityView.knockdown(canvas, feet, away, flight, foe.old_city)
+		return
 	var night_human := NightHumansView.variant(stop, foe.kind, foe._style)
 	if night_human:
 		NightHumansView.knockdown(canvas, feet, away, flight, night_human)
@@ -404,6 +412,9 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.has("old_city"):
+			OldCityView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.old_city)
+			continue
 		if burst.night_human:
 			NightHumansView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.night_human)
 			continue

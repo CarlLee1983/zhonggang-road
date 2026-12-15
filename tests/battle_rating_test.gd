@@ -8,7 +8,8 @@ var failed := 0
 
 
 func _initialize() -> void:
-	for test: Callable in [_test_damage, _test_variety, _test_finishers, _test_defense, _test_timer, _test_progress]:
+	for test: Callable in [_test_damage, _test_variety, _test_finishers, _test_defense,
+			_test_timer, _test_progress, _test_chapter_reward]:
 		_expect(test.call() == true, "%s completed" % test.get_method())
 	print("Battle rating: %d failed" % failed)
 	quit(1 if failed > 0 else 0)
@@ -186,4 +187,32 @@ func _test_progress() -> bool:
 	game.step(FRAME, Vector2.ZERO, true, false, false)
 	game.reset()
 	_expect(game.rating.best == 0 and game.rating.hits == 0, "new run resets rating")
+	return true
+
+
+func _test_chapter_reward() -> bool:
+	for previous_stage: int in [2, 28, 26]:
+		var game := Combat.new()
+		game.stage = previous_stage
+		game.state = "clear"
+		game.station = null
+		game.hero.pos.x = Combat.EXIT_X
+		for move: String in ["jab", "kick", "jab"]:
+			game.rating.hit(move)
+		game.rating.damaged()
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		for index in 10:
+			game.rating.perfect_defense()
+		game.state = "lost"
+		game.retry_boss()
+		_expect(game.cash == 0 and game.rating.peak == 1, "failed attempts discard higher grades")
+		var boss := game.enemies[0]
+		boss.pos = game.hero.pos + Vector2(55, 0)
+		boss.hp = 1
+		game.step(FRAME, Vector2.ZERO, true, false, false)
+		var payout := 300 if previous_stage == 2 else 320
+		_expect(game.cash == payout and game.state == ("won" if previous_stage == 26 else "clear"),
+			"only chapter bosses pay for peak C despite finishing at D, stage %d" % game.stage)
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(game.cash == payout, "waiting after victory pays nothing more")
 	return true

@@ -20,12 +20,12 @@ const FINAL_STAGE := 27
 
 const STOPS := [
 	{"name": "台中車站", "chapter": 1, "number": 1, "type": "fight", "music": "station", "boss": "", "line": "阿豪：阿凱說在車站等我，人呢？"},
-	{"name": "第一廣場", "chapter": 1, "number": 2, "type": "fight", "music": "plaza", "boss": "", "line": "搬貨機撞進廣場，刮落阿凱的吊飾。"},
-	{"name": "綠川", "chapter": 1, "number": 3, "type": "rest", "music": "river", "boss": "", "line": "攤主：你朋友跟著貨車往第二市場去。"},
+	{"name": "第一廣場", "chapter": 1, "number": 2, "type": "fight", "music": "plaza", "boss": "", "line": "阿豪：音箱旁邊那個吊飾，是阿凱的！"},
+	{"name": "綠川", "chapter": 1, "number": 3, "type": "rest", "music": "river", "boss": "", "line": "攤主：你朋友也問過船影，往第二市場去了。"},
 	{"name": "第二市場", "chapter": 1, "number": 4, "type": "boss", "music": "market", "boss": "六角霸主", "line": "六角霸主：想查貨車，就先過我這關！"},
 	{"name": "中華路夜市", "chapter": 1, "number": 5, "type": "fight", "music": "night_market", "boss": "", "line": "夜市散場了，無人的攤車還在叫一號。"},
-	{"name": "茄苳公園", "chapter": 1, "number": 6, "type": "rest", "music": "park", "boss": "", "line": "樹下的貨單寫著科博館，還畫了個圈。"},
-	{"name": "科博館", "chapter": 1, "number": 8, "type": "boss", "music": "museum", "boss": "暴龍零號", "line": "響聲從恐龍模型底下傳來：港區指令接收。"},
+	{"name": "茄苳公園", "chapter": 1, "number": 6, "type": "rest", "music": "park", "boss": "", "line": "阿豪：黑白電影最後那個鐘，我在科博館看過！"},
+	{"name": "科博館", "chapter": 1, "number": 8, "type": "boss", "music": "museum", "boss": "暴龍零號", "line": "鐘響，暴龍零號睜開眼睛。港區指令已接收。"},
 
 	{"name": "廣三SOGO", "chapter": 2, "number": 1, "type": "fight", "music": "sogo", "boss": "", "line": "百貨卸貨區，搬貨機還在照表出貨。"},
 	{"name": "頂何厝", "chapter": 2, "number": 2, "type": "rest", "music": "dinghe", "boss": "", "line": "店家：阿凱借電話報案，市府說會派人。"},
@@ -55,7 +55,7 @@ const STOPS := [
 	{"name": "海港倉庫", "chapter": 8, "number": 3, "type": "rest", "boss": "", "line": "無線電傳來阿凱的聲音：我在最後一箱！"},
 	{"name": "貨櫃碼頭", "chapter": 8, "number": 4, "type": "boss", "boss": "失控吊櫃機", "line": "吊臂停下，阿豪拉開櫃門救出阿凱。"},
 
-	{"name": "科博館前廣場", "chapter": 1, "number": 7, "type": "fight", "music": "museum_plaza", "boss": "", "line": "幾具木乃伊踩過廣場，擋住科博館入口。"},
+	{"name": "科博館前廣場", "chapter": 1, "number": 7, "type": "fight", "music": "museum_plaza", "boss": "", "line": "水運儀象臺的報時木人，怎麼跑到廣場上了？"},
 	{"name": "三井Outlet", "chapter": 8, "number": 1, "type": "fight", "music": "outlet", "boss": "", "line": "顧客四散，踩輪鞋的人追著港區貨車。"},
 ]
 

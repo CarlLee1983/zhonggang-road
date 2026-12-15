@@ -14,6 +14,7 @@ const MARKET = preload("res://assets/market.png")
 const OLD_CITY_DISTRICTS := preload("res://assets/district0.png")
 const Route = preload("res://route.gd")
 const VENDOR = preload("res://assets/vendor.png")
+const SpecialChargeFx = preload("res://special_charge_fx.gd")
 const UltimateFx = preload("res://ultimate_fx.gd")
 const ThrowFx = preload("res://throw_fx.gd")
 const StrikeInk = preload("res://strike_ink.gd")
@@ -120,6 +121,8 @@ var wait_for_release := false
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
 var _punch_hold := 0.0
 var _special_hold := -1.0
+var _special_cue_tier := 1
+var _special_rise := -1.0
 var _special_facing := 1
 var _special_move := Vector2.ZERO
 var _charged_strike := false
@@ -131,6 +134,8 @@ var _jump_ticks: int:
 var _dash_facing := 0
 var _full_charge_time := 0.0
 var _attack_tap := ""
+var _parcel_down := false
+var _parcel_grab_tapped := false
 var _guard_pressed := false
 var _guard_held := false
 var _throw_move := Vector2.ZERO
@@ -272,6 +277,8 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("special") and _special_hold < 0.0 and game.can_special():
 		_special_facing = game.hero.facing
 		_special_hold = 0.0
+		_special_cue_tier = 1
+		_special_rise = -1.0
 		return
 	if event.is_action_released("special") and _special_hold >= 0.0:
 		# The direction key can also be released before the next physics tick.
@@ -282,17 +289,18 @@ func _input(event: InputEvent) -> void:
 		_guard_pressed = true
 		_guard_held = true
 	if event.is_action_pressed("grab"):
-		# While carrying, an attack drops the parcel regardless of key order.
+		# A later attack may replace the tap, but L still forces a drop for this tick.
+		_parcel_grab_tapped = game.carrying_parcel
 		if game.carrying_parcel and _attack_tap in ["punch", "kick"]:
+			_parcel_down = false
 			return
 		_attack_tap = "grab"
 		_throw_move = Input.get_vector("west", "east", "north", "south")
 	if _attack_tap == "grab" and not game.carrying_parcel:
 		return
-	if event.is_action_pressed("punch"):
-		_attack_tap = "punch"
-	elif event.is_action_pressed("kick"):
-		_attack_tap = "kick"
+	if event.is_action_pressed("punch") or event.is_action_pressed("kick"):
+		_parcel_down = game.carrying_parcel and not _parcel_grab_tapped and Input.is_action_pressed("south")
+		_attack_tap = "punch" if event.is_action_pressed("punch") else "kick"
 
 
 func _physics_process(dt: float) -> void:
@@ -307,6 +315,7 @@ func _physics_process(dt: float) -> void:
 		_hop_blocked = false
 	var attack_tap := _attack_tap
 	_attack_tap = ""
+	_parcel_grab_tapped = false
 	var special_held := _special_hold
 	if attack_tap == "special":
 		_special_hold = -1.0
@@ -316,7 +325,10 @@ func _physics_process(dt: float) -> void:
 		else:
 			_special_hold += dt
 			var tier := game.special_tier(_special_hold)
-			if tier > game.special_tier(special_held):
+			if tier > _special_cue_tier:
+				_special_cue_tier = tier
+				_special_rise = _special_hold
+				sound.cue("special_burst")
 				sound.cue("punch_ready" if tier == 3 else "station_dodge")
 	var controls := Combat.Controls.new()
 	controls.guard_pressed = _guard_pressed
@@ -471,7 +483,12 @@ func _physics_process(dt: float) -> void:
 	if grappling and attack_tap == "grab":
 		move = _throw_move
 	var counter := game.counter_time > 0.0 or game.dodge_counter_time > 0.0
-	var follow_up := grappling or (counter and attack_tap != "")
+	# Combat ticks the pose before checking the strike window. Keep earlier taps in the normal buffer.
+	var dash_left := game.hero._pose_time - dt
+	var dash_tap := game.hero.pose == "dodge" and attack_tap in ["punch", "kick"] \
+		and dash_left > 1e-9 and dash_left <= Combat.DODGE_TIME - Combat.PERFECT_DODGE_TIME + 1e-9
+	controls.parcel_down = game.carrying_parcel and _parcel_down and attack_tap in ["punch", "kick"]
+	var follow_up := grappling or dash_tap or (counter and attack_tap != "") or controls.parcel_down
 	if attack_tap != "special" and (follow_up or attack_tap == "grab" or controls.guard_held):
 		controls.grab_pressed = attack_tap == "grab"
 		controls.grab_down = controls.grab_pressed and _throw_move.y > 0.0
@@ -598,7 +615,10 @@ func _physics_process(dt: float) -> void:
 		_throw_fx.add(event)
 		if event.target != null:
 			collision_directions[event.target] = event.direction
-		sound.cue("team_impact" if event.cargo else "museum_impact")
+		if event.get("shield", false):
+			sound.cue("executive_briefcase")
+		else:
+			sound.cue("team_impact" if event.cargo else "museum_impact")
 	if game.dodge_counter_time > dodge_window:
 		# An attack queued before contact must not start recovery over the counter prompt.
 		buffered.punch = 0.0
@@ -654,7 +674,11 @@ func _physics_process(dt: float) -> void:
 			var enemy: Combat.Fighter = targets[i]
 			if enemy.elite and enemy.pose == "defeated":
 				elite_defeated = true
-			if station_poses[i] != "warn" and enemy.pose == "warn" and (
+				if enemy.old_city == "general":
+					sound.cue("hour_chime")
+			if station_poses[i] != "warn" and enemy.pose == "warn" and enemy.old_city == "general":
+				sound.cue("hour_chime")
+			elif station_poses[i] != "warn" and enemy.pose == "warn" and (
 					(stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
 				sound.cue("station_warn")
 			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast"]:
@@ -724,7 +748,7 @@ func _physics_process(dt: float) -> void:
 					away = 1 if targets[i].pos.x >= origin.x else -1
 				else:
 					sound.cue("station_defeat")
-				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll)
+				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll, targets[i].old_city)
 	if game.hero.hp < hp:
 		_kick_landed = false
 		buffered.punch = maxf(0.0, buffered.punch - _follow_up_extension)
@@ -1058,8 +1082,18 @@ func _draw_hero(canvas: CanvasItem, feet: Vector2, silhouette: HeroView.Silhouet
 		facing = _dash_facing
 		if not _dash_path.is_empty():
 			trail = _dash_path[0] - _dash_path[-1]
+	var tier := _held_tier()
+	var origin := feet - Vector2(0, roundf(game.hero.height))
+	var light := Color.WHITE
+	if tier > 0:
+		var accent: Color = SPECIAL_COLORS[tier - 1]
+		SpecialChargeFx.behind(canvas, origin, tier, _special_hold, accent)
+		var pulse := 0.24 + tier * 0.05 + 0.07 * sin(_special_hold * 18.0)
+		light = Color(1.0 + accent.r * pulse, 1.0 + accent.g * pulse, 1.0 + accent.b * pulse)
 	HeroView.draw_hero(canvas, feet, game.hero, elapsed, silhouette, _punch_hold / CHARGE_TIME,
-		trail, punch_lead, facing, game.dashing, _dash_path, _jump_ticks)
+		trail, punch_lead, facing, game.dashing, _dash_path, _jump_ticks, light)
+	if tier > 0:
+		SpecialChargeFx.front(canvas, origin, tier, _special_hold, SPECIAL_COLORS[tier - 1])
 	_draw_punch_power(canvas, feet)
 
 
@@ -1085,9 +1119,18 @@ func _draw_punch_power(canvas: CanvasItem, feet: Vector2) -> void:
 			StrikeInk.charge(canvas, chest + Vector2(44 * facing, 0), ratio, color, Color.WHITE)
 
 
+func _held_tier() -> int:
+	return game.special_tier(_special_hold) if _special_hold >= 0.0 and game.can_special() else 0
+
+
 func _shake() -> float:
 	if finish != null:
 		return finish.shake()
+	if _special_hold >= 0.0 and _special_rise >= 0.0:
+		var since_rise := _special_hold - _special_rise
+		if since_rise < 0.1:
+			var amplitude := 4.0 if _special_cue_tier == 3 else 2.0
+			return roundf(amplitude * cos(since_rise * 145.0) * (1.0 - since_rise / 0.1))
 	if game.super_time >= 0.0 and not game.super_hits.is_empty():
 		var since_hit := game.super_time - game.super_impact_time()
 		var ultimate := game.super_kind == "ultimate"
@@ -1288,6 +1331,8 @@ func _draw() -> void:
 	_add_allies(actors, false)
 	var offset := Vector2(roundf(camera_x) - shake, 0)
 	if game.station != null:
+		if game.noodle_alley != Vector2.ZERO:
+			_draw_noodle_alley(game.noodle_alley - offset)
 		if game.cargo_pos != Vector2.ZERO:
 			ThrowFx.pile(self, game.cargo_pos - offset, game.cargo_has_top, game.cargo_is_cart, game.cargo_direction)
 		if game.parcel_pos != Vector2.ZERO and game.parcel_direction == 0:
@@ -1321,7 +1366,7 @@ func _draw() -> void:
 			StreetEnemiesView.boost(self, fighter.pos - offset, elapsed)
 		if fighter.pose == "launched":
 			var feet := fighter.pos - offset
-			if StationView.StationHumansView.applies(game.stage, fighter.kind):
+			if StationView.StationHumansView.applies(game.stage, fighter.kind) and not StationView.OldCityView.SHEETS.has(fighter.old_city):
 				StationView.StationHumansView.spin_launch(self, feet, fighter)
 			else:
 				# Other streets already draw a 96 px arc. Lift throws clear of the hero.
@@ -1366,10 +1411,17 @@ func _draw() -> void:
 			if game.carrying_parcel:
 				var hand := Vector2(fighter.facing * Combat.PARCEL_RELEASE, -77)
 				draw_texture(StationView.PARCEL, fighter.pos.round() - offset + hand - StationView.PARCEL_HALF)
+			elif game.parcel_swing and fighter.pose == "punch" and fighter.pose_progress < 0.55:
+				var reach := smoothstep(0.0, 0.32, fighter.pose_progress)
+				var hand := Vector2(fighter.ground_punch_facing * lerpf(31, 105, reach), -77 - 27 * reach)
+				draw_texture(StationView.PARCEL, (fighter.pos - offset + hand - StationView.PARCEL_HALF).round())
 		elif fighter.kind in [1, 2]:
 			var feet := fighter.pos - offset
 			var night := StationView.PlazaNightView.variant(game.stage, fighter.kind, fighter._style, game._street_roll)
-			if night:
+			var old_city := StationView.OldCityView.SHEETS.has(fighter.old_city)
+			if old_city:
+				StationView.OldCityView.draw(self, feet, fighter, elapsed)
+			elif night:
 				StationView.PlazaNightView.draw(self, feet, fighter, elapsed, night)
 			elif StationView.PlazaHeavyView.applies(game.stage, fighter.kind, fighter._style):
 				StationView.PlazaHeavyView.draw(self, feet, fighter, elapsed)
@@ -1384,7 +1436,7 @@ func _draw() -> void:
 			if StationView.PlazaKingpinView.applies(game.stage, fighter.kind, fighter._style):
 				_draw_kingpin_bar(feet, fighter)
 				continue
-			var bar := feet + Vector2(-38, -187)
+			var bar := feet + Vector2(-38, -201 if old_city else -187)
 			draw_rect(Rect2(bar, Vector2(76, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * fighter.hp / fighter.max_hp, 7)), Color("ff644b"))
 			if fighter.pose == "warn":
@@ -1474,6 +1526,24 @@ func _draw() -> void:
 	_hud()
 	if transition > 0:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
+
+
+func _draw_noodle_alley(feet: Vector2) -> void:
+	var x := feet.x
+	var y := feet.y
+	# Receding steps and a striped awning mark the walkable mouth of the alley.
+	draw_rect(Rect2(x - 62, y - 166, 124, 166), INK)
+	for i in 5:
+		var half := 26 + 6 * i
+		draw_rect(Rect2(x - half, y - 50 + 10 * i, half * 2, 7), Color("52607b"))
+	for side in [-1, 1]:
+		draw_rect(Rect2(x + side * 55 - 4, y - 158, 8, 152), Color("b74636"))
+		draw_rect(Rect2(x + side * 55 - 2, y - 158, 4, 152), Color("f6914a"))
+	for i in 9:
+		draw_rect(Rect2(x - 72 + i * 16, y - 170, 16, 16), Color("dc3546") if i % 2 else GOLD)
+	_label("巷口炒麵", Vector2(x - 44, y - 122), 22, GOLD)
+	_label("↑", Vector2(x - 16, y - 74 + roundf(sin(elapsed * 5) * 4)), 34, MINT)
+	draw_rect(Rect2(x - 48, y - 3, 96, 4), MINT)
 
 
 func _draw_intro() -> void:
@@ -1576,8 +1646,7 @@ const SPECIAL_COLORS := [MINT, GOLD, Color("ff8550")]
 
 func _draw_team_energy() -> void:
 	var ready := game.can_special()
-	var choosing := ready and _special_hold >= 0.0
-	var tier := game.special_tier(_special_hold) if choosing else 0
+	var tier := _held_tier()
 	draw_rect(Rect2(21, 94, 74, 24), INK)
 	draw_rect(Rect2(25, 97, 22, 18), GOLD if ready else Color("b3bfca"))
 	draw_string(font, Vector2(25, 112), "I", HORIZONTAL_ALIGNMENT_CENTER, 22, 17, INK)
@@ -1593,7 +1662,7 @@ func _draw_team_energy() -> void:
 				draw_rect(Rect2(x + 4 + i * 9, 98, 8, 4), tint.lightened(0.5))
 		if bar < tier:
 			draw_rect(Rect2(x + 1, 95, 76, 22), Color.WHITE, false, 2)
-	if choosing:
+	if tier > 0:
 		var move := Input.get_vector("west", "east", "north", "south")
 		var kind := game.special_kind(tier, move, _special_facing)
 		var accent: Color = SPECIAL_COLORS[tier - 1]
@@ -1629,8 +1698,11 @@ const RANK_COLORS := [Color("b3bfca"), Color("82ceff"), MINT, Color("c7ff68"),
 
 func _rating_summary() -> String:
 	var rating := game.rating
-	return "本章最高連擊 %d    最高評級 %s %s" % [
+	var summary := "本章最高連擊 %d    最高評級 %s %s" % [
 		rating.best, rating.GRADES[rating.peak], rating.TITLES[rating.peak]]
+	if game.is_chapter_end():
+		summary += "    加成 +$%d" % rating.chapter_bonus()
+	return summary
 
 
 func _draw_rating() -> void:
@@ -1685,7 +1757,10 @@ func _hud() -> void:
 	_draw_team_energy()
 	if game.started and game.state in ["fight", "clear"]:
 		_draw_rating()
-	if game.attack_bonus > 0:
+	if game.noodle_time > 0.0:
+		_label("東泉加辣炒麵  攻擊 +%d  %d 秒" % [Combat.NOODLE_BONUS, ceili(game.noodle_time)],
+			Vector2(24, 144), 20, GOLD)
+	elif game.attack_bonus > 0:
 		_label("攻擊 +%d" % game.attack_bonus, Vector2(24, 139), 18, MINT)
 	if stop.type == "boss" and not game.enemies.is_empty():
 		var boss: Combat.Fighter = game.enemies[0]
@@ -1723,12 +1798,14 @@ func _hud() -> void:
 	if not game.started:
 		_center("WASD / 方向鍵  移動    AA / DD  衝刺    J  拳 / 長按蓄力    K  踢    L  抓取    空白鍵  跳躍    Shift  防禦    I  必殺 / 長按選招    P  暫停    M  靜音", 696, 20)
 	elif game.carrying_parcel:
-		draw_rect(Rect2(505, 661, 270, 44), INK)
-		_center("L  投出      ↓ L  放下", 691, 22, GOLD)
+		draw_rect(Rect2(385, 661, 510, 44), INK)
+		_center("L  投出      ↓ L  放下      ↓ J  揮箱      ↓ K  踢箱", 691, 22, GOLD)
 	elif game.grabbed != null:
-		draw_rect(Rect2(391, 654, 498, 52), INK)
-		_center("J  膝撞      K  踹飛      L  摔投      反方向 + L  背摔", 686, 21)
-		draw_rect(Rect2(395, 697, 490 * game.grab_remaining / Combat.GRAB_TIME, 5), GOLD)
+		var shield_hint := "正面防守中" if game.grab_shield else "Shift  盾牌"
+		var accent := MINT if game.grab_shield else GOLD
+		draw_rect(Rect2(310, 654, 660, 52), INK)
+		_center("J  膝撞      K  踹飛      L  摔投      反方向 + L  背摔      " + shield_hint, 686, 21, accent)
+		draw_rect(Rect2(314, 697, 652 * game.grab_remaining / Combat.GRAB_TIME, 5), accent)
 	elif game.dodge_counter_time > 0.0:
 		var center := clampf(game.hero.pos.x - roundf(camera_x), 110, 1170)
 		var y := game.hero.pos.y - 245
@@ -1758,7 +1835,7 @@ func _hud() -> void:
 		if _near_river_bench():
 			rest_hint = "E  看紀念圖　 →  繼續" if race_won else "E  看底片　 →  繼續"
 		_center(rest_hint, 694, 22)
-	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost"] and visit_time < 4.0:
+	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and visit_time < 4.0:
 		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
 		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 		draw_rect(Rect2(620 - width / 2, 126, width + 40, 44), Color("10152bdf"))
@@ -1770,6 +1847,39 @@ func _hud() -> void:
 		_overlay(stop)
 	elif game.state == "won":
 		EndingView.fade_out_battle(self, ending_time)
+
+func _old_city_notice() -> String:
+	if game.state == "clear":
+		match game.stage:
+			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？"
+			4: return "銀幕亮了。黑白電影裡，阿凱站在一座大鐘下。"
+			Station.MUSEUM_PLAZA_STOP: return "大將敲完最後一響。館裡傳來一聲低吼……"
+		return ""
+	if not game.station.active:
+		return ""
+	var names := PackedStringArray()
+	for foe in game.enemies:
+		match foe.old_city:
+			"driver":
+				if foe.pose == "entry" or game.enemies.any(func(other): return other.kind == Station.CART_KIND):
+					return "白牌車阿財　小心來車！"
+				return "白牌車阿財"
+			"dancer":
+				return "霓虹舞王　打破音箱，打斷節奏！" if foe._style == "dash" else "霓虹舞王　節奏中斷！"
+			"midnight":
+				if foe.pose == "warn":
+					return "午夜放映師　換片！快轉衝刺" if foe.street_move == "dash" else "午夜放映師　換片！膠卷橫掃"
+				return "午夜放映師"
+			"general":
+				if foe.pose == "warn":
+					return "水運機關大將　報時！跳起避震" if foe.street_move == "container" else "水運機關大將　重拳！"
+				return "水運機關大將"
+			"chef": names.append("蛇肉攤老闆")
+			"ghost": names.append("幽靈放映師")
+			"commuter": names.append("趕車上班族")
+			"tourist": names.append("迷路觀光客")
+	return "　／　".join(names)
+
 
 func _draw_station_progress() -> void:
 	var progress := game.station
@@ -1803,7 +1913,12 @@ func _draw_station_progress() -> void:
 		for i in range(9):
 			var x := 448 + i * 47
 			draw_rect(Rect2(x, 96 + int(i % 3) * 3, 10, 3), Color(MINT, alpha))
-	if progress.active:
+	var notice := _old_city_notice()
+	if not notice.is_empty():
+		var width_px := font.get_string_size(notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40
+		draw_rect(Rect2(640 - width_px / 2, 181, width_px, 44), Color("10152be8"))
+		_center(notice, 211, 22, MINT if game.state == "clear" else GOLD)
+	elif progress.active:
 		var intro: String = progress.waves[progress.cleared].get("intro", "")
 		if not intro.is_empty() and game.enemies.size() == 1:
 			_center(intro, 215, 24, GOLD)

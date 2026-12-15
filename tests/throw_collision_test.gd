@@ -8,6 +8,7 @@ var failed := 0
 
 func _initialize() -> void:
 	for test: Callable in [
+		_test_shield, _test_shield_settlement, _test_escape, _test_heavy_stagger,
 		_test_first_wave, _test_path, _test_settlement, _test_armor, _test_exclusions,
 		_test_timers, _test_landing, _test_landing_order, _test_wall, _test_crossover,
 		_test_interruption, _test_waves, _test_retry, _test_push, _test_push_path,
@@ -620,4 +621,89 @@ func _test_cart_end() -> bool:
 					and game.throw_impacts[0].cargo, "a thrown enemy breaks the cart on landing")
 		_expect(not game.cargo_is_cart and game.cargo_pos == Vector2.ZERO and game.cargo_direction == 0,
 			"%s clears the cart" % mode)
+	return true
+
+
+func _test_shield() -> bool:
+	var game := _street()
+	var captive := game.grabbed
+	var controls := Combat.Controls.new()
+	controls.guard_held = true
+	for shot in 2:
+		game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 250.0})
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		_expect(captive.hp == captive.max_hp - 10 and game.grabbed == null and game.energy == 0
+			and game.hero.hp == (100 if shot == 0 else 95), "guard redirects just the first hit to the captive")
+	return true
+
+
+func _test_shield_settlement() -> bool:
+	for mode in ["projectile", "melee", "rear", "heavy", "released"]:
+		var game := _street()
+		var captive := game.grabbed
+		captive.hp = 1
+		var controls := Combat.Controls.new()
+		controls.guard_held = true
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		_expect(game.grab_shield, "holding guard braces the captive")
+		var next: Combat.Fighter
+		if mode in ["melee", "heavy"]:
+			var attacker := _foe(game, 78)
+			attacker.pose = "warn"
+			attacker.street_move = "heavy" if mode == "heavy" else ""
+			attacker._visible_time = 1.0
+			attacker._pose_time = FRAME
+			next = _foe(game, 190)
+			next.boost_time = 0.5
+		else:
+			controls.guard_held = mode != "released"
+			game.station.projectiles.append({"pos": game.hero.pos, "direction": 1 if mode == "rear" else -1,
+				"remaining": 250.0})
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		_expect(not game.grab_shield and game.grabbed == null, "%s ends the shield" % mode)
+		if mode in ["projectile", "melee"]:
+			_expect(game.hero.hp == 100 and game.enemies_defeated == 1 and not game.enemies.has(captive)
+				and game.energy == 0, "%s defeats the shield once" % mode)
+			if mode == "projectile":
+				_expect(game.station.cleared == 1, "a lethal interception settles the wave immediately")
+			else:
+				_expect(is_equal_approx(next.boost_time, 0.5 - FRAME), "shield death cannot skip the next foe")
+		else:
+			_expect(game.hero.hp < 100 and captive.hp == 1, "%s bypasses the shield" % mode)
+	return true
+
+
+func _test_escape() -> bool:
+	var game := _street()
+	var start := game.hero.pos
+	var controls := Combat.Controls.new()
+	controls.guard_held = true
+	for frame in 96:
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+	_expect(game.grabbed == null and not game.grab_shield and not game.can_attack()
+		and game.hero.pos.x == start.x - 48 and game.hero.hp == 100, "escape shoves the hero without damage")
+	game.step(0.26, Vector2.ZERO, false, false, false)
+	_expect(game.can_attack(), "escape leaves only a short opening")
+	return true
+
+
+func _test_heavy_stagger() -> bool:
+	for pose in ["idle", "walk", "warn", "punch"]:
+		var game := _pile()
+		game.cargo_pos = Vector2.ZERO
+		var heavy := Combat.Fighter.new(game.hero.pos + Vector2(60, 0), 100, 2, -1, "heavy")
+		game.enemies.append(heavy)
+		heavy.pose = pose
+		heavy._visible_time = 1.0
+		heavy._pose_time = 0.0 if pose in ["idle", "walk"] else 0.5
+		_grab(game)
+		_expect(game.grabbed == null and heavy.hp == 100 and game.energy == 0 and game.rating.hits == 0,
+			"L cannot lift or score on a heavy")
+		if pose in ["idle", "walk"]:
+			_expect(heavy.pose == "hurt" and not game.can_attack(), "an unprepared heavy loses balance")
+			for frame in 30:
+				_grab(game)
+			_expect(heavy.pose == "warn", "repeated L cannot keep a heavy staggered")
+		else:
+			_expect(heavy.pose == pose, "L cannot interrupt a committed heavy attack")
 	return true

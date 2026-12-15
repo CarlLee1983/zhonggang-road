@@ -185,7 +185,8 @@ class Silhouette:
 static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter, elapsed: float,
 		silhouette: Silhouette = null, charge := 0.0, trail := Vector2.ZERO,
 		punch_lead := 0.0, dash_facing := 0, dashing := false,
-		dash_path: PackedVector2Array = PackedVector2Array(), jump_ticks: int = 7) -> void:
+		dash_path: PackedVector2Array = PackedVector2Array(), jump_ticks: int = 7,
+		special_light := Color.WHITE) -> void:
 	var frame := GUARD
 	var facing := fighter.facing
 	var spin_tick := -1
@@ -286,7 +287,7 @@ static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter
 	var shadow_radius := 55.0 + 21.0 * fall - fighter.height * 0.23
 	canvas.draw_circle(Vector2.ZERO, shadow_radius, Color("15112699"))
 
-	var tint := Color.WHITE
+	var tint := special_light
 	if (fighter.pose == "hurt" and fighter._pose_time > 0.13) or \
 			(fighter.invuln > 0.0 and int(elapsed * 14.0) % 2 == 0 and fighter.hp > 0):
 		tint = Color(1.0, 0.84, 0.81)

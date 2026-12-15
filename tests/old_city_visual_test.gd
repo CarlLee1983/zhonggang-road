@@ -1,0 +1,108 @@
+extends SceneTree
+
+const Combat = preload("res://combat.gd")
+const Station = preload("res://station.gd")
+const FEET := Vector2i(764, 600)
+# Stop, wave, move and contact cel in the approved right-facing sheets.
+const CASES := {
+	"driver": [0, 7, "dash", 10],
+	"commuter": [0, 4, "dash", 3],
+	"tourist": [0, 3, "melee", 3],
+	"dancer": [1, 5, "dash", 4],
+	"chef": [4, 3, "heavy", 4],
+	"ghost": [4, 3, "mummy", 3],
+	"midnight": [4, 5, "mummy", 5],
+	"general": [Station.MUSEUM_PLAZA_STOP, 5, "container", 5],
+}
+var scene := preload("res://main.tscn").instantiate()
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		printerr("Old city visuals need a renderer. Run without --headless.")
+		quit(1)
+		return
+	root.add_child(scene)
+	scene.set_physics_process(false)
+	for id: String in CASES:
+		await _check_actor(id)
+	print("Old city visuals: %d actors, %d failures" % [CASES.size(), failures])
+	quit(int(failures > 0))
+
+
+func _check_actor(id: String) -> void:
+	var sample: Array = CASES[id]
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.stage = sample[0]
+	game.station = Station.new(game.stage)
+	game.station.cleared = sample[1] - 1
+	game.station.active = true
+	game.station.enemy_limit = 1  # Isolate this actor when the warning resolves.
+	scene.camera_x = Station.camera_target(game.station.waves[game.station.cleared].at, game.station.world_right)
+	game.station.arena_left = scene.camera_x
+	var offset := Vector2(scene.camera_x, 0)
+	game.hero.pos = offset + Vector2(516, FEET.y)
+	var kind := 2 if id in ["chef", "general"] else 1
+	var foe := Combat.Fighter.new(offset + Vector2(FEET), 90, kind, -1, sample[2])
+	foe.old_city = id
+	game.enemies.append(foe)
+	if id == "driver":
+		var cart := Combat.Fighter.new(Vector2(960, 600), 96, Station.CART_KIND, -1)
+		game.enemies.append(cart)
+		var warned: bool = scene._old_city_notice().contains("小心來車")
+		game.enemies.erase(cart)
+		if not warned or scene._old_city_notice() != "白牌車阿財":
+			failures += 1
+			printerr("Driver warning must end when the cart is destroyed")
+	_check_frame(await _image(), foe, 0)
+	foe.pose = "warn"
+	foe.street_move = sample[2]
+	foe._pose_time = 0.04
+	_check_frame(await _image(id + "-warn"), foe, sample[3] - 1)
+	foe._visible_time = Station.ENTRY_PROTECTION
+	game.step(0.05, Vector2.ZERO, false, false, false, scene.camera_x)
+	_check_frame(await _image(id + "-attack"), foe, sample[3])
+	foe.facing = 1
+	_check_frame(await _image(), foe, sample[3])
+
+
+func _image(label := "") -> Image:
+	scene.scenery.queue_redraw()
+	scene.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	var args := OS.get_cmdline_user_args()
+	if label and not args.is_empty() and image.save_png(args[0].path_join(label + ".png")) != OK:
+		failures += 1
+	return image
+
+
+func _check_frame(image: Image, foe: Combat.Fighter, frame: int) -> void:
+	var sheet := "station_driver" if foe.old_city == "driver" else foe.old_city
+	var texture: Texture2D = load("res://assets/characters/%s.png" % sheet)
+	var height := 192 if foe.old_city == "driver" else 208
+	var region := Rect2i(frame % 4 * 256, floori(frame / 4.0) * height, 256, height)
+	var expected := texture.get_image().get_region(region)
+	if foe.facing < 0:
+		expected.flip_x()
+	var matches := 0
+	var samples := 0
+	for y in range(0, height, 3):
+		for x in range(0, 256, 3):
+			var pixel := expected.get_pixel(x, y)
+			if pixel.a < 0.98:
+				continue
+			samples += 1
+			var actual := image.get_pixel(FEET.x + x - 128, FEET.y + y - height)
+			if abs(pixel.r8 - actual.r8) + abs(pixel.g8 - actual.g8) + abs(pixel.b8 - actual.b8) <= 12:
+				matches += 1
+	if samples < 300 or matches < samples * 0.75:
+		failures += 1
+		printerr("%s %s frame %d: %d/%d matching pixels" % [foe.old_city, foe.pose, frame, matches, samples])

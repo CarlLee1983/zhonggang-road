@@ -162,8 +162,12 @@ func _run() -> void:
 	for first: Key in [KEY_J, KEY_K]:
 		await _overlapping_attacks(game, first, 0)
 		await _overlapping_attacks(game, first, 3)
+	await _shield_keys(main, game)
 	await _defense_keys(main, game)
 	await _dodge_keys(game)
+	await _dash_strike_keys(game)
+	await _early_dash_inputs(game)
+	await _dodge_counter(game, KEY_K, 8)
 	await _cancel_dodge_counter(main, game)
 	await _dodge_window_end(game)
 	await _early_kick_before_dodge(game)
@@ -177,6 +181,9 @@ func _run() -> void:
 	await _grab_keys(game, KEY_L, true, true)
 	await _kick_after_guard_cancel(game)
 	await _parcel_keys(game)
+	await _parcel_swing_keys(game)
+	await _parcel_kick_keys(game)
+	await _parcel_simultaneous_keys(game)
 
 	# Let the audio mixer finish releasing the freed scene's voices.
 	main.queue_free()
@@ -193,6 +200,26 @@ func _fresh_encounter(game: Combat) -> Combat.Fighter:
 	await physics_frame
 	await physics_frame
 	return await _ready_target(game)
+
+
+func _shield_keys(main: Node, game: Combat) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_L)
+	_key(KEY_SHIFT, true)
+	await physics_frame
+	_expect(game.grabbed == foe and game.grab_shield, "holding Shift after L braces the captive")
+	var contact := foe.pos - Vector2(0, 90)
+	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
+	await physics_frame
+	_key(KEY_SHIFT, false)
+	_expect(foe.hp == 110 and game.grabbed == null and game.hero.hp == 100, "the shield absorbs one box")
+	_expect(main.impact == 0.0 and main.hit_stop == 0.0 and game.attack_count == 0,
+		"an interception never triggers punch or kick feedback")
+	_expect(game.throw_impacts.size() == 1 and game.throw_impacts[0].get("shield", false)
+		and game.throw_impacts[0].pos == contact and game.throw_impacts[0].direction == -1,
+		"the shield impact follows the incoming hit at the captive before knockback")
 
 
 func _defense_keys(main: Node, game: Combat) -> void:
@@ -235,6 +262,74 @@ func _defense_keys(main: Node, game: Combat) -> void:
 	await physics_frame
 	_expect(not game.started and game.hero.pose == "idle" and game.grabbed == null,
 		"reset discards guard and ignores Shift held through restart")
+
+
+func _early_dash_inputs(game: Combat) -> void:
+	for key: Key in [KEY_J, KEY_K]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		await _tap_key(KEY_D)
+		await _tap_key(KEY_D)
+		for frame in 3:
+			await physics_frame
+		_key(key, true)
+		await physics_frame
+		if key == KEY_J:
+			_key(key, false)
+		for frame in 10:
+			await physics_frame
+		_expect(game.hero.pose == "dodge" and game.attack_count == 0, "early input cannot become a dash strike")
+		foe.pos = game.hero.pos + Vector2(50, 0)
+		await physics_frame
+		await physics_frame
+		_expect(game.attack_count == 1 and not game.hero.spin_kick and foe.hp == (105 if key == KEY_J else 96),
+			"early input buffers a normal attack until the dash finishes")
+		if key == KEY_K:
+			for frame in 45:
+				await physics_frame
+			_key(key, false)
+			_expect(game.attack_count == 2, "K held from early in the dash keeps repeating")
+
+
+func _dash_strike_keys(game: Combat) -> void:
+	for key: Key in [KEY_J, KEY_K]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		await _tap_key(KEY_D)
+		await _tap_key(KEY_D)
+		for frame in 8:
+			await physics_frame
+		foe.pos = game.hero.pos + Vector2(65, 0)
+		_key(key, true)
+		await physics_frame
+		_expect(game.attack_count == 1 and foe.hp == (105 if key == KEY_J else 96),
+			"a fresh attack during DD strikes immediately")
+		for frame in 55:
+			await physics_frame
+		_key(key, false)
+		for frame in 12:
+			await physics_frame
+		_expect(game.attack_count == 1, "holding a dash strike neither repeats nor charges")
+
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_D)
+	await _tap_key(KEY_D)
+	for frame in 8:
+		await physics_frame
+	foe.pos = game.hero.pos + Vector2(65, 0)
+	await _tap_key(KEY_K)
+	await _tap_key(KEY_SPACE)
+	for frame in 24:
+		if game.hero.height > 0.0:
+			break
+		await physics_frame
+	_expect(foe.pose == "launched" and game.hero.height > 0, "jump follows dash kick through hit-stop")
+	await _tap_key(KEY_J)
+	_expect(foe.pose == "hurt" and foe.hp == 81, "the air jab catches the launched foe")
 
 
 func _dodge_keys(game: Combat) -> void:
@@ -351,10 +446,13 @@ func _dodge_window_end(game: Combat) -> void:
 			"a fresh J still works in the air or on the last visible counter tick")
 
 
-func _dodge_counter(game: Combat, key: Key) -> void:
+func _dodge_counter(game: Combat, key: Key, delay := 0) -> void:
 	var foe := await _dodge_box(game)
 	if foe == null:
 		return
+	# The counter takes priority even once the moving spin becomes available.
+	for frame in delay:
+		await physics_frame
 	var origin := game.hero.pos
 	await _tap_key(key)
 	_expect(game.hero.pos == origin and game.hero.facing == 1 and game.hero.pose != "dodge",
@@ -1245,3 +1343,82 @@ func _expect(condition: bool, label: String) -> bool:
 		failed += 1
 		printerr("FAIL: " + label)
 	return condition
+
+
+func _parcel_swing_keys(game: Combat) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	game.hero.pos = game.cargo_pos - Vector2(65, 0)
+	foe.pos = game.hero.pos + Vector2(240, 0)
+	_key(KEY_S, true)
+	await _tap_key(KEY_L)
+	await physics_frame
+	foe.pos = game.hero.pos + Vector2(100, 0)
+	var second := Combat.Fighter.new(game.hero.pos + Vector2(155, 20), 120, 1, -1)
+	game.enemies.append(second)
+	_key(KEY_J, true)
+	_key(KEY_S, false)
+	await physics_frame
+	_expect(game.hero.pose == "punch" and foe.hp == 104 and second.hp == 104,
+		"down + J swings through two targets even when down is released before physics")
+	_expect(not game.carrying_parcel and game.parcel_pos == Vector2.ZERO, "a swing consumes the carton")
+	for frame in 60:
+		await physics_frame
+	_key(KEY_J, false)
+	await physics_frame
+	_expect(not game.dashing and game.attack_count == 1, "holding a swing does not charge a second attack")
+
+
+func _parcel_kick_keys(game: Combat) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	game.hero.pos = game.cargo_pos - Vector2(65, 0)
+	foe.pos = game.hero.pos + Vector2(330, 0)
+	_key(KEY_S, true)
+	await _tap_key(KEY_L)
+	await physics_frame
+	var nearer := Combat.Fighter.new(game.hero.pos + Vector2(235, 0), 120, 1, -1)
+	nearer._recovery = 10.0
+	game.enemies.append(nearer)
+	_key(KEY_K, true)
+	_key(KEY_S, false)
+	await physics_frame
+	_key(KEY_K, false)
+	_expect(game.hero.pose == "kick" and game.parcel_direction == 1 and not game.carrying_parcel,
+		"down + K kicks the carton forward")
+	var start := game.parcel_pos.x
+	game.step(0.1, Vector2.ZERO, false, false, false)
+	_expect(game.parcel_height == 0.0 and game.parcel_pos.x > start and nearer.hp == 120,
+		"a kicked carton travels along the ground before contact")
+	game.step(0.35, Vector2.ZERO, false, false, false)
+	_expect(nearer.hp == 104 and foe.hp == 120 and game.parcel_pos == Vector2.ZERO,
+		"the kicked carton breaks on the nearest enemy even across a long frame")
+
+
+func _parcel_simultaneous_keys(game: Combat) -> void:
+	for order: Array in [
+		[KEY_L, KEY_J], [KEY_J, KEY_L], [KEY_L, KEY_K], [KEY_K, KEY_L],
+		[KEY_L, KEY_J, KEY_K], [KEY_J, KEY_L, KEY_K], [KEY_J, KEY_K, KEY_L],
+		[KEY_L, KEY_K, KEY_J], [KEY_K, KEY_L, KEY_J], [KEY_K, KEY_J, KEY_L],
+	]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		game.hero.pos = game.cargo_pos - Vector2(65, 0)
+		foe.pos = game.hero.pos + Vector2(240, 0)
+		_key(KEY_S, true)
+		await _tap_key(KEY_L)
+		await physics_frame
+		var pose := ""
+		for code: Key in order:
+			_key(code, true)
+			if code != KEY_L:
+				pose = "kick" if code == KEY_K else "punch"
+		await physics_frame
+		for code: Key in order:
+			_key(code, false)
+		_key(KEY_S, false)
+		_expect(game.hero.pose == pose and game.parcel_direction == 0 and game.parcel_pos != Vector2.ZERO,
+			"simultaneous L and attacks drop the carton and use the latest attack while holding down: %s" % [order])

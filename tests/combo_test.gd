@@ -18,10 +18,12 @@ func _initialize() -> void:
 	_test_heavy_guard()
 	_test_anchor_guard()
 	_test_dodge()
+	_test_dash_strikes()
 	_expect(_test_perfect_dodge(), "perfect dodge cases completed")
 	_test_repeated_punch_requests()
 	_test_kick_intervals()
 	_test_spin_launch()
+	_test_spin_pursuit()
 	_test_spin_conditions()
 	_test_tap_chain()
 	_test_charged_punch()
@@ -317,6 +319,31 @@ func _test_anchor_guard() -> void:
 		"perfect guard stops both anchor damage and the pull")
 
 
+func _test_dash_strikes() -> void:
+	for direction: int in [-1, 1]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		var controls := Combat.Controls.new()
+		controls.dash_direction = direction
+		_control_step(game, controls)
+		controls.dash_direction = 0
+		_wait_frames(game, 6)
+		controls.kick_pressed = true
+		_control_step(game, controls)
+		_expect(game.hero.pose == "dodge" and game.attack_count == 0, "the first 0.12s are reserved for evasion")
+		var origin := game.hero.pos
+		foe.pos = origin + Vector2(150 * direction, 0)
+		controls.kick_pressed = direction == 1
+		controls.punch_pressed = direction == -1
+		_control_step(game, controls)
+		_expect(game.attack_count == 1 and (game.hero.pos.x - origin.x) * direction > 0,
+			"the dash carries the strike forward")
+		if direction == 1:
+			_expect(game.hero.spin_kick and foe.hp == 76 and foe.pose == "launched", "DD K spins and launches")
+		else:
+			_expect(game.hero.pose == "punch" and foe.hp == 85, "AA J jabs left after releasing A")
+
+
 func _test_dodge() -> void:
 	var game := Combat.new()
 	_ready_target(game)
@@ -427,6 +454,24 @@ func _test_repeated_punch_requests() -> void:
 				break
 	_expect(intervals == [21, 24, 39], "ground punch intervals in ticks at 60 Hz (got %s)" % [intervals])
 	_expect(steps == [0, 1, 2, 0], "repeated punch requests cycle left, right, hook, left on confirmed hits")
+
+
+func _test_spin_pursuit() -> void:
+	for kick in [false, true]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		_tap_punch(game)
+		_wait_frames(game, 20)
+		_tap_punch(game)
+		_wait_frames(game, 23)
+		game.step(FRAME, Vector2.ZERO, false, true, false)
+		_wait_frames(game, 14)
+		_expect(foe.pose == "launched" and foe.launch_progress > 0 and not game.can_attack(),
+			"the ground kick is still recovering during flight")
+		game.step(FRAME, Vector2.RIGHT, false, false, true)
+		game.step(FRAME, Vector2.RIGHT, not kick, kick, false)
+		_expect(game.hero.height > 0 and foe.hp == (22 if kick else 31) and foe.pose == "hurt",
+			"a jumping strike catches the flying foe once and ends the launch")
 
 
 func _test_spin_launch() -> void:

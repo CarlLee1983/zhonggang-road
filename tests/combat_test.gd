@@ -16,7 +16,7 @@ var failed: int = 0
 
 func _initialize() -> void:
 	var tests: Array[Callable] = [
-		_test_station_first_wave, _test_arena_edges, _test_rear_at_left_edge, _test_front_at_right_edge,
+		_test_station_first_wave, _test_noodle_alley, _test_arena_edges, _test_rear_at_left_edge, _test_front_at_right_edge,
 		_test_staggered_wave, _test_arrival_capacity, _test_riposte_waits_for_crates,
 		_test_station_exploration, _test_station_retry_health,
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
@@ -44,6 +44,59 @@ func _test_station_first_wave() -> bool:
 		travel += FRAME
 	_expect(travel >= 1.0 and travel <= 2.0 and game.enemies.size() == 1 and game.enemies[0].kind == 1,
 		"the old station landmark starts with a lone ordinary opponent after 1–2 seconds of walking")
+	return true
+
+
+func _test_noodle_alley() -> bool:
+	for outcome in ["miss", "hit", "clear", "skip"]:
+		var game := Combat.new()
+		_enter_station_wave(game)
+		var pile := game.cargo_pos
+		game.hero.pos = pile - Vector2(70, 0)
+		game.hero.hp -= 40
+		var foe := game.enemies[0]
+		foe.pos = pile + Vector2(240, 65 if outcome == "miss" else 0)
+		foe.pose = "hurt"
+		foe._pose_time = 2.0
+		if outcome in ["clear", "skip"]:
+			foe.hp = 1
+		var controls := Combat.Controls.new()
+		controls.grab_pressed = true
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		for frame in 40:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		if outcome == "skip":
+			_enter_station_wave(game)
+			_expect(game.noodle_alley == Vector2.ZERO and game.noodle_time == 0.0,
+				"walking past the alley closes it at the next encounter")
+			continue
+		var before := game.hero.hp
+		for frame in 9:
+			game.step(FRAME, Vector2.RIGHT, false, false, false)
+		for frame in 45:
+			game.step(FRAME, Vector2.UP, false, false, false)
+		_expect(game.hero.hp == before + (0 if outcome == "miss" else 20),
+			"only a collision opens the original pile's alley for one meal (%s)" % outcome)
+		if outcome == "hit":
+			game.state = "lost"
+			game.retry_checkpoint()
+			_expect(game.noodle_time == 0.0 and game.noodle_alley == Vector2.ZERO,
+				"retry clears the meal and the alley")
+		if outcome == "clear":
+			game.step(16.0, Vector2.ZERO, false, false, false)
+			_enter_station_wave(game)
+			var cart := game.enemies[0]
+			cart.pos = game.hero.pos + Vector2(95, 0)
+			game.step(FRAME, Vector2.ZERO, true, false, false)
+			_expect(cart.hp == cart.max_hp - 20, "noodles add five damage even after waiting between waves")
+			cart.pose = "hurt"
+			cart._pose_time = 20.0
+			for frame in 910:
+				game.step(FRAME, Vector2.ZERO, false, false, false)
+			cart.pos = game.hero.pos + Vector2(95, 0)
+			var hp := cart.hp
+			game.step(FRAME, Vector2.ZERO, true, false, false)
+			_expect(cart.hp == hp - 15, "the bonus expires after fifteen seconds of fighting")
 	return true
 
 
@@ -547,13 +600,13 @@ func _test_plaza_kingpin() -> bool:
 	_expect(game.call_team(), "the team can attack the bridge pair")
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_expect(game.enemies.size() == 1 and kingpin.hp == 30 and kingpin.pose == "knocked_down"
-		and game.state == "fight" and game.cash == 460, "team damage leaves the miniboss alive and the arena locked")
+		and game.state == "fight" and game.cash == 510, "team damage leaves the miniboss alive and the arena locked")
 	_expect(game.energy == 8 and not game.call_team(), "a single remaining bar cannot summon the team again")
 	game.energy = 16
 	_expect(game.call_team(), "a second team attack can finish the miniboss after refilling")
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_expect(game.state == "clear" and game.cash == 600 and game.hero.hp == 82,
-		"the bridge pays the same wave and street rewards without an elite bonus")
+		"the bridge pays the remainder after the dancer advance, without a kingpin bonus")
 	return true
 
 
@@ -561,6 +614,8 @@ func _test_kingpin_strikes() -> bool:
 	var game := _plaza_bridge()
 	if game.enemies.size() != 2 or not game.call_team():
 		return false
+	# Isolate the full attack cycle from damage taken on the way to the bridge.
+	game.hero.hp = game.hero.max_hp
 	var kingpin := game.enemies[1]
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	for strike: Array in [["kingpin", 57, 18], ["kingpin_jab", 27, 10], ["kingpin", 57, 0]]:

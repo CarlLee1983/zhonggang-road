@@ -133,6 +133,9 @@ func _run() -> void:
 
 
 func _add_spawn(spawn: Array) -> void:
+	# Named chapter-one enemies have dedicated rendering cases in old_city_visual_test.
+	if spawn.size() > 5 and (spawn[5] == "driver" or StationView.OldCityView.SHEETS.has(spawn[5])):
+		return
 	var kind: int = spawn[2]
 	var style: String = spawn[3] if spawn.size() > 3 else ""
 	var elite: bool = kind == Station.ELITE_KIND or (spawn.size() > 4 and spawn[4])

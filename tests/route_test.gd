@@ -112,12 +112,18 @@ func _test_streets() -> void:
 func _test_street_roster(station: Station, name: String) -> void:
 	var total := 0
 	var rears := 0
+	var elites := 0
 	for wave: Dictionary in station.waves:
 		var rear := int(wave.has("rear"))
 		var count: int = wave.foes.size() + rear
 		_expect(not wave.foes.is_empty() and count <= 3, "%s keeps encounters small at %s" % [name, wave.landmark])
 		total += count
 		rears += rear
+		for foe: Array in wave.foes:
+			if foe.size() > 4 and foe[4]:
+				elites += 1
+	if Route.STOPS[station.stage].chapter == 1:
+		_expect(elites == 1, "%s includes one elite with a share of the clear reward" % name)
 	_expect(total == STREET_TOTALS[station.stage], "%s has the expanded street roster" % name)
 	_expect(rears == REAR_TOTALS.get(station.stage, 0), "%s retains its rear arrivals" % name)
 
@@ -150,7 +156,7 @@ func _test_landmark_encounters() -> void:
 	var entrance := Station.new(0, 0).waves
 	_expect(entrance[0].foes[0][2] == 1, "台中車站 opens with a solo goon")
 	_expect(entrance[1].foes.size() == 1 and entrance[1].foes[0][2] == Station.CART_KIND
-		and entrance.back().foes[0][2] == Station.CART_KIND, "台中車站 introduces the baggage cart alone and brings it back for the finish")
+		and entrance.back().foes[0][5] == "driver" and entrance.back().foes[1][2] == Station.CART_KIND, "台中車站 introduces the baggage cart alone and brings it back for the finish")
 	for roll in [0, 2, 4, 6]:
 		var plaza := Station.new(1, roll).waves
 		_expect(plaza.back().foes[1][3] == "kingpin", "only the last plaza wave ends with the kingpin")
@@ -161,6 +167,18 @@ func _test_landmark_encounters() -> void:
 		for role in [[1, "dash"], [1, "melee"], [2, "heavy"], [2, "dash"]]:
 			_expect(roles.has(role), "plaza roll %d includes night roster slot %s" % [roll, role])
 	_expect(Station.new(4, 0).waves[1].has("rear"), "中華路夜市 introduces rear arrivals in the second wave")
+	for roll in [0, 2, 4, 6]:
+		var night := Station.new(4, roll).waves
+		var legacy := {}
+		for wave: Dictionary in night:
+			var arrivals: Array = wave.foes.duplicate()
+			if wave.has("rear"):
+				arrivals.append(wave.rear)
+			for spawn: Array in arrivals:
+				if spawn.size() < 6:
+					legacy[[spawn[2], spawn[3]]] = true
+		for role in [[Station.STALL_KIND, "stall"], [1, "dash"], [2, "heavy"], [1, "melee"], [2, "melee"]]:
+			_expect(legacy.has(role), "night market roll %d preserves %s" % [roll, role])
 	_expect(Station.new(7, 0).waves[1].foes[0][2] == Station.ELITE_KIND, "廣三SOGO opens its second wave with an elite loader")
 	var food_lane: Dictionary = Station.new(19, 0).waves[1]
 	_expect(food_lane.landmark == "餐館街" and food_lane.foes[0][2] == Station.PEARL_KIND,

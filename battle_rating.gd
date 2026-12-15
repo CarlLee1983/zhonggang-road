@@ -17,6 +17,10 @@ var _last_move := ""
 var _repeats := 0
 
 
+func chapter_bonus() -> int:
+	return peak * 20
+
+
 func progress() -> float:
 	return 1.0 if rank == MAX_RANK else float(_points) / POINTS_PER_RANK[rank]
 

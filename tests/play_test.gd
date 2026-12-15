@@ -554,8 +554,10 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 					"%s counts all %d defeated enemies, including rear arrivals" % [label, street_result.foes])
 				expected_defeated += street_result.foes
 			else:
-				_expect(game.cash == cash_before + 300 and game.enemies_defeated == defeated_before + 1,
-					"%s awards the boss bonus and one defeat" % label)
+				var chapter_end: bool = next_stage == -1 or Route.STOPS[next_stage].chapter != stop.chapter
+				var bonus: int = game.rating.peak * 20 if chapter_end else 0
+				_expect(game.cash == cash_before + 300 + bonus and game.enemies_defeated == defeated_before + 1,
+					"%s awards one defeat, boss cash and the grade bonus only at chapter end" % label)
 				expected_defeated += 1
 			_expect(game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
 				"%s consumes any active tactical dishes" % label)

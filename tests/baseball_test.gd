@@ -258,7 +258,8 @@ func _test_relaunch() -> bool:
 	game.call_team()
 	game.step(2.5, Vector2.ZERO, false, false, false)
 	game.step(FRAME, Vector2.ZERO, false, false, false)
-	_expect(game.state == "won" and game.enemies_defeated == 1 and game.cash == 300, "final boss rewards exactly once")
+	_expect(game.state == "won" and game.enemies_defeated == 1 and game.rating.peak == 1 and game.cash == 320,
+		"final boss awards $300 and the C bonus exactly once")
 	game = _enter_boss(27)
 	game.call_team()
 	game.step(1.7, Vector2.ZERO, false, false, false)

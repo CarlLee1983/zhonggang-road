@@ -65,19 +65,19 @@ const WAVES := [
 		[Vector2(1630, 600), 114, CART_KIND],
 	]},
 	{"at": 1530.0, "landmark": "站前步道", "foes": [
-		[Vector2(1760, 640), 68, 2], [Vector2(1810, 575), 56, 1, "melee"],
+		[Vector2(1760, 640), 68, 2], [Vector2(1810, 575), 56, 1, "melee", false, "tourist"],
 	]},
 	{"at": 1670.0, "landmark": "站前路口", "foes": [
-		[Vector2(1900, 600), 66, 1, "dash"],
+		[Vector2(1900, 600), 66, 1, "dash", false, "commuter"],
 	]},
 	{"at": 1810.0, "landmark": "接送區", "foes": [
-		[Vector2(2050, 571), 62, 1, "dash"], [Vector2(2110, 642), 68, 2],
+		[Vector2(2050, 571), 62, 1, "dash", false, "commuter"], [Vector2(2110, 642), 68, 2],
 	]},
 	{"at": 1950.0, "landmark": "公車站", "foes": [
-		[Vector2(2180, 640), 62, 1], [Vector2(2230, 577), 66, 1, "dash"],
+		[Vector2(2180, 640), 62, 1], [Vector2(2230, 577), 66, 1, "dash", false, "commuter"],
 	]},
 	{"at": 2090.0, "landmark": "候車亭", "foes": [
-		[Vector2(2270, 600), 96, CART_KIND], [Vector2(2290, 650), 74, 1],
+		[Vector2(2290, 650), 74, 1, "dash", true, "driver"], [Vector2(2270, 600), 96, CART_KIND],
 	]},
 ]
 
@@ -99,7 +99,7 @@ const PLAZA_WAVES := [
 		[Vector2(1670, 603), 78, 1, "melee"], [Vector2(1670, 603), 73, 1, "dash"],
 	]},
 	{"at": 1610.0, "landmark": "霓虹街", "foes": [
-		[Vector2(1850, 570), 88, SPEAKER_KIND, "pulse"], [Vector2(1890, 635), 72, 1, "dash"],
+		[Vector2(1850, 570), 88, SPEAKER_KIND, "pulse"], [Vector2(1890, 635), 72, 1, "dash", true, "dancer"],
 	]},
 	{"at": 1810.0, "landmark": "商場出口", "foes": [
 		[Vector2(2040, 636), 76, 1, "melee"], [Vector2(2090, 570), 72, 2, "dash"],
@@ -119,15 +119,15 @@ const NIGHT_WAVES := [
 		[Vector2(0, 573), 81, 1, "dash"], [Vector2(0, 641), 87, 2, "melee"],
 	]},
 	{"at": 1400.0, "landmark": "燈籠廣場", "foes": [
-		[Vector2(1620, 568), 82, 1, "melee"], [Vector2(1680, 641), 72, 1, "dash"],
+		[Vector2(1620, 568), 82, 2, "heavy", false, "chef"], [Vector2(1680, 641), 72, 1, "mummy", false, "ghost"],
 	]},
 	{"at": 1710.0, "landmark": "夜市街口", "foes": [
 		[Vector2(1940, 603), 73, 1, "melee"],
-	], "roll_bit": 2, "alternates": [
-		[Vector2(1990, 660), 103, 2, "heavy"], [Vector2(1990, 549), 87, 1, "dash"],
+	], "roll_bit": 1, "alternates": [
+		[Vector2(1990, 660), 103, 2, "melee"], [Vector2(1990, 549), 87, 1, "dash"],
 	]},
 	{"at": 2030.0, "landmark": "市場尾", "foes": [
-		[Vector2(2260, 595), 108, STALL_KIND, "stall"], [Vector2(2290, 641), 86, 1, "dash"],
+		[Vector2(2260, 595), 108, STALL_KIND, "stall"], [Vector2(2290, 641), 86, 1, "mummy", true, "midnight"],
 	]},
 ]
 
@@ -171,7 +171,7 @@ const MUSEUM_PLAZA_WAVES := [
 		[Vector2(1980, 625), 44, 1, "melee"], [Vector2(1980, 625), 46, 2, "melee"],
 	]},
 	{"at": 2020.0, "landmark": "科博館入口", "foes": [
-		[Vector2(2260, 640), 49, 1, "mummy"], [Vector2(2280, 568), 43, 1, "dash"],
+		[Vector2(2260, 640), 49, 1, "mummy"], [Vector2(2280, 568), 78, 2, "container", true, "general"],
 	]},
 ]
 
@@ -272,6 +272,7 @@ var waves: Array
 var stage: int
 var rear_notice := 0.0
 var rear_pending := false
+var clear_advance := 0
 var cleared := 0
 var active := false
 var flash := 0.0
@@ -415,6 +416,7 @@ func clear_wave() -> void:
 func restart() -> void:
 	_record("retry")
 	projectiles.clear()
+	clear_advance = 0
 	cleared = 0
 	active = false
 	arena_left = 0.0
