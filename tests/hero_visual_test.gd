@@ -334,12 +334,12 @@ func _check_charged_walk(direction: Vector2, facing: String) -> void:
 	_charge = 1.0
 	var crouch := await _silhouette(game.hero)
 	var steps := {}
-	# Sample mid-cel after the movement blend, once per 0.15 s at charge speed.
-	for tick in 76:
+	# Capture every tick for half a second after blending into the normal walking pace.
+	for tick in 38:
 		game.step(DT, direction, false, false, false, -1.0, false, true)
-		if tick < 12 or (tick - 12) % 9 != 0:
+		if tick < 8:
 			continue
-		if tick == 12:
+		if tick == 8:
 			_expect_body_aura(await _gold_pixels(game.hero), game.hero, facing + " charged walk")
 		var pose := await _silhouette(game.hero)
 		_expect(_top(pose) < _top(crouch) - 10, "%s charged walk rises from crouch at tick %d" % [facing, tick])

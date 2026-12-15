@@ -1,5 +1,6 @@
 extends SceneTree
 
+const TrafficTactics = preload("res://tests/traffic_tactics.gd")
 const Station = preload("res://station.gd")
 const Combat = preload("res://combat.gd")
 const MarketCases = preload("res://tests/market_boss_cases.gd")
@@ -629,7 +630,9 @@ func _test_kingpin_strikes() -> bool:
 			game.step(FRAME, Vector2.ZERO, false, false, false)
 		_expect(kingpin.pose == "warn" and game.hero.hp == health, "%s is safe through its warning" % strike[0])
 		var counter: bool = strike[2] == 0
-		game.step(FRAME, Vector2.ZERO, false, counter, false)
+		# The bridge approach can leave the kingpin on either side after knockback.
+		var aim := Vector2(signf(kingpin.pos.x - game.hero.pos.x), 0) if counter else Vector2.ZERO
+		game.step(FRAME, aim, false, counter, false)
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 		if counter:
 			_expect(kingpin.pose == "hurt" and kingpin.hp == 6 and game.hero.hp == health,
@@ -1597,6 +1600,10 @@ func _test_full_campaign() -> bool:
 			_expect(game.state == "rest" and game.enemies.is_empty(), "stop %d is a safe rest" % stage)
 			_expect(game.checkpoint_stage == stage, "stop %d becomes the current checkpoint" % stage)
 		else:
+			if stage == 15:
+				_expect(game.traffic != null and game.enemies.is_empty() and game.chapter_boss == null,
+					"traffic precedes the interchange boss")
+				TrafficTactics.cross(game)
 			var boss: bool = stage in boss_stages
 			var expected_count: bool
 			if game.station != null:

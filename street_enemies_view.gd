@@ -7,7 +7,6 @@ const PlazaBouncerView = preload("res://plaza_bouncer_view.gd")
 const PlazaDancerView = preload("res://plaza_dancer_view.gd")
 const StationHumansView = preload("res://station_humans_view.gd")
 const Station = preload("res://station.gd")
-const GroundFx = preload("res://ground_fx.gd")
 const LocalHumansView = preload("res://local_humans_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
@@ -21,11 +20,6 @@ const HumanFx = preload("res://mob_human_fx.gd")
 const MachineFx = preload("res://mob_machine_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const CONTACT := preload("res://assets/fx/mob_contact_vfx.png")
-
-
-static func boost(canvas: CanvasItem, feet: Vector2, time: float) -> void:
-	var phase := 0.5 + 0.5 * sin(time * 3.0)
-	GroundFx.ripple(canvas, feet.round(), Vector2(69, 17), Color(MINT, 0.74), phase)
 
 
 static func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
@@ -198,21 +192,6 @@ static func _draw_human(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, 
 
 static func human_texture(canvas: CanvasItem, kind: int, style: String, age: float, tint: Color) -> void:
 	LocalHumansView.draw(canvas, kind, style, LocalHumansView.defeat_frame(age), tint)
-
-
-static func draw_floor(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:
-	var feet := (foe.pos - Vector2(left, 0)).round()
-	if foe.pose == "entry":
-		var progress := 1.0 - foe._pose_time / Station.ELITE_ENTRY
-		GroundFx.ripple(canvas, feet, Vector2(57, 16).lerp(Vector2(155, 37), progress),
-			Color(ELITE_PINK, 1.0 - progress), progress)
-		return
-	if foe.pose == "broadcast":
-		var progress := 1.0 - foe._pose_time / 0.42
-		for i in 3:
-			var expansion := clampf(progress * 1.4 - i * 0.20, 0.02, 1.0)
-			GroundFx.ripple(canvas, feet, Station.BROADCAST_RADII * expansion,
-				Color(MINT, 1.0 - progress), expansion)
 
 
 static func draw_contact(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:

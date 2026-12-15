@@ -1,14 +1,15 @@
 extends RefCounted
 
+const ChaomaView = preload("res://chaoma_view.gd")
+const SeventhView = preload("res://seventh_view.gd")
 const BossView = preload("res://boss_view.gd")
 const Props = preload("res://boss_props.gd")
 const Battle = preload("res://chapter_boss.gd")
 const HeroView = preload("res://hero_view.gd")
-const GroundFx = preload("res://ground_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 # 0–3 primary attack, 4–7 secondary, 8–9 charge, 10 dizzy, 11 hit, 12–15 enrage.
 const EFFECTS := {
-	3: preload("res://assets/fx/skater_vfx.png"),
+	3: preload("res://assets/fx/spirit_vfx.png"),
 	4: preload("res://assets/fx/mechanic_vfx.png"),
 	5: preload("res://assets/fx/boxer_vfx.png"),
 	6: preload("res://assets/fx/spirit_vfx.png"),
@@ -19,7 +20,7 @@ const INK := Color("20182b")
 const WHITE := Color("fff6d8")
 const MINT := Color("a6ffe4")
 const PALETTES := {
-	3: [Color("f57eae"), Color("ffce64")],
+	3: [Color("bf9fff"), Color("ff9569")],
 	4: [Color("ffac51"), Color("8fceff")],
 	5: [Color("c698ff"), Color("f6bae0")],
 	6: [Color("72ddbd"), Color("c9ed78")],
@@ -28,122 +29,9 @@ const PALETTES := {
 }
 
 
-static func draw_floor(canvas: CanvasItem, battle: Battle, offset: Vector2) -> void:
-	if battle.phase not in ["warn", "active"]:
-		return
-	var color: Color = PALETTES[battle.chapter][0]
-	var live := battle.phase == "active"
-	if battle.is_ultimate():
+static func draw_floor(canvas: CanvasItem, battle: Battle, _offset: Vector2) -> void:
+	if battle.phase in ["warn", "active"] and battle.is_ultimate():
 		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.37))
-		GroundFx.lane(canvas, _local(battle.safe_lane, offset), MINT, GroundFx.REFUGE)
-
-	var tells := battle.strike_tells()
-	var fronts: Array[Rect2] = []
-	var painted := {}
-	var outbound := Rect2()
-	if live:
-		# A stationary live strike already paints its entire tell.
-		for part: Dictionary in tells:
-			var area := battle.strike_area(part)
-			fronts.append(area)
-			if area == part.mark:
-				painted[part.mark] = true
-
-	for part: Dictionary in tells:
-		var mark: Rect2 = part.mark
-		if painted.has(mark):
-			continue
-		# The anchor returns along the same path with a wider head. Draw the
-		# shared warning once, while still displaying both fronts as they travel.
-		if battle.move == "anchor" and part.group == 0 and tells.size() > 1:
-			var returning: Rect2 = tells[1].mark
-			if returning.encloses(mark):
-				outbound = _local(mark, offset)
-				continue
-		var zone := _local(mark, offset)
-		var tint := _ground_tint(color, part)
-		if live:
-			tint.a *= 0.59
-		if part.from.y != part.to.y and part.from.x != part.to.x:
-			_diagonal_lane(canvas, part, offset, zone, tint)
-		else:
-			GroundFx.lane(canvas, zone, tint, _ground_style(part), battle.direction)
-		painted[mark] = true
-
-	if outbound.has_area():
-		_anchor_outbound(canvas, outbound, Color(color, 0.58 if live else 0.90))
-
-	for index in fronts.size():
-		var area := fronts[index]
-		if not area.has_area():
-			continue
-		var part := tells[index]
-		var tint := _ground_tint(color, part)
-		if part.damage > 0:
-			tint = tint.lerp(WHITE, 0.40)
-		var progress := clampf((battle.time - float(part.at)) / float(part.length), 0.0, 1.0)
-		var facing := battle.direction
-		if part.from.x != part.to.x:
-			facing = 1 if part.to.x > part.from.x else -1
-		GroundFx.lane(canvas, _local(area, offset), tint, _ground_style(part), facing, progress)
-
-
-static func _anchor_outbound(canvas: CanvasItem, area: Rect2, tint: Color) -> void:
-	# Only the inner track is struck on the outbound pass. Keep the return wash
-	# underneath, and trace the outbound edges with slender broken brush marks.
-	for side: int in [0, 1]:
-		var y := area.position.y + side * area.size.y
-		var inward := 1.0 - 2.0 * side
-		var depth := minf(2.9, area.size.y * 0.15)
-		for span: Vector2 in [Vector2(0.02, 0.36), Vector2(0.40, 0.71), Vector2(0.75, 0.99)]:
-			var start := area.position.x + area.size.x * (span.x + side * 0.008)
-			var width := area.size.x * (span.y - span.x)
-			var points := PackedVector2Array([Vector2(start, y + inward * depth * 0.5),
-				Vector2(start + width * 0.18, y + inward * 0.10),
-				Vector2(start + width * 0.72, y + inward * 0.24),
-				Vector2(start + width, y + inward * depth * 0.44),
-				Vector2(start + width * 0.74, y + inward * depth),
-				Vector2(start + width * 0.20, y + inward * depth * 0.73)])
-			canvas.draw_polygon(points, PackedColorArray([Color(tint, 0.0), tint, tint, Color(tint, 0.0),
-				Color(tint.lerp(WHITE, 0.58), tint.a), tint]))
-
-
-static func _ground_tint(color: Color, part: Dictionary) -> Color:
-	if part.damage == 0:
-		return Color(color, 0.70)
-	if part.effect == "counter":
-		return Color("d9bfed")
-	return color if part.group == 0 else color.lerp(WHITE, 0.54)
-
-
-static func _ground_style(part: Dictionary) -> int:
-	match part.effect:
-		"box", "slam":
-			return GroundFx.IMPACT
-		"spin", "vortex":
-			return GroundFx.SPIN
-		"geyser", "wave", "collapse":
-			return GroundFx.SPRAY
-		"skate", "tire", "wind", "anchor", "hook", "belt":
-			return GroundFx.RUSH
-		"fist":
-			return GroundFx.IMPACT if part.from == part.to else GroundFx.RUSH
-		_:
-			return GroundFx.SWIPE
-
-
-static func _diagonal_lane(canvas: CanvasItem, part: Dictionary, offset: Vector2, zone: Rect2, tint: Color) -> void:
-	# A sliding hitbox sweeps the convex hull of its two endpoints.
-	var corners := PackedVector2Array()
-	var clip := PackedVector2Array()
-	for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
-		var delta: Vector2 = (corner - Vector2(0.5, 0.5)) * part.size
-		corners.append(part.from + delta - offset)
-		corners.append(part.to + delta - offset)
-		clip.append(zone.position + corner * zone.size)
-	var hull := Geometry2D.convex_hull(corners)
-	for polygon in Geometry2D.intersect_polygons(hull, clip):
-		GroundFx.diagonal(canvas, polygon, tint)
 
 
 static func _pose(battle: Battle, boss, elapsed: float) -> Vector4:
@@ -165,11 +53,9 @@ static func _pose(battle: Battle, boss, elapsed: float) -> Vector4:
 				tilt = -0.12 * weight
 		"active":
 			frame = BossView.STRIKE_B if battle.move == "straight" or boss.pose == "kick" or weight >= 0.55 else BossView.STRIKE_A
-			if battle.move in ["hundred_fists", "machine_combo", "flying_spin", "afterimage"]:
+			if battle.move == "hundred_fists":
 				frame = BossView.STRIKE_A if int(battle.time * 12.0) % 2 == 0 else BossView.STRIKE_B
 			tilt = 0.23 * (1.0 - weight)
-			if battle.move == "flying_spin":
-				shift.y -= sin(weight * PI) * 58.0
 		"recover":
 			frame = BossView.RECOVER if weight < 0.72 else BossView.IDLE_B
 			tilt = (0.34 if battle.is_ultimate() else 0.23) * (1.0 - weight)
@@ -181,14 +67,119 @@ static func _pose(battle: Battle, boss, elapsed: float) -> Vector4:
 	return Vector4(shift.x, shift.y, frame, tilt)
 
 
+static func draw_jam_intro(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
+	# Stagger the vehicles below and beside the title before they converge.
+	const MERGE := 0.95
+	if time < MERGE:
+		var t := clampf((time - 0.32) / (MERGE - 0.32), 0.0, 1.0)
+		var spread := 1.0 - t * t
+		ChaomaView.draw(canvas, feet + Vector2(-facing * 17, -135) * spread, facing, 1, 1, Color.WHITE, 0.50)
+		ChaomaView.draw(canvas, feet + Vector2(facing * 342, -39) * spread, facing, 2, 2, Color.WHITE, 0.62)
+		ChaomaView.draw(canvas, feet + Vector2(facing * 133, 19) * spread, facing, 3, 2, Color.WHITE, 0.62)
+	else:
+		var frame := 0 if time < 1.17 else (1 if time < 1.42 else 2)
+		var scale := lerpf(0.83, 1.0, smoothstep(MERGE, 1.58, time))
+		ChaomaView.draw(canvas, feet, facing, 4, frame, Color.WHITE, scale)
+	var flash := 1.0 - absf(time - MERGE) / 0.15
+	if flash > 0.0:
+		BossVfx.draw(canvas, EFFECTS[4], feet - Vector2(0, 81), 11, facing, 0.0,
+			Vector2.ONE * (2.0 + flash), Color(WHITE, flash))
+
+
+static func _beast_frame(battle: Battle, boss, elapsed: float) -> int:
+	match battle.phase:
+		"approach":
+			return 3 if boss.pose == "walk" and int(elapsed * 5.0) % 2 == 1 else 1
+		"enrage":
+			return 2
+		"warn":
+			return 3 if battle.move == "traffic_charge" else 4
+		"active":
+			if battle.move == "traffic_charge":
+				return 6
+			for part in battle.strike_tells():
+				if battle.time < part.at:
+					return 4
+				if battle.time < part.at + part.length + 0.08:
+					return 5
+			return 5
+		"recover":
+			return 0 if _progress(battle) < 0.78 else 1
+	return 1
+
+
+static func swan_scale(time: float) -> float:
+	return lerpf(0.48, 1.0, smoothstep(0.74, 1.89, time))
+
+
+static func draw_swan_intro(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
+	var frame := 0
+	if time >= 0.74:
+		frame = 3
+	elif time >= 0.55:
+		frame = 2
+	elif time >= 0.35:
+		frame = 1
+	SeventhView.draw(canvas, feet, facing, 4, frame, Color.WHITE, swan_scale(time))
+	var distance := lerpf(195, 164, smoothstep(0.25, 0.72, time))
+	var chick := 0 if time < 0.25 else (1 if time < 0.72 else 2)
+	SeventhView.draw(canvas, feet + Vector2(-facing * distance, 11), facing, 3, chick)
+
+
+static func _swan_frame(battle: Battle, boss, elapsed: float) -> int:
+	match battle.phase:
+		"approach":
+			return int(maxf(0.0, elapsed) * 5.0) % 2 if boss.pose == "walk" else 0
+		"warn":
+			match battle.move:
+				"wing_guard": return 3 if _progress(battle) < 0.5 else 4
+				"rampage": return 9
+				"low_rush": return 2
+				_: return 6
+		"active":
+			match battle.move:
+				"peck": return 7 if _progress(battle) < 0.65 else 8
+				"wing_guard": return 5 if int(battle.time * 6) % 2 == 0 else 4
+				"rampage": return 9 if battle.time > 0.35 and battle.time < 0.82 else 10
+				_: return 10 if battle.time < 0.33 else 8
+		"enrage":
+			return 9
+		"recover":
+			return 11 if _progress(battle) < 0.8 else 0
+	return 0
+
+
+static func draw_brood(canvas: CanvasItem, battle: Battle, offset: Vector2, resting := false) -> void:
+	var feet := battle.brood_pos if battle.brood_pos != Vector2.ZERO else Vector2(1199, 611)
+	feet -= offset
+	feet.x = clampf(feet.x, 28, 1252)
+	var frame := 0
+	if resting or battle.phase == "recover":
+		frame = 3
+	elif battle.phase == "enrage" or (battle.phase == "warn" and battle.move == "wing_guard"):
+		frame = 2
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.18))
+	canvas.draw_circle(Vector2.ZERO, 26, Color("15112688"))
+	canvas.draw_set_transform(Vector2.ZERO)
+	SeventhView.draw(canvas, feet, battle.direction, 3, frame)
+
+
 static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
+	if battle.chapter == 3:
+		var swan_tint := Color(1.4, 0.69, 0.61) if hit else Color.WHITE
+		SeventhView.draw(canvas, boss.pos - offset, boss.facing, 4, _swan_frame(battle, boss, elapsed), swan_tint)
+		return
+	if battle.chapter == 4:
+		var beast_frame := 7 if hit else _beast_frame(battle, boss, elapsed)
+		ChaomaView.draw(canvas, boss.pos - offset, boss.facing, 4, beast_frame, Color(1.4, 0.69, 0.61) if hit else Color.WHITE)
+		return
 	var pose := _pose(battle, boss, elapsed)
 	var feet: Vector2 = boss.pos - offset + Vector2(pose.x, pose.y)
 	var frame := BossView.HURT if hit else int(pose.z)
 	var tilt := pose.w
 	var weight := _progress(battle)
 	var tint := Color.WHITE
-	if battle.phase == "active" and battle.move in ["zigzag", "afterimage", "straight"]:
+	if battle.phase == "active" and battle.move == "straight":
 		var color: Color = PALETTES[battle.chapter][0]
 		for index in range(3, 0, -1):
 			BossView.draw(canvas, (battle.chapter + 1) * 3, feet - Vector2(index * boss.facing * 38.0, index * 5.0),
@@ -203,6 +194,15 @@ static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2
 
 
 static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset: Vector2) -> void:
+	if battle.chapter == 3:
+		_swan_effects(canvas, battle, boss, offset)
+		_feedback(canvas, battle, hero, offset)
+		draw_brood(canvas, battle, offset)
+		return
+	if battle.chapter == 4:
+		_beast_effects(canvas, battle, boss, offset)
+		_feedback(canvas, battle, hero, offset)
+		return
 	var pose := _pose(battle, boss, 0.0)
 	var feet: Vector2 = boss.pos - offset + Vector2(pose.x, pose.y)
 	var frame := int(pose.z)
@@ -229,20 +229,69 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 	_feedback(canvas, battle, hero, offset)
 
 
+static func _beast_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vector2) -> void:
+	var feet: Vector2 = boss.pos - offset
+	var facing: int = boss.facing
+	var tick := int(battle.time * 12)
+	var sheet: Texture2D = EFFECTS[4]
+	match battle.phase:
+		"warn":
+			var point := Vector2(130, -94) if battle.move == "traffic_charge" else Vector2(102, -274)
+			BossVfx.draw(canvas, sheet, feet + point * Vector2(facing, 1), 8 + tick % 2, facing)
+		"active":
+			for part in battle.strike_tells():
+				var area := _local(battle.strike_area(part), offset)
+				if not area.has_area():
+					continue
+				var frame := mini(3, int(4.0 * (battle.time - part.at) / part.length))
+				if battle.is_ultimate():
+					_lane_strikes(canvas, battle, area, offset, sheet, facing, frame)
+				elif part.effect == "charge":
+					BossVfx.draw(canvas, sheet, feet - Vector2(facing * 113, 45), 4 + tick % 4, facing, 0, Vector2.ONE * 0.75)
+				else:
+					BossVfx.draw(canvas, sheet, area.get_center() - Vector2(0, 60), 4 + frame, facing)
+		"recover":
+			for index in 3:
+				var angle := battle.time * 6.0 + index * TAU / 3.0
+				BossVfx.draw(canvas, sheet, feet + Vector2(cos(angle) * 47, -266 + sin(angle) * 10), 10, facing)
+		"enrage":
+			BossVfx.draw(canvas, sheet, feet - Vector2(0, 132), 12 + tick % 4, facing, 0.0, Vector2.ONE * 1.5)
+
+
+static func _swan_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vector2) -> void:
+	var feet: Vector2 = boss.pos - offset
+	var sheet: Texture2D = EFFECTS[3]
+	var tick := int(battle.time * 12)
+	match battle.phase:
+		"warn":
+			var point := feet + Vector2(108 * battle.direction, -131)
+			BossVfx.draw(canvas, sheet, point, 8 + tick % 2, battle.direction, 0, Vector2.ONE * 0.68)
+		"active":
+			for part in battle.strike_tells():
+				var area := _local(battle.strike_area(part), offset)
+				if not area.has_area():
+					continue
+				var travel := _travel_direction(part, battle.direction)
+				if battle.is_ultimate():
+					_lane_strikes(canvas, battle, area, offset, sheet, travel, tick)
+				else:
+					var center := area.get_center() - Vector2(0, 40)
+					BossVfx.draw(canvas, sheet, center, 4 + tick % 4, travel, 0, Vector2.ONE * 0.52)
+		"recover":
+			for i in 3:
+				var angle := battle.time * 6.0 + i * TAU / 3.0
+				var star := feet + Vector2(60 * boss.facing + cos(angle) * 35, -251 + sin(angle) * 9)
+				BossVfx.draw(canvas, sheet, star, 10, boss.facing)
+		"enrage":
+			BossVfx.draw(canvas, sheet, feet - Vector2(0, 80), 12 + tick % 4, boss.facing)
+
+
 static func _tool_angle(battle: Battle, weight: float) -> float:
 	match battle.phase:
 		"warn":
-			return lerpf(1.03, -1.90 if battle.chapter == 4 else -1.32, weight)
+			return lerpf(1.03, -1.32, weight)
 		"active":
-			match battle.move:
-				"wrench_spin":
-					return -1.90 + TAU * weight
-				"machine_combo":
-					return 0.26 - 1.8 * sin(weight * TAU) * sin(weight * TAU)
-				_:
-					if battle.chapter == 4:
-						return lerpf(-0.52, 0.72, smoothstep(0, 0.36, weight))
-					return lerpf(-0.44, 0.72, weight)
+			return lerpf(-0.44, 0.72, weight)
 		"recover":
 			# The exhausted pose lowers the wrist almost to the floor.
 			return lerpf(0.04, 1.03, smoothstep(0.72, 1.0, weight))
@@ -266,13 +315,11 @@ static func _strike_socket(battle: Battle, feet: Vector2, frame: int, facing: in
 	var grip := BossView.socket((battle.chapter + 1) * 3, frame, feet, facing, tilt)
 	var tip := grip
 	match battle.chapter:
-		4, 7:
-			if battle.move == "tire":
-				tip += Vector2(23 * facing, -15 * weight)
-			elif battle.move == "anchor":
+		7:
+			if battle.move == "anchor":
 				tip += Vector2(0, 24).rotated((-0.15 - 0.95 * weight) * facing)
 			else:
-				var reach := 85.0 if battle.chapter == 4 else 111.0
+				var reach := 111.0
 				tip = grip.round() + Vector2(reach * facing, 0).rotated((tilt + _tool_angle(battle, weight)) * facing)
 		8:
 			var boom := _boom_pose(battle, weight)
@@ -284,20 +331,8 @@ static func _draw_equipment(canvas: CanvasItem, battle: Battle, feet: Vector2, f
 		tilt: float, weight: float, offset: Vector2) -> void:
 	var winding := battle.phase == "warn"
 	var striking := battle.phase == "active"
-	var recovering := battle.phase == "recover"
 	var sockets := _strike_socket(battle, feet, frame, facing, tilt, weight)
 	match battle.chapter:
-		3:
-			if recovering:
-				var skate := feet + Vector2(92 * facing, -18)
-				Props.item(canvas, Props.Gear.SKATE, skate, Vector2(40, 40), -0.35 * facing, facing)
-		4:
-			var grip := sockets[0]
-			if battle.move == "tire" and (winding or striking):
-				if winding or not _released(battle, "tire"):
-					Props.tire(canvas, sockets[1], weight * facing, facing)
-				return
-			Props.wrench(canvas, grip, (tilt + _tool_angle(battle, weight)) * facing, facing, 0.95)
 		6:
 			if winding:
 				var angle := (tilt - 0.52) * facing
@@ -355,7 +390,7 @@ static func _travel_direction(part: Dictionary, fallback: int) -> int:
 
 
 static func contact_direction(battle: Battle, facing: int) -> int:
-	# A returning anchor and the skater's second pass travel against the initial tell.
+	# A returning anchor and the swan's second pass travel against the initial tell.
 	for part: Dictionary in battle.strike_tells():
 		if part.damage > 0 and battle.strike_area(part).has_point(battle.result_pos):
 			return _travel_direction(part, facing)
@@ -387,15 +422,6 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, sockets: PackedVec
 		var frame := mini(3, int(progress * 4))
 		var loop := int(maxf(0.0, due) * 12.0) % 4
 		match part.effect:
-			"blade", "skate":
-				BossVfx.draw(canvas, sheet, tip - forward * 56, frame, travel)
-				if battle.is_ultimate():
-					_lane_strikes(canvas, battle, live, offset, sheet, travel, frame)
-				elif part.effect == "skate":
-					BossVfx.draw(canvas, sheet, front - forward * 40, 4 + loop, travel)
-			"tire":
-				BossVfx.draw(canvas, sheet, front - forward * 29, 4 + loop, travel, 0.0, Vector2.ONE * 0.5)
-				Props.tire(canvas, front, progress * TAU * 3.0 * travel, travel)
 			"anchor", "hook":
 				var head := front - Vector2(0, 24)
 				BossVfx.draw(canvas, sheet, front - forward * 42, loop, travel, 0.0, Vector2.ONE * 0.66)
@@ -414,8 +440,11 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, sockets: PackedVec
 			"vortex":
 				if battle.is_ultimate():
 					_lane_strikes(canvas, battle, live, offset, sheet, travel, frame)
-				elif part.damage == 0: # The inner damaging tell shares this tornado.
+				elif part.damage == 0:
 					BossVfx.draw(canvas, sheet, center - Vector2(0, 72), 4 + loop, travel)
+				else:
+					BossVfx.draw(canvas, sheet, center - Vector2(0, 56), 4 + loop, -travel,
+						0.0, Vector2(0.48, 0.64), Color("ffad61"))
 			"fist", "counter":
 				BossVfx.draw(canvas, sheet, grip + forward * 18, frame, facing)
 				if part.effect == "counter":
@@ -424,15 +453,11 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, sockets: PackedVec
 					_lane_strikes(canvas, battle, live, offset, sheet, travel, frame)
 			"steel":
 				BossVfx.draw(canvas, sheet, tip + Vector2(14 * facing, 28), frame, facing)
-			"slam", "spin", "oar":
+			"oar":
 				var angle := (tip - grip).angle()
 				if facing < 0:
 					angle = PI - angle
 				BossVfx.draw(canvas, sheet, grip.lerp(tip, 0.55), frame, facing, angle)
-				if battle.is_ultimate():
-					_lane_strikes(canvas, battle, live, offset, sheet, travel, frame)
-				elif part.effect == "slam":
-					BossVfx.draw(canvas, sheet, center - Vector2(0, 56), 4 + frame, facing)
 
 
 static func _lane_height(battle: Battle, live: Rect2, offset: Vector2) -> float:

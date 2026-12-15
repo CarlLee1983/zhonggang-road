@@ -7,6 +7,9 @@ const LocalHumansView = preload("res://local_humans_view.gd")
 const TeamFx = preload("res://team_fx.gd")
 const STATION := preload("res://assets/station.png")
 const VIEWPORT_SIZE := Vector2i(1280, 720)
+const BALL_FRAMES := [
+	Rect2i(79, 910, 283, 280), Rect2i(483, 910, 281, 282), Rect2i(888, 910, 285, 282),
+]
 const DT := 1.0 / 60.0
 
 var _viewport := SubViewport.new()
@@ -55,7 +58,9 @@ func _run() -> void:
 
 	var checkpoints := [
 		[0.55, "team_01_run_in.png"],
-		[1.12, "team_02_pitch.png"],
+		[1.12, "team_02_pitch.png", 0],
+		[1.23, "team_02_pitch_mid.png", 1],
+		[1.33, "team_02_pitch_late.png", 2],
 		[1.65, "team_03_impact.png"],
 		[2.05, "team_04_follow_through.png"],
 	]
@@ -74,6 +79,12 @@ func _run() -> void:
 		_canvas.queue_redraw()
 		await RenderingServer.frame_post_draw
 		var shot := _viewport.get_texture().get_image()
+		if _teammates.size() == 12:
+			# The left pitches overlap on the third frame. Sample the unobstructed right pitch.
+			var pitch: BaseballView.Player = _teammates[11 if entry[2] == 2 else 9]
+			var center := pitch.pos - Vector2(0, pitch.ball_height)
+			var area := Rect2i(Vector2i(center.round()) - Vector2i(10, 10), Vector2i(20, 20))
+			_check_prop(shot, BALL_FRAMES[entry[2]], area, filename)
 		var fp := hash(shot.get_data())
 		_expect(not shots.has(fp), "%s renders distinct frame" % filename)
 		shots[fp] = true
@@ -82,8 +93,65 @@ func _run() -> void:
 			var err := shot.save_png(out_path)
 			_expect(err == OK, "saved %s" % out_path)
 
-	print("Baseball visuals: 9 2D sheets (1216x960, 4x4), 4 scene shots, %d failures" % _failures)
+	_canvas.hide()
+	var scene := preload("res://main.tscn").instantiate()
+	_viewport.add_child(scene)
+	scene.set_physics_process(false)
+	scene.game = _game
+	_game.station = null
+	_game.stage = 3
+	_game.team_targets[0].hp = 0
+	for frame in 3:
+		var age: float = [0.30, 0.18, 0.21][frame]
+		_game.team_time = Combat.TEAM_IMPACT + age
+		BaseballView.update_actors(scene._teammates, _game, 0.0)
+		var center := _game.team_starts[0] - Vector2(0, 90) + Vector2(-930, -670) * (age / 0.65)
+		var shot := await _capture(scene, save_dir, "slam_%d.png" % frame)
+		var area := Rect2i(Vector2i(center.round()) - Vector2i(19, 19), Vector2i(38, 38))
+		_check_prop(shot, BALL_FRAMES[frame], area, "slam %d" % frame)
+	scene._teammates.clear()
+	scene.game = Combat.new()
+	scene.game.started = true
+	scene.game.noodle_alley = Vector2(760, 530)
+	var stalls := [Rect2i(62, 71, 326, 317), Rect2i(464, 71, 327, 317), Rect2i(868, 71, 326, 317)]
+	for step in 4:
+		scene.elapsed = step / 3.0 + 0.05
+		var shot := await _capture(scene, save_dir, "noodle_%d.png" % step)
+		_check_prop(shot, stalls[[0, 1, 2, 1][step]], Rect2i(688, 377, 144, 153), "noodle %d" % step)
+	print("Baseball visuals: 9 2D sheets (1216x960, 4x4), 6 team shots, 3 grand slam frames, 4 noodle stall frames, %d failures" % _failures)
 	quit(int(_failures > 0))
+
+
+func _capture(scene: Node, save_dir: String, filename: String) -> Image:
+	scene.paused = false
+	scene.scenery.queue_redraw()
+	scene.queue_redraw()
+	await RenderingServer.frame_post_draw
+	if scene.paused:  # A focus change during rendering can cover the scene with the pause menu.
+		scene.paused = false
+		scene.queue_redraw()
+		await RenderingServer.frame_post_draw
+	var image := _viewport.get_texture().get_image()
+	if not save_dir.is_empty():
+		_expect(image.save_png(save_dir.path_join(filename)) == OK, "saved " + filename)
+	return image
+
+
+func _check_prop(shot: Image, source: Rect2i, area: Rect2i, label: String) -> void:
+	var expected := preload("res://assets/props/objects.png").get_image().get_region(source)
+	expected.resize(area.size.x, area.size.y, Image.INTERPOLATE_NEAREST)
+	var matches := 0
+	var samples := 0
+	for y in area.size.y:
+		for x in area.size.x:
+			var color := expected.get_pixel(x, y)
+			if color.a8 < 250:
+				continue
+			var seen := shot.get_pixel(area.position.x + x, area.position.y + y)
+			samples += 1
+			if absf(color.r - seen.r) + absf(color.g - seen.g) + absf(color.b - seen.b) < 0.14:
+				matches += 1
+	_expect(matches > samples * 0.8, "%s matches approved art (%d/%d)" % [label, matches, samples])
 
 
 func _validate_sheets() -> void:

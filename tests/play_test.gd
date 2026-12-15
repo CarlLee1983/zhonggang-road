@@ -1,5 +1,6 @@
 extends SceneTree
 
+const TrafficTactics = preload("res://tests/traffic_tactics.gd")
 const ChapterBossTactics = preload("res://tests/chapter_boss_tactics.gd")
 const ExecutiveTactics = preload("res://tests/executive_tactics.gd")
 const MuseumTactics = preload("res://tests/museum_tactics.gd")
@@ -28,6 +29,7 @@ const RETRY_STREETS := [MUSEUM_PLAZA, MITSUKOSHI, OUTLET]
 const LOCAL_ENEMIES := {
 	MUSEUM_PLAZA: ["mummy"],
 	MITSUKOSHI: ["skater"],
+	13: ["ghost_driver"],
 	OUTLET: ["shopper", "skater"],
 }
 const STOP_AUDIO_KEYS := {
@@ -323,6 +325,8 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 		var feet: Vector2 = game.hero.pos
 		for enemy in game.enemies:
 			seen_styles[enemy._style] = true
+			if not enemy.old_city.is_empty():
+				seen_styles[enemy.old_city] = true
 			if enemy.pos.distance_squared_to(feet) < target.pos.distance_squared_to(feet):
 				target = enemy
 		var offset: Vector2 = target.pos - feet
@@ -442,6 +446,33 @@ func _retry_final_boss(game: RefCounted) -> bool:
 	return true
 
 
+func _cross_interchange(main: Node) -> bool:
+	var game = main.game
+	if not _expect(game.traffic != null and game.enemies.is_empty() and main.intro == null,
+			"the interchange opens with traffic before the boss intro"):
+		return false
+	var hp: int = game.hero.hp
+	var held := KEY_NONE
+	_key(KEY_D, true)
+	for frame in 600:
+		if game.traffic == null or game.state != "fight":
+			break
+		var lane := TrafficTactics.direction(game).y
+		var key := KEY_W if lane < 0 else (KEY_S if lane > 0 else KEY_NONE)
+		if held != key:
+			if held != KEY_NONE:
+				_key(held, false)
+			held = key
+			if held != KEY_NONE:
+				_key(held, true)
+		await physics_frame
+	_key(KEY_D, false)
+	if held != KEY_NONE:
+		_key(held, false)
+	return _expect(game.traffic == null and game.hero.hp == hp and main.intro != null,
+		"keyboard lane changes avoid the taxis and truck and trigger the boss intro")
+
+
 func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 	var game = main.game
 	await _tap(KEY_R)
@@ -465,6 +496,8 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 		_report_stop("enter", game)
 		if stage != 0:
 			_expect_stop_audio(main, stage, label)
+		if stage == 15 and not await _cross_interchange(main):
+			return false
 		if stop.type == "rest":
 			if not _expect(game.state == "rest", "%s is a rest stop" % label):
 				return false

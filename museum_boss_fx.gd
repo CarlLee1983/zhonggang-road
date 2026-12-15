@@ -1,7 +1,5 @@
 extends RefCounted
 
-## Ground marks consume the combat geometry. Dust, fragments and arcs are decorative.
-
 const BossView = preload("res://boss_view.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const Ink = preload("res://strike_ink.gd")
@@ -9,7 +7,6 @@ const Ink = preload("res://strike_ink.gd")
 const Props = preload("res://boss_props.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
 const HeroView = preload("res://hero_view.gd")
-const GroundFx = preload("res://ground_fx.gd")
 const INK := Color("171625")
 const GOLD := Color("ffc361")
 const BONE := Color("fff4d9")
@@ -27,35 +24,22 @@ static func draw_floor(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) 
 		_draw_craters(canvas, battle, offset)
 		return
 
-	var zone := Rect2(battle.zone.position - offset, battle.zone.size)
-	var live := battle.phase == "active"
-	var progress := clampf(battle.time / battle.duration(), 0.0, 1.0) if live else -1.0
+	if battle.phase != "active":
+		return
+	var progress := clampf(battle.time / battle.duration(), 0.0, 1.0)
 	match battle.move:
-		"tail":
-			GroundFx.lane(canvas, zone, GOLD.lerp(BONE, 0.42) if live else GOLD, GroundFx.SWIPE,
-				battle.direction, progress)
 		"pounce":
-			GroundFx.lane(canvas, zone, Color(GOLD, 0.56) if live else GOLD, GroundFx.RUSH, battle.direction)
-			if live:
-				var front := battle.pounce_front()
-				GroundFx.lane(canvas, Rect2(front.position - offset, front.size), BONE, GroundFx.RUSH,
-					battle.direction, progress)
-				var feet := battle.pounce_position() - offset
-				var lift := 78.0 * sin(progress * PI)
-				for index in range(4, 0, -1):
-					var trail := minf(absf(feet.x + offset.x - battle.origin.x), index * 25.0)
-					BossView.draw(canvas, 6, feet - Vector2(battle.direction * trail, lift - 5.0 * index), BossView.STRIKE_B,
-						battle.direction, 0.14, Color(GOLD, (5 - index) * 0.09))
+			var feet := battle.pounce_position() - offset
+			var lift := 78.0 * sin(progress * PI)
+			for index in range(4, 0, -1):
+				var trail := minf(absf(feet.x + offset.x - battle.origin.x), index * 25.0)
+				BossView.draw(canvas, 6, feet - Vector2(battle.direction * trail, lift - 5.0 * index), BossView.STRIKE_B,
+					battle.direction, 0.14, Color(GOLD, (5 - index) * 0.09))
 		"stomp":
-			if live:
-				var front := battle.wave_front()
-				var local := Rect2(front.position - offset, front.size)
-				GroundFx.lane(canvas, local, EARTH.lerp(BONE, 0.52), GroundFx.IMPACT, battle.direction, progress)
-				_draw_cracks(canvas, battle, offset)
-				if local.has_area():
-					_fault_front(canvas, local, progress)
-			else:
-				GroundFx.lane(canvas, zone, EARTH.lerp(GOLD, 0.55), GroundFx.IMPACT, battle.direction)
+			_draw_cracks(canvas, battle, offset)
+			var front := battle.wave_front()
+			if front.has_area():
+				_fault_front(canvas, Rect2(front.position - offset, front.size), progress)
 
 
 static func _draw_cracks(canvas: CanvasItem, battle: MuseumBoss, offset: Vector2) -> void:
@@ -120,15 +104,9 @@ static func _draw_craters(canvas: CanvasItem, battle: MuseumBoss, offset: Vector
 		impact_age = -1.0
 	elif impact_age + MuseumBoss.EPSILON >= MuseumBoss.IMPACTS[1]:
 		impact_age = maxf(0.0, impact_age - MuseumBoss.IMPACTS[1])
-	var live := -1.0
-	if impact_age >= 0.0 and impact_age + MuseumBoss.EPSILON < MuseumBoss.IMPACT_WINDOW:
-		live = impact_age / MuseumBoss.IMPACT_WINDOW
-
 	var index := 0
 	for mark: Rect2 in battle.meteor_marks():
 		var center := mark.get_center() - offset
-		var radii := mark.size * 0.5
-		GroundFx.disc(canvas, center, radii, BONE if live >= 0.0 else GOLD, live)
 		if fall >= -0.67 and fall < -MuseumBoss.EPSILON:
 			var offset_y := -470.0 * pow(clampf(-fall / 0.67, 0, 1), 1.4)
 			var meteor := _pixel(center + Vector2(0, offset_y))
@@ -139,9 +117,6 @@ static func _draw_craters(canvas: CanvasItem, battle: MuseumBoss, offset: Vector
 				meteor - Vector2(0, 4), 29.0, FOSSIL, GOLD, 0.68)
 			Props.item(canvas, Props.Gear.METEOR, meteor, Vector2(45, 43), index * 0.65 + fall)
 		if impact_age >= 0.0 and impact_age < 0.40:
-			var strength := 1.0 - impact_age / 0.40
-			GroundFx.ripple(canvas, center, radii * (1.0 - strength * 0.48),
-				Color(EARTH.lerp(BONE, 0.30), strength * 0.83), 1.0 - strength)
 			_rock_chips(canvas, center, impact_age, 8, 0.9)
 			var flash := 1.0 - smoothstep(0.0, MuseumBoss.IMPACT_WINDOW + 0.10, impact_age)
 			Ink.burst(canvas, center, battle.direction, 55.0, EARTH, BONE, flash)

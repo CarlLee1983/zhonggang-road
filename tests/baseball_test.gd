@@ -1,5 +1,6 @@
 extends SceneTree
 
+const TrafficTactics = preload("res://tests/traffic_tactics.gd")
 const Combat = preload("res://combat.gd")
 const FRAME := 1.0 / 60.0
 
@@ -187,6 +188,8 @@ func _enter_boss(stage: int) -> Combat:
 	game.energy = 24
 	game.hero.pos.x = Combat.EXIT_X
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	if game.traffic != null:
+		TrafficTactics.cross(game)
 	return game
 
 

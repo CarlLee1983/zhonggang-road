@@ -14,6 +14,7 @@ var _street := StationView.new()
 var _stage := 10
 var _left := 0
 var _elapsed := 0.0
+var _midnight_age := 0.0
 var _failures := 0
 var _elite: Combat.Fighter
 
@@ -33,6 +34,8 @@ func _run() -> void:
 	root.add_child(_viewport)
 	_viewport.add_child(_canvas)
 	_canvas.draw.connect(_draw_scenery)
+	await _check_street_scale()
+	await _check_music_clock()
 	await _check_city_hall()
 	var fingerprints := {}
 	for stage in range(10, Route.STOPS.size()):
@@ -75,6 +78,48 @@ func _run() -> void:
 	quit(int(_failures > 0))
 
 
+func _check_street_scale() -> void:
+	_stage = 0
+	_elapsed = 8.0
+	var station := await _image()
+	_elapsed += 0.2
+	_expect(_moving_height(station, await _image(), 300, 800) >= 110, "station taxi fills the traffic lane")
+	for stage in [10, 19]:
+		_stage = stage
+		_elapsed = 0.0
+		var first := await _image()
+		_elapsed = 0.2
+		var next := await _image()
+		# The far sidewalk is behind the traffic lane. Sample each subject in isolation.
+		_expect(_moving_height(first, next, 350, 430) >= 72, "sidewalk walkers read as adults")
+		if stage == 10:
+			_expect(_moving_height(first, next, 440, 810) >= 110, "taxi roof clears the walkers' shoulders")
+		else:
+			_expect(_moving_height(first, next, 70, 250) >= 90, "scooter rider fills the near lane")
+
+
+func _moving_height(first: Image, next: Image, left: int, right: int) -> int:
+	var rows := 0
+	for y in range(365, 520):
+		for x in range(left, right):
+			if first.get_pixel(x, y) != next.get_pixel(x, y):
+				rows += 1
+				break
+	return rows
+
+
+func _check_music_clock() -> void:
+	_stage = 7
+	_left = 1100
+	_elapsed = 0.1
+	var clock := Rect2i(590, 310, 68, 38)
+	var doors := (await _image()).get_region(clock)
+	_midnight_age = 0.8
+	_expect(doors.get_data() != (await _image()).get_region(clock).get_data(), "midnight doors open to reveal the band")
+	_midnight_age = 2.4
+	_expect(doors.get_data() == (await _image()).get_region(clock).get_data(), "band returns inside after the chime")
+
+
 func _check_city_hall() -> void:
 	_stage = 9
 	_elapsed = 1.17
@@ -110,10 +155,11 @@ func _check_elite_entry() -> void:
 
 func _draw_scenery() -> void:
 	if _elite != null:
-		StreetEnemiesView.draw_floor(_canvas, _elite, 0.0)
 		StreetEnemiesView.draw_enemy(_canvas, _elite.pos, _elite, 0.0)
 		return
-	if Route.STOPS[_stage].type == "fight":
+	if _stage == 7:
+		DistrictView.draw(_canvas, _stage, _left, _elapsed, true, _midnight_age)
+	elif Route.STOPS[_stage].type == "fight":
 		_street.street(_canvas, _left, _elapsed, _stage)
 	else:
 		DistrictView.draw(_canvas, _stage, _left, _elapsed)

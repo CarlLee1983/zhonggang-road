@@ -5,8 +5,14 @@ const Station = preload("res://station.gd")
 const HumanFx = preload("res://mob_human_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const NightView = preload("res://night_view.gd")
-const GroundFx = preload("res://ground_fx.gd")
+const ChaomaView = preload("res://chaoma_view.gd")
+const SeventhView = preload("res://seventh_view.gd")
+const MALL := {"madam": 0, "guard": 1, "pom": 2}
 const SHEETS := {
+	"ghost_driver": ChaomaView.SHEETS[0],
+	"madam": SeventhView.SHEETS[0],
+	"guard": SeventhView.SHEETS[0],
+	"pom": SeventhView.SHEETS[1],
 	"queen": NightView.SHEETS[0],
 	"mannequin": NightView.SHEETS[0],
 	"commuter": preload("res://assets/characters/commuter.png"),
@@ -31,9 +37,25 @@ const DEFEAT_TIME := 0.82
 const CELL := Vector2(256, 208)
 
 
+static func entry_feet(feet: Vector2, foe: Combat.Fighter) -> Vector2:
+	if foe.old_city == "ghost_driver" and foe.pose == "entry":
+		var step := smoothstep(0.0, Station.ELITE_ENTRY, foe._pose_time)
+		return feet + foe.entry_offset * step
+	return feet
+
+
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
 	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
-	canvas.draw_circle(Vector2.ZERO, 55, Color("15112699"))
+	var radius := 32.0 if foe.old_city == "pom" else 55.0
+	canvas.draw_circle(Vector2.ZERO, radius, Color("15112699"))
+	if foe.old_city == "ghost_driver":
+		ChaomaView.draw(canvas, feet, foe.facing, 0, _driver_frame(foe, time))
+		return
+	if MALL.has(foe.old_city):
+		var tint := Color("ffb9a2") if foe.pose == "hurt" else Color.WHITE
+		SeventhView.draw(canvas, feet - Vector2(0, foe.height), foe.facing, MALL[foe.old_city],
+			_mall_frame(foe, time), tint)
+		return
 	if foe.old_city in ["queen", "mannequin"]:
 		var actor := 0 if foe.old_city == "queen" else 1
 		var tint := Color("ffb9a2") if foe.pose == "hurt" else Color.WHITE
@@ -79,6 +101,45 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		BossVfx.draw(canvas, HumanFx.SHEET, feet + socket * Vector2(foe.facing, 1), fx, foe.facing)
 
 
+static func _driver_frame(foe: Combat.Fighter, time: float) -> int:
+	match foe.pose:
+		"entry":
+			return [0, 1, 0, 2, 0][floori((Station.ELITE_ENTRY - foe._pose_time) * 6)]
+		"walk":
+			return [1, 0, 2, 0][floori(time * 6) % 4]
+		"warn":
+			return 3 if foe._pose_time > 0.3 else 4
+		"punch":
+			return 5
+		"charge":
+			return 6
+		"hurt":
+			return 7
+	return 0
+
+
+static func _mall_frame(foe: Combat.Fighter, time: float) -> int:
+	var pom := foe.old_city == "pom"
+	if foe.old_city == "guard" and foe.block_time > 0.0:
+		return 2
+	match foe.pose:
+		"warn":
+			if foe.old_city == "madam" and foe._pose_time > Combat.street_attack(foe.street_move).warn * 0.57:
+				return 2
+			return 3
+		"charge":
+			return 4 if pom and foe._pose_time > Combat.charge_time(foe) * 0.5 else 5
+		"punch":
+			return 4
+		"hurt":
+			return 5 if foe.old_city == "madam" else 6
+	if pom and foe.street_move == "pounce" and foe._recovery > Combat.street_attack("pounce").rest - 0.245:
+		return 6
+	if foe.pose == "walk":
+		return floori(time * (7 if pom else 5)) % 2 + int(pom)
+	return 0
+
+
 static func _window_frame(foe: Combat.Fighter, time: float) -> int:
 	match foe.pose:
 		"walk", "retreat":
@@ -97,14 +158,8 @@ static func mirror(canvas: CanvasItem, foe: Combat.Fighter, left: float, time: f
 	var feet := foe.mirror_pos - Vector2(left, 0)
 	var direction := foe.mirror_facing
 	var strike := Combat.street_attack("mirror")
-	var width := float(strike.reach)
-	var lane := float(strike.lane)
-	var area := Rect2(feet.x - (width if direction < 0 else 0.0), feet.y - lane, width, lane * 2)
-	var warning := foe.mirror_active
-	var phase := 1.0 - foe._pose_time / float(strike.warn) if warning else 1.0
+	var phase := 1.0 - foe._pose_time / float(strike.warn) if foe.mirror_active else 1.0
 	var tint := Color("58faff", 0.36 + phase * 0.4)
-	if warning:
-		GroundFx.lane(canvas, area, tint, GroundFx.SWIPE, direction, -1.0, phase)
 	NightView.draw(canvas, feet, direction, 0, _window_frame(foe, time), tint)
 
 
@@ -118,6 +173,15 @@ static func _body(canvas: CanvasItem, feet: Vector2, facing: int, id: String, fr
 
 static func knockdown(canvas: CanvasItem, feet: Vector2, away: int, flight: float, id: String,
 		alpha := 1.0) -> void:
+	if id == "ghost_driver":
+		ChaomaView.draw(canvas, feet - Vector2(0, 96 * sin(PI * flight)), -away, 0,
+			7 if flight < 0.62 else 8, Color(Color.WHITE, alpha))
+		return
+	if MALL.has(id):
+		var frame := 5 if id == "madam" else (6 if flight < 0.62 else 7)
+		SeventhView.draw(canvas, feet - Vector2(0, 96 * sin(PI * flight)), -away,
+			MALL[id], frame, Color(Color.WHITE, alpha))
+		return
 	if id in ["queen", "mannequin"]:
 		var landing := feet - Vector2(0, 96 * sin(PI * flight))
 		NightView.draw(canvas, landing, -away, 0 if id == "queen" else 1,

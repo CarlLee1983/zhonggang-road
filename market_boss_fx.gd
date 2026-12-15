@@ -3,7 +3,6 @@ extends RefCounted
 const BossView = preload("res://boss_view.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const MarketBoss = preload("res://market_boss.gd")
-const GroundFx = preload("res://ground_fx.gd")
 const HeroView = preload("res://hero_view.gd")
 const COAL := Color("231a2b")
 const LIT := Color("fff6c4")
@@ -13,35 +12,9 @@ const CRIMSON := Color("df493e")
 const MINT := Color("93fff0")
 
 
-static func draw_floor(canvas: CanvasItem, battle: MarketBoss, offset: Vector2) -> void:
-	if battle.phase not in ["warn", "active"]:
-		return
-	var style := GroundFx.SWIPE
-	var tint := GOLD
-	match battle.move:
-		"palms":
-			style = GroundFx.IMPACT
-		"sidekick":
-			style = GroundFx.RUSH
-		"tornado":
-			style = GroundFx.SPIN
-			tint = Color("ffa34e")
-			canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(COAL, 0.22))
-
-	var live := -1.0
-	if battle.is_live():
-		var attack: Dictionary = MarketBoss.ATTACKS[battle.move]
-		var age := battle.time - float(attack.pulses[battle.next_pulse])
-		live = clampf(age / float(attack.window), 0.0, 1.0)
-
-	var zone := Rect2(battle.zone.position - offset, battle.zone.size)
-	if battle.move == "sidekick" and battle.phase == "active":
-		GroundFx.lane(canvas, zone, Color(tint, 0.58), style, battle.direction)
-		if live >= 0.0:
-			var front := battle.live_zone()
-			GroundFx.lane(canvas, Rect2(front.position - offset, front.size), LIT, style, battle.direction, live)
-	else:
-		GroundFx.lane(canvas, zone, tint.lerp(LIT, 0.54) if live >= 0.0 else tint, style, battle.direction, live)
+static func draw_floor(canvas: CanvasItem, battle: MarketBoss, _offset: Vector2) -> void:
+	if battle.phase in ["warn", "active"] and battle.move == "tornado":
+		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(COAL, 0.22))
 
 
 static func draw_chief(canvas: CanvasItem, battle: MarketBoss, boss, offset: Vector2, elapsed: float, hit: bool) -> void:

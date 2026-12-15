@@ -16,6 +16,8 @@ const ROSTER = [
 const COLUMNS := 4
 const CELL := Vector2(304, 240)
 const FEET := Vector2(144, 224)
+const OBJECTS := preload("res://assets/props/objects.png")
+const BALL_FRAMES := [Rect2(79, 910, 283, 280), Rect2(483, 910, 281, 282), Rect2(888, 910, 285, 282)]
 const PITCH_TIME := 1.12
 const GOLD := Color("ffb42e")
 const CREAM := Color("fff9e8")
@@ -126,6 +128,7 @@ static func _pose(player: Player, camera_x: float, t: float) -> void:
 static func _ball(pitcher: Player, target: Vector2, progress: float) -> Player:
 	var ball := Player.new()
 	ball.role = pitcher.role
+	ball.frame = spin_frame(progress * (Combat.TEAM_IMPACT - PITCH_TIME))
 	var start := pitcher.pos + Vector2(65 * pitcher.facing, 0)
 	var arc := 32.0 + (pitcher.role - 6) * 18.0
 	ball.pos = start.lerp(target, progress)
@@ -141,12 +144,7 @@ static func draw_player(c: CanvasItem, player: Player, offset: Vector2) -> void:
 		var ball := feet - Vector2(0, player.ball_height)
 		var tail := player.trail - offset
 		Ink.sweep(c, tail, (tail + ball) * 0.5, ball, 8, PITCH_COLORS[player.role - 6], CREAM, 1)
-		c.draw_circle(ball, 10, Ink.INK)
-		c.draw_circle(ball, 8, CREAM)
-		for side in [-1, 1]:
-			var edge := ball + Vector2(side * 6, 0)
-			c.draw_polyline(PackedVector2Array([edge + Vector2.UP * 5,
-				ball + Vector2(side * 3, 0), edge + Vector2.DOWN * 5]), Color("de3236"), 1.5)
+		draw_ball(c, ball, 20, player.frame)
 		return
 	var source := Rect2(CELL * Vector2(player.frame % COLUMNS, floori(player.frame / float(COLUMNS))), CELL)
 	c.draw_set_transform(feet, 0, Vector2(1, 0.19))
@@ -157,3 +155,12 @@ static func draw_player(c: CanvasItem, player: Player, offset: Vector2) -> void:
 		Ink.sweep(c, Vector2(53, -68), Vector2(93, -54), Vector2(138, -93),
 			10 if player.role < 2 else 6, GOLD, CREAM, player.swing)
 	c.draw_set_transform(Vector2.ZERO)
+
+
+static func spin_frame(age: float) -> int:
+	return floori(age * 11) % BALL_FRAMES.size()
+
+
+static func draw_ball(c: CanvasItem, center: Vector2, diameter: int, frame: int) -> void:
+	var size := Vector2.ONE * diameter
+	c.draw_texture_rect_region(OBJECTS, Rect2(center.round() - size * 0.5, size), BALL_FRAMES[frame])

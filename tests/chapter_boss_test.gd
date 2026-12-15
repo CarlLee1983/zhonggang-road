@@ -4,8 +4,8 @@ const Combat = preload("res://combat.gd")
 const Tactics = preload("res://tests/chapter_boss_tactics.gd")
 const FRAME := 1.0 / 60.0
 const CASES := {
-	12: {"skate_kick": 78, "zigzag": 179, "flying_spin": 340, "afterimage": 210},
-	15: {"wrench_slam": 78, "wrench_spin": 153, "tire": 340, "machine_combo": 210},
+	12: {"peck": 78, "wing_guard": 179, "low_rush": 340, "rampage": 210},
+	15: {"heavy_slam": 78, "double_slam": 153, "traffic_charge": 340, "gridlock": 210},
 	18: {"jab": 78, "counter": 145, "straight": 225, "hundred_fists": 210},
 	21: {"wind_blade": 78, "tornado": 164, "gust": 340, "turbulence": 210},
 	24: {"oar_sweep": 78, "anchor": 195, "geyser": 340, "tidal_wave": 210},
@@ -13,7 +13,7 @@ const CASES := {
 }
 const COUNTER_TIMES := {12: Vector2(75, 90), 15: Vector2(75, 105), 18: Vector2(90, 120),
 	21: Vector2(90, 120), 24: Vector2(105, 135), 27: Vector2(150, 180)}
-const ULTIMATES := ["afterimage", "machine_combo", "hundred_fists", "turbulence", "tidal_wave", "collapse"]
+const ULTIMATES := ["rampage", "gridlock", "hundred_fists", "turbulence", "tidal_wave", "collapse"]
 
 var passes := 0
 var failures := 0
@@ -24,6 +24,9 @@ func _initialize() -> void:
 		for move: String in CASES[stage]:
 			_move_timing(stage, move)
 		_five_challenges(stage)
+	_guard_brood()
+	_wing_return()
+	_beak_reach()
 	_phase_lock()
 	_counter_guard()
 	_hurt_protection()
@@ -44,8 +47,8 @@ func _move_timing(stage: int, move: String) -> void:
 		return
 	var marks := battle.danger_zones().duplicate()
 	expect(not marks.is_empty(), "%s displays its danger area" % move)
-	if move == "zigzag":
-		expect(marks.size() == 3, "the Z rush marks three spaced skating passes")
+	if move == "wing_guard":
+		expect(marks.size() == 3, "the wing guard marks three successive sweeps")
 	var health := game.hero.hp
 	var warning := battle.duration()
 	tick(game, maxi(1, ceili(warning * 60) - 1))
@@ -101,8 +104,100 @@ func _ultimate_cooldown(stage: int, move: String) -> void:
 	expect(false, "%s can fire again after its cooldown" % move)
 
 
+func _guard_brood() -> void:
+	var game := _start_move(12, "wing_guard")
+	var battle := game.chapter_boss
+	var swan := game.enemies[0]
+	expect(swan.max_hp == 746 and game.enemies.size() == 1, "the brood is never a combat target")
+	for frame in 12:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	expect(swan.hp < 746 and battle.phase == "warn", "one hit does not break the wing guard")
+	var before := swan.hp
+	for frame in 30:
+		game.step(FRAME, Vector2.ZERO, true, false, false)
+		if swan.hp < before:
+			break
+	expect(battle.phase == "recover" and swan.pose == "recover" and battle.danger_zones().is_empty(),
+		"two hits during windup break the guard and cancel all three wing sweeps")
+	tick(game, 55)
+	expect(game.hero.hp == 100 and battle.phase == "recover", "the interrupted guard leaves a safe opening")
+
+	game = _start_move(12, "wing_guard")
+	battle = game.chapter_boss
+	expect(battle.brood_pos == Vector2(860, 600), "the swan stands between the player and the brood")
+	game.energy = Combat.TEAM_COST
+	expect(game.call_team() and game.team_targets.size() == 1 and game.team_targets[0] == game.enemies[0],
+		"team support targets only the adult swan")
+	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
+	expect(battle.phase == "approach" and battle.brood_pos == Vector2.ZERO and battle.danger_zones().is_empty(),
+		"team support clears the guard and its temporary brood position")
+
+
+func _wing_return() -> void:
+	for facing: int in [-1, 1]:
+		for front: bool in [true, false]:
+			var game := enter_boss(12)
+			var swan := game.enemies[0]
+			swan.pos = Vector2(680, 600)
+			game.hero.pos = swan.pos + Vector2(facing * 179, 0)
+			tick(game)
+			# The first sweep crosses y=600. Meet the return halfway along the diagonal.
+			game.hero.pos = swan.pos + Vector2(facing * 174, 32)
+			var start := game.hero.pos
+			game.hero.facing = facing if front else -facing
+			var controls := Combat.Controls.new()
+			controls.guard_held = true
+			for frame in 110:
+				game.step(FRAME, Vector2.ZERO, false, false, false, -1.0, false, false, false, controls)
+				if game.hero.hp < 100:
+					break
+			if front:
+				expect(game.hero.hp == 91 and game.guard_flash > 0.0 and game.hero.pos == start,
+					"facing the returning wing blocks the sweep without pushback")
+			else:
+				expect(game.hero.hp == 83 and game.hero.pos == start - Vector2(facing * 24, 0),
+					"the unguarded return pushes along the second sweep")
+
+
+func _beak_reach() -> void:
+	for facing: int in [-1, 1]:
+		for distance: float in [319.0, 321.0]:
+			var game := enter_boss(12)
+			var swan := game.enemies[0]
+			swan.pos = Vector2(680, 600)
+			game.hero.pos = swan.pos + Vector2(facing * 78, 0)
+			tick(game)
+			game.hero.pos = swan.pos + Vector2(facing * distance, 0)
+			expect(game.chapter_boss.danger_zones()[0].has_point(game.hero.pos) == (distance < 320),
+				"the peck tell reaches the extended beak")
+			await_phase(game, "recover")
+			expect(game.hero.hp == (88 if distance < 320 else 100), "the beak hits only inside the tell")
+		for distance: float in [236.0, 340.0, 480.0]:
+			var rush := enter_boss(12)
+			var swan := rush.enemies[0]
+			var target := Vector2(70 if facing < 0 else 1280, 600)
+			swan.pos = target - Vector2(facing * distance, 55)
+			rush.hero.pos = target
+			tick(rush)
+			expect(rush.chapter_boss.move == "low_rush" and rush.chapter_boss.danger_zones()[0].has_point(target),
+				"the low rush keeps its landing tell at the arena edge")
+			await_phase(rush, "active")
+			for frame in 30:
+				if rush.hero.hp < 100:
+					break
+				tick(rush)
+			expect(rush.hero.hp == 82 and swan.pos + Vector2(facing * 236, 0) == target,
+				"the diving beak reaches the warned target on the first damaging frame")
+		var close := enter_boss(12)
+		close.enemies[0].pos = Vector2(680, 600)
+		close.hero.pos = Vector2(680 + facing * 120, 660)
+		await_phase(close, "warn")
+		expect(close.chapter_boss.move == "wing_guard", "at close range the swan lines up a sweep instead of overshooting")
+
+
 func _phase_lock() -> void:
-	for sample in [[12, "zigzag", 50, 2], [27, "container_drop", 65, 2], [27, "twin_containers", 30, 3]]:
+	for sample in [[12, "wing_guard", 50, 2], [27, "container_drop", 65, 2], [27, "twin_containers", 30, 3]]:
 		var game := _start_move(sample[0], sample[1])
 		var battle := game.chapter_boss
 		var boss := game.enemies[0]
@@ -141,7 +236,7 @@ func _counter_guard() -> void:
 
 
 func _hurt_protection() -> void:
-	var game := _start_move(12, "skate_kick")
+	var game := _start_move(12, "peck")
 	for frame in 180:
 		tick(game)
 		if game.hero.hp < 100:
@@ -193,17 +288,27 @@ func _timing_and_clearance() -> void:
 			game.hero.pos.y += height_delta
 			await_phase(game, "recover")
 			expect(game.hero.hp == (88 if height_delta < 24 else 100),
-				"mirrored skate kick respects both sides of the lane edge")
-	var game := _start_move(15, "tire")
-	tick(game, 55)
-	expect(game.hero.hp == 100 and game.chapter_boss.phase == "active", "the tire is still harmless before reaching the player")
-	game.step(FRAME, Vector2.ZERO, false, false, true)
-	await_phase(game, "recover")
-	expect(game.hero.hp == 100 and game.chapter_boss.result == "dodge", "a timed hop clears the rolling tire")
+				"mirrored peck respects both sides of the lane edge")
+	for facing: int in [-1, 1]:
+		var game := enter_boss(15)
+		var boss := game.enemies[0]
+		boss.pos = Vector2(680, 600)
+		game.hero.pos = boss.pos + Vector2(facing * 430, 0)
+		tick(game)
+		var battle := game.chapter_boss
+		expect(battle.move == "traffic_charge" and battle.duration() >= 0.7, "the beast telegraphs its charge")
+		var start := boss.pos
+		await_phase(game, "active")
+		expect(game.hero.hp == 100 and boss.pos.distance_to(start) < 10.0, "the charge starts without a remote hit")
+		game.hero.pos.y = 660
+		await_phase(game, "recover")
+		expect(game.hero.hp == 100 and battle.result == "dodge" and boss.pos.y == 600
+			and (boss.pos.x - start.x) * facing > 200, "the beast commits to the marked lane after a sidestep")
+		expect(battle.duration() >= 0.9 and battle.damage_taken(24) == 24, "a missed charge leaves a full damage opening")
 
 
 func _retry() -> void:
-	for stage: int in [12, 27]:
+	for stage: int in [12, 15, 27]:
 		var game := enter_boss(stage)
 		var full := game.enemies[0].max_hp
 		game.enemies[0].hp = floori(full * 0.25)
@@ -287,6 +392,12 @@ func enter_boss(stage: int) -> Combat:
 	game.station = null
 	game.hero.pos.x = Combat.EXIT_X
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	for frame in 600:
+		if game.traffic == null:
+			break
+		var dy := game.traffic.safe_y() - game.hero.pos.y
+		game.step(FRAME, Vector2(1, signf(dy) if absf(dy) > 4 else 0), false, false, false)
+	expect(game.chapter_boss != null, "the route reaches the boss in stage %d" % stage)
 	return game
 
 

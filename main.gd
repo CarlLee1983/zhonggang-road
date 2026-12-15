@@ -1,6 +1,8 @@
 extends Node2D
 
 const Combat = preload("res://combat.gd")
+const ChaomaView = preload("res://chaoma_view.gd")
+const Traffic = preload("res://chaoma_traffic.gd")
 const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
@@ -13,6 +15,8 @@ const RIVER = preload("res://assets/river.png")
 const MARKET = preload("res://assets/market.png")
 const OLD_CITY_DISTRICTS := preload("res://assets/district0.png")
 const Route = preload("res://route.gd")
+const OBJECTS := preload("res://assets/props/objects.png")
+const NOODLE_FRAMES := [Rect2(62, 71, 326, 317), Rect2(464, 71, 327, 317), Rect2(868, 71, 326, 317)]
 const VENDOR = preload("res://assets/vendor.png")
 const SpecialChargeFx = preload("res://special_charge_fx.gd")
 const UltimateFx = preload("res://ultimate_fx.gd")
@@ -78,6 +82,7 @@ var finish: BossFinish
 var shopping := false
 var receipt := ""
 var elapsed := 0.0
+var _midnight_start := 0.0
 var camera_x := 0.0
 var impact := 0.0
 var _impact_duration := 0.0
@@ -420,7 +425,7 @@ func _physics_process(dt: float) -> void:
 			chief.transform = Transform2D.IDENTITY
 			chief.modulate = Color.WHITE
 		if intro.time < BossIntro.FIGHT:
-			intro.frame_portrait(chief, game.enemies[0].pos)
+			_frame_boss_portrait()
 			return
 		# The stamp fades over live play. Accept the very first punch on the cue.
 		if intro.time >= BossIntro.DURATION:
@@ -602,8 +607,16 @@ func _physics_process(dt: float) -> void:
 	var dodge_window := game.dodge_counter_time
 	var guard_flash := game.guard_flash
 	var dodging := game.hero.pose == "dodge"
+	var crossing := game.traffic != null
+	var warning := game.traffic.warning if crossing else 0.0
 	var was_carrying := game.carrying_parcel
 	game.step(dt, move, punch, kick, jump, camera_x, charged, holding and _punch_hold > 0.0, repeat_kick, controls)
+	var crossed := crossing and game.traffic == null
+	if game.traffic != null and game.traffic.passed < game.traffic.cars.size():
+		if game.traffic.warning > warning:
+			sound.cue("station_warn")
+		elif warning > 0.0 and game.traffic.warning == 0.0:
+			sound.cue("station_whoosh")
 	if game.carrying_parcel and not was_carrying:
 		sound.cue("station_dodge")
 	elif was_carrying and game.hero.pose == "throw":
@@ -662,13 +675,14 @@ func _physics_process(dt: float) -> void:
 				sound.cue("boss_land")
 			_:
 				sound.cue("punch")
-	if stage != game.stage and game.state == "fight":
+	if (stage != game.stage or crossed) and game.state == "fight":
 		_attempt_started_at = run_time
 	if previous == "fight" and game.state == "lost":
 		failed_attempt_time += run_time - _attempt_started_at
 		run_time = _attempt_started_at
 	if game.station != null:
 		if game.station.midnight and not was_midnight:
+			_midnight_start = elapsed
 			sound.cue("midnight")
 		if rear_notice == 0.0 and game.station.rear_notice > 0.0:
 			sound.cue("street_rear")
@@ -682,7 +696,8 @@ func _physics_process(dt: float) -> void:
 			if station_poses[i] != "warn" and enemy.pose == "warn" and enemy.old_city == "general":
 				sound.cue("hour_chime")
 			elif station_poses[i] != "warn" and enemy.pose == "warn" and (
-					enemy.mirror_active or (stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
+					enemy.mirror_active or StationView.OldCityView.MALL.has(enemy.old_city) or enemy.old_city == "ghost_driver"
+					or (stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
 				sound.cue("station_warn")
 			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast"]:
 				sound.cue("street_pulse" if enemy.pose in ["pulse", "broadcast"] else "station_whoosh")
@@ -784,7 +799,7 @@ func _physics_process(dt: float) -> void:
 		_update_executive_sound(executive_phase, executive_dodge, dt)
 	if game.chapter_boss != null and game.state == "fight":
 		_update_chapter_boss_sound(chapter_boss_phase, chapter_boss_feedback, dt)
-	if stage != game.stage:
+	if stage != game.stage or crossed:
 		_kick_landed = false
 		_reset_combat_input()
 		station_view.reset()
@@ -792,10 +807,10 @@ func _physics_process(dt: float) -> void:
 		visit_time = 0
 		transition = 0.34
 		camera_x = 0
-		if Route.STOPS[game.stage].type == "boss":
+		if Route.STOPS[game.stage].type == "boss" and game.traffic == null:
 			transition = 0.0
 			intro = BossIntro.new(game.stage)
-			intro.frame_portrait(chief, game.enemies[0].pos)
+			_frame_boss_portrait()
 			sound.cue("station_whoosh")
 	if game.team_time >= 0.0:
 		BaseballView.update_actors(_teammates, game, camera_x)
@@ -1168,11 +1183,12 @@ func _draw_scenery() -> void:
 	if game.station != null:
 		var left := roundf(camera_x) - _shake()
 		if game.stage == Station.SOGO_STOP:
-			DistrictView.draw(scenery, game.stage, left, elapsed, game.station.midnight)
+			DistrictView.draw(scenery, game.stage, left, elapsed, game.station.midnight, elapsed - _midnight_start)
 		else:
 			station_view.street(scenery, left, elapsed, game.stage)
+		if game.station.coach_time >= 0.0:
+			station_view.draw_coach(scenery, game.station, left, game.hero.pos.x)
 		for enemy: Combat.Fighter in game.enemies:
-			StreetEnemiesView.draw_floor(scenery, enemy, left)
 			if enemy.mirror_visible:
 				StationView.OldCityView.mirror(scenery, enemy, left, elapsed)
 			else:
@@ -1195,12 +1211,17 @@ func _draw_scenery() -> void:
 		if intro.time < BossIntro.FIGHT:
 			var feet: Vector2 = chief.position + game.enemies[0].pos * chief.scale
 			scenery.draw_set_transform(feet, 0, chief.scale * Vector2(1, 0.17))
-			scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
+			var radius := 118.0 * ChapterBossFx.swan_scale(intro.time) if game.stage == 12 else 77.0
+			if game.stage == Traffic.STAGE:
+				radius = 135.0
+			scenery.draw_circle(Vector2.ZERO, radius, Color("15112699"))
 			scenery.draw_set_transform(Vector2.ZERO)
 			return
 	if game.executive != null and game.executive.father:
 		ExecutiveFx.draw_son_at_sideline(scenery, Vector2(roundf(camera_x) - _shake(), 0))
 	if finish != null:
+		if game.stage == 12:
+			ChapterBossFx.draw_brood(scenery, game.chapter_boss, Vector2(roundf(camera_x) - _shake(), 0), true)
 		finish.draw_backdrop(scenery)
 		return
 	for foe: Combat.Fighter in game.enemies:
@@ -1215,7 +1236,7 @@ func _draw_scenery() -> void:
 		elif game.chapter_boss != null:
 			ChapterBossFx.draw_floor(scenery, game.chapter_boss, Vector2(roundf(camera_x) - _shake(), 0))
 		scenery.draw_set_transform(foe.pos - Vector2(camera_x - _shake(), 0), 0, Vector2(1, 0.17))
-		scenery.draw_circle(Vector2.ZERO, 77, Color("15112699"))
+		scenery.draw_circle(Vector2.ZERO, 118 if game.stage == 12 else (135 if game.stage == Traffic.STAGE else 77), Color("15112699"))
 		scenery.draw_set_transform(Vector2.ZERO)
 		# The boss ink canvas sits between the two rows of street actors.
 		var back_row: Array = []
@@ -1306,11 +1327,7 @@ func _draw_grand_slam(origin: Vector2, age: float) -> void:
 	var t := clampf(age / 0.65, 0.0, 1.0)
 	var ball := origin + travel * t
 	StrikeInk.sweep(self, origin, origin + travel * t * 0.52, ball, 30, Color("f64823"), GOLD, 1.0 - t)
-	draw_circle(ball, 19, INK)
-	draw_circle(ball, 16, Color.WHITE)
-	for seam in [-1, 1]:
-		var angle := PI if seam > 0 else 0.0
-		draw_arc(ball + Vector2(seam * 18, 0), 13, angle - 1.1, angle + 1.1, 10, Color("dc3546"), 3, true)
+	BaseballView.draw_ball(self, ball, 38, BaseballView.spin_frame(age))
 
 
 func _draw() -> void:
@@ -1338,14 +1355,17 @@ func _draw() -> void:
 	actors.append_array(game.enemies)
 	_add_allies(actors, false)
 	var offset := Vector2(roundf(camera_x) - shake, 0)
+	if game.traffic != null:
+		actors.append_array(game.traffic.cars)
 	if game.station != null:
 		if game.noodle_alley != Vector2.ZERO:
 			_draw_noodle_alley(game.noodle_alley - offset)
 		if game.cargo_pos != Vector2.ZERO:
-			ThrowFx.pile(self, game.cargo_pos - offset, game.cargo_has_top, game.cargo_is_cart, game.cargo_direction)
+			ThrowFx.pile(self, game.cargo_pos - offset, game.cargo_has_top, game.cargo_is_cart, game.cargo_direction,
+				_throw_fx.cart_bumped())
 		if game.parcel_pos != Vector2.ZERO and game.parcel_direction == 0:
 			ThrowFx.parcel(self, game.parcel_pos - offset)
-		station_view.draw_effects(self, offset.x)
+		station_view.draw_effects(self, offset.x, game.station.phone_phase != "")
 		for projectile: Dictionary in game.station.projectiles:
 			if projectile.get("quake", false):
 				StreetEnemiesView.quake(self, projectile.pos - offset, projectile.direction, elapsed)
@@ -1364,14 +1384,23 @@ func _draw() -> void:
 		if actor is BaseballView.Player:
 			BaseballView.draw_player(self, actor, offset)
 			continue
+		if actor is Traffic.Vehicle:
+			var feet: Vector2 = actor.pos - offset
+			draw_set_transform(feet, 0, Vector2(1, 0.14))
+			draw_circle(Vector2.ZERO, 120 if actor.actor == 2 else 133, Color("15112688"))
+			draw_set_transform(Vector2.ZERO)
+			var covers_hero: bool = actor.pos.y > game.hero.pos.y and absf(actor.pos.x - game.hero.pos.x) < 170.0
+			var tint := Color(1, 1, 1, 0.58) if covers_hero else Color.WHITE
+			ChaomaView.draw(self, feet, -1, actor.actor, 2 if actor.hit else int(actor.moving), tint)
+			if not actor.moving and actor == game.traffic.cars[game.traffic.passed]:
+				_label("!", feet - Vector2(6, 190 if actor.actor == 3 else 155), 38, GOLD)
+			continue
 		if actor is Dictionary:
 			var travel := Station.BOX_RANGE - float(actor.remaining)
 			var jump := airborne if actor.pos.y - game.hero.pos.y <= Station.BOX_LANE else null
 			station_view.cargo(self, actor.pos - offset, actor.direction, elapsed, travel, jump)
 			continue
 		var fighter: Combat.Fighter = actor
-		if fighter.boost_time > 0.0:
-			StreetEnemiesView.boost(self, fighter.pos - offset, elapsed)
 		if fighter.pose == "launched":
 			var feet := fighter.pos - offset
 			if StationView.StationHumansView.applies(game.stage, fighter.kind) and not StationView.OldCityView.SHEETS.has(fighter.old_city):
@@ -1408,6 +1437,8 @@ func _draw() -> void:
 			var bar := feet + Vector2(-39, -192 if tall else -159)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
+			if fighter.boost_time > 0.0:
+				_draw_boost(bar)
 			if (speaker or night_stall) and fighter.pose == "warn":
 				_label("!", bar + Vector2(31, -5), 36, GOLD)
 			elif fighter.pose == "entry":
@@ -1418,16 +1449,17 @@ func _draw() -> void:
 			_draw_hero(self, fighter.pos.round() - offset, airborne)
 			if game.carrying_parcel:
 				var hand := Vector2(fighter.facing * Combat.PARCEL_RELEASE, -77)
-				draw_texture(StationView.PARCEL, fighter.pos.round() - offset + hand - StationView.PARCEL_HALF)
+				ThrowFx.held_parcel(self, (fighter.pos - offset + hand).round())
 			elif game.parcel_swing and fighter.pose == "punch" and fighter.pose_progress < 0.55:
 				var reach := smoothstep(0.0, 0.32, fighter.pose_progress)
 				var hand := Vector2(fighter.ground_punch_facing * lerpf(31, 105, reach), -77 - 27 * reach)
-				draw_texture(StationView.PARCEL, (fighter.pos - offset + hand - StationView.PARCEL_HALF).round())
+				ThrowFx.held_parcel(self, (fighter.pos - offset + hand).round())
 		elif fighter.kind in [1, 2]:
 			var feet := fighter.pos - offset
 			var night := StationView.PlazaNightView.variant(game.stage, fighter.kind, fighter._style, game._street_roll)
 			var old_city := StationView.OldCityView.SHEETS.has(fighter.old_city)
 			if old_city:
+				feet = StationView.OldCityView.entry_feet(feet, fighter)
 				StationView.OldCityView.draw(self, feet, fighter, elapsed)
 			elif night:
 				StationView.PlazaNightView.draw(self, feet, fighter, elapsed, night)
@@ -1445,8 +1477,12 @@ func _draw() -> void:
 				_draw_kingpin_bar(feet, fighter)
 				continue
 			var bar := feet + Vector2(-38, -201 if old_city else -187)
+			if fighter.old_city == "pom":
+				bar.y = feet.y - 116 - fighter.height
 			draw_rect(Rect2(bar, Vector2(76, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * fighter.hp / fighter.max_hp, 7)), Color("ff644b"))
+			if fighter.boost_time > 0.0:
+				_draw_boost(bar)
 			if fighter.pose == "warn":
 				_label("!", bar + Vector2(31, -5), 36, GOLD)
 		elif game.market != null:
@@ -1471,6 +1507,8 @@ func _draw() -> void:
 	elif game.boss_stun > 0.0 and not game.enemies.is_empty():
 		var boss_feet := game.enemies[0].pos - offset
 		var rise := 205.0 if game.market != null else 255.0
+		if game.stage == 12:
+			rise = 302.0
 		TeamFx.stars(self, Vector2(boss_feet.x, maxf(125, boss_feet.y - rise)), game.boss_stun)
 	if impact > 0 and boss_hit_direction != 0:
 		# Draw over both fighters, even when the hero is nearer the camera.
@@ -1537,21 +1575,24 @@ func _draw() -> void:
 
 
 func _draw_noodle_alley(feet: Vector2) -> void:
-	var x := feet.x
-	var y := feet.y
-	# Receding steps and a striped awning mark the walkable mouth of the alley.
-	draw_rect(Rect2(x - 62, y - 166, 124, 166), INK)
-	for i in 5:
-		var half := 26 + 6 * i
-		draw_rect(Rect2(x - half, y - 50 + 10 * i, half * 2, 7), Color("52607b"))
-	for side in [-1, 1]:
-		draw_rect(Rect2(x + side * 55 - 4, y - 158, 8, 152), Color("b74636"))
-		draw_rect(Rect2(x + side * 55 - 2, y - 158, 4, 152), Color("f6914a"))
-	for i in 9:
-		draw_rect(Rect2(x - 72 + i * 16, y - 170, 16, 16), Color("dc3546") if i % 2 else GOLD)
-	_label("巷口炒麵", Vector2(x - 44, y - 122), 22, GOLD)
-	_label("↑", Vector2(x - 16, y - 74 + roundf(sin(elapsed * 5) * 4)), 34, MINT)
-	draw_rect(Rect2(x - 48, y - 3, 96, 4), MINT)
+	var frame: int = [0, 1, 2, 1][floori(elapsed * 3) % 4]
+	draw_texture_rect_region(OBJECTS, Rect2(feet - Vector2(72, 153), Vector2(144, 153)), NOODLE_FRAMES[frame])
+	_label("巷口炒麵", feet + Vector2(-20, -98), 12, GOLD)
+	_label("↑", feet + Vector2(-16, -157 + roundf(sin(elapsed * 5) * 4)), 34, MINT)
+	draw_rect(Rect2(feet - Vector2(48, 3), Vector2(96, 4)), MINT)
+
+
+func _frame_boss_portrait() -> void:
+	var feet := game.enemies[0].pos
+	intro.frame_portrait(chief, feet)
+	if game.stage in [12, 15]:
+		# Keep the large silhouettes inside the portrait, anchored at the feet.
+		var center := chief.position + feet * chief.scale
+		if game.stage == 15:
+			# Clear the six-character title, then return to the arena's actual feet.
+			center.x += 110.0 * (1.0 - smoothstep(BossIntro.FIGHT - 0.29, BossIntro.FIGHT, intro.time))
+		chief.scale = Vector2.ONE * minf(chief.scale.x, 1.48)
+		chief.position = center - feet * chief.scale
 
 
 func _draw_intro() -> void:
@@ -1591,6 +1632,13 @@ func _draw_chief() -> void:
 		ExecutiveFx.draw_chief(chief, game.executive, f, Vector2(roundf(camera_x) - _shake(), 0), pose_time, tint)
 		return
 	if game.chapter_boss != null:
+		if intro != null and intro.time < BossIntro.FIGHT:
+			if game.stage == 12:
+				ChapterBossFx.draw_swan_intro(chief, f.pos, f.facing, intro.time)
+				return
+			if game.stage == Traffic.STAGE:
+				ChapterBossFx.draw_jam_intro(chief, f.pos, f.facing, intro.time)
+				return
 		ChapterBossFx.draw_chief(chief, game.chapter_boss, f, Vector2(roundf(camera_x) - _shake(), 0), pose_time, tint)
 
 
@@ -1632,6 +1680,11 @@ func _label(value: String, pos: Vector2, size: int, color := Color.WHITE) -> voi
 func _center(value: String, baseline: int, size: int, color := Color.WHITE) -> void:
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	_label(value, Vector2(roundf(640 - width / 2), baseline), size, color)
+
+func _draw_boost(bar: Vector2) -> void:
+	var x := bar.x + 84 if bar.x + 124 <= 1280 else bar.x - 42
+	_label("強化", Vector2(x, bar.y + 12), 18, MINT)
+
 
 func _draw_kingpin_bar(feet: Vector2, foe: Combat.Fighter) -> void:
 	var origin := feet.round() - Vector2(80, 198)
@@ -1744,6 +1797,23 @@ func _draw_rating() -> void:
 		draw_rect(Rect2(938, 155, roundf(108 * timer), 5), tint)
 
 
+func _boss_lane_hint() -> String:
+	if game.market != null and game.market.move == "tornado" and game.market.phase in ["warn", "active"]:
+		var danger := game.market.live_zone()
+		if not danger.has_point(game.hero.pos):
+			return "安全區"
+		return "↑  換線" if game.hero.pos.y < danger.get_center().y else "↓  換線"
+	var battle = game.executive if game.executive != null else game.chapter_boss
+	if battle == null or battle.phase not in ["warn", "active"] or not battle.safe_lane.has_area():
+		return ""
+	var lane: Rect2 = battle.safe_lane
+	if game.hero.pos.y < lane.position.y:
+		return "↓  換線"
+	if game.hero.pos.y >= lane.end.y and lane.end.y < 600.0:
+		return "↑  換線"
+	return "安全區"
+
+
 func _hud() -> void:
 	draw_rect(Rect2(21, 20, 74, 74), INK)
 	draw_rect(Rect2(25, 24, 66, 66), MINT)
@@ -1770,6 +1840,15 @@ func _hud() -> void:
 			Vector2(24, 144), 20, GOLD)
 	elif game.attack_bonus > 0:
 		_label("攻擊 +%d" % game.attack_bonus, Vector2(24, 139), 18, MINT)
+	if game.traffic != null:
+		var queue := game.traffic
+		draw_rect(Rect2(425, 22, 430, 64), INK)
+		var message := "GO  →"
+		if queue.passed < queue.cars.size():
+			var arrow := "↓" if queue.safe_y() > 600.0 else "↑"
+			message = "車陣  %d / %d     %s 換線     → 往右前進" % [queue.passed + 1, queue.cars.size(), arrow]
+			draw_rect(Rect2(425, 81, 430 * (1.0 - queue.warning / Traffic.WARN), 5), Color("ff7860"))
+		_center(message, 63, 25, MINT)
 	if stop.type == "boss" and not game.enemies.is_empty():
 		var boss: Combat.Fighter = game.enemies[0]
 		var angry := game.market.enraged if game.market != null else boss.hp * 2 < boss.max_hp
@@ -1780,8 +1859,16 @@ func _hud() -> void:
 		if game.chapter_boss != null:
 			angry = game.chapter_boss.tier > 1
 		var phase_label := "  •  暴怒" if angry else ""
+		if game.stage == 12:
+			var swan := game.chapter_boss
+			phase_label = "  •  暴走" if angry else ""
+			if swan.phase == "warn" and swan.move == "wing_guard":
+				phase_label = "  •  護幼  連打兩次中斷" if swan.guard_hits == 0 else "  •  護幼  再打一次"
 		if game.chapter_boss != null and game.chapter_boss.chapter == 8:
 			phase_label = ["", "  •  強化", "  •  暴走"][game.chapter_boss.tier - 1]
+		var hint := _boss_lane_hint()
+		if not hint.is_empty():
+			phase_label += "  •  " + hint
 		var boss_name: String = Route.FATHER_NAME if game.executive != null and game.executive.father else stop.boss
 		_center(boss_name + phase_label, 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
@@ -1845,7 +1932,8 @@ func _hud() -> void:
 			rest_hint = "E  看紀念圖　 →  繼續" if race_won else "E  看底片　 →  繼續"
 		_center(rest_hint, 694, 22)
 	var calling := game.executive != null and game.executive.phase == "call"
-	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (visit_time < 4.0 or calling):
+	var opening := visit_time < 4.0 and (game.stage != Traffic.STAGE or game.traffic != null)
+	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (opening or calling):
 		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
 		if calling:
 			line = "少爺：爸！快來救我！"
@@ -1861,6 +1949,10 @@ func _hud() -> void:
 		EndingView.fade_out_battle(self, ending_time)
 
 func _old_city_notice() -> String:
+	if game.stage == Station.CHAOMA_STOP and (game.state == "clear" or game.station.ticket_time > 0.0):
+		return Route.STOPS[Station.CHAOMA_STOP].clear_line
+	if game.station.phone_phase == "call":
+		return "喂？港口那批貨，今晚就走。"
 	if game.state == "clear":
 		match game.stage:
 			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？"
@@ -1872,6 +1964,9 @@ func _old_city_notice() -> String:
 	var names := PackedStringArray()
 	for foe in game.enemies:
 		match foe.old_city:
+			"ghost_driver":
+				if foe.pose == "warn":
+					return "幽靈末班車司機　遞票！退後" if foe.street_move == "ticket" else "幽靈末班車司機　突進！上下閃開"
 			"driver":
 				if foe.pose == "entry" or game.enemies.any(func(other): return other.kind == Station.CART_KIND):
 					return "白牌車阿財　小心來車！"
@@ -1891,11 +1986,36 @@ func _old_city_notice() -> String:
 					return "午夜櫥窗女王　鏡像攻擊！上下移動閃避"
 				return "音樂鐘響　午夜櫥窗女王"
 			"mannequin": names.append("櫥窗假人")
+			"madam":
+				if foe.pose == "warn":
+					return "七期建商夫人　揮包！退開閃避"
+				names.append("七期建商夫人")
+			"guard":
+				if foe.pose == "warn":
+					return "保鑣　肩撞！上下移動閃避" if foe.street_move == "shoulder" else "保鑣　直拳！"
+				names.append("保鑣")
+			"pom":
+				if foe.pose == "warn":
+					return "博美犬　飛撲！上下移動閃避"
+				names.append("博美犬")
 			"chef": names.append("蛇肉攤老闆")
 			"ghost": names.append("幽靈放映師")
 			"commuter": names.append("趕車上班族")
 			"tourist": names.append("迷路觀光客")
 	return "　／　".join(names)
+
+
+func _draw_phone_call(line: String) -> void:
+	var left := roundf(camera_x) - _shake()
+	var feet := station_view.draw_phone(self, game.station, left, game.hero.pos.x - left)
+	if line.is_empty():
+		return
+	var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40
+	var corner := Vector2(clampf(feet.x - width / 2, 12, 1268 - width), feet.y - 264).round()
+	var box := Rect2(corner, Vector2(width, 48))
+	draw_rect(box, Color("121528ed"))
+	draw_rect(box, GOLD, false, 2)
+	_label(line, corner + Vector2(20, 32), 22, Color("fff4d4"))
 
 
 func _draw_station_progress() -> void:
@@ -1934,6 +2054,9 @@ func _draw_station_progress() -> void:
 	if game.team_time >= 0.0 or game.super_time >= 0.0:
 		return
 	var notice := _old_city_notice()
+	if progress.phone_phase != "":
+		_draw_phone_call(notice)
+		return
 	if not notice.is_empty():
 		var width_px := font.get_string_size(notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40
 		draw_rect(Rect2(640 - width_px / 2, 181, width_px, 44), Color("10152be8"))

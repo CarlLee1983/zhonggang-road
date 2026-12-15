@@ -6,7 +6,7 @@ const CHAPTER_STOPS := [
 	["台中車站", "第一廣場", "綠川", "第二市場", "中華路夜市", "茄苳公園", "科博館前廣場", "科博館"],
 	["廣三SOGO", "頂何厝", "市政府"],
 	["新光三越", "大遠百", "秋紅谷"],
-	["朝馬轉運站", "朝馬路口", "台中交流道"],
+	["朝馬第零月台", "朝馬路口", "台中交流道"],
 	["澄清醫院", "台中榮總", "東海大學"],
 	["東海商圈", "都會公園", "大肚山"],
 	["靜宜大學", "沙鹿老街", "梧棲"],
@@ -35,6 +35,10 @@ func _initialize() -> void:
 
 
 func _test_stops() -> void:
+	var ticket: String = Route.STOPS[13].get("clear_line", "")
+	_expect("幽靈末班車司機" in ticket and "朝馬單程車票" in ticket, "the ghost driver hands over the one-way ticket")
+	_expect(Route.STOPS[15].boss == "中港路大塞獸", "the interchange traffic forms the chapter boss")
+	_expect(Route.STOPS[12].boss == "黑天鵝王", "Maple Garden introduces the black swan")
 	_expect(Route.STOPS[9].boss == "七期超跑少爺", "City Hall opens with the heir")
 	var intro_types := ["fight", "fight", "rest", "boss", "fight", "rest", "fight", "boss"]
 	var regular_types := ["fight", "rest", "boss"]
@@ -184,7 +188,11 @@ func _test_landmark_encounters() -> void:
 	var food_lane: Dictionary = Station.new(19, 0).waves[1]
 	_expect(food_lane.landmark == "餐館街" and food_lane.foes[0][2] == Station.PEARL_KIND,
 		"東海商圈 introduces the pearl machine at 餐館街")
-	for stage in [10, 13, 16, 19, 22, 25]:
+	var platform: Dictionary = Station.new(13, 0).waves.back()
+	var driver: Array = platform.foes.back()
+	_expect(platform.landmark == "第零月台" and driver.size() >= 6 and driver[4] and driver[5] == "ghost_driver",
+		"the elite ghost driver closes the final wave at platform zero")
+	for stage in [10, 16, 19, 22, 25]:
 		var waves := Station.new(stage, 0).waves
 		_expect(waves.back().foes[0][4], "%s leads with an elite in the final wave" % Route.STOPS[stage].name)
 

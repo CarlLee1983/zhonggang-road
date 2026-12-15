@@ -22,10 +22,17 @@ const PANORAMAS := {
 }
 const TRAFFIC := preload("res://assets/station-traffic.png")
 const TAXI_FRAME := Rect2(74, 292, 730, 373)
-const INK := Color("25263c")
+const STREET := preload("res://assets/props/street.png")
+const OBJECTS := preload("res://assets/props/objects.png")
+const WALKERS := [
+	[Rect2(111, 47, 200, 327), Rect2(554, 46, 137, 327), Rect2(931, 48, 202, 327)],
+	[Rect2(116, 464, 203, 333), Rect2(552, 464, 137, 334), Rect2(930, 464, 210, 333)],
+]
+const SCOOTER := [Rect2(60, 893, 297, 327), Rect2(475, 901, 301, 319), Rect2(886, 888, 311, 332)]
+const CLOCK := [Rect2(33, 430, 361, 398), Rect2(441, 430, 363, 398), Rect2(830, 426, 417, 418)]
 
 
-static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnight := false) -> void:
+static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnight := false, midnight_age := 0.0) -> void:
 	var backdrop: Texture2D
 	match stage:
 		7:
@@ -43,7 +50,7 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnig
 				canvas.draw_rect(Rect2(-12, 0, 1304, 720), Color("130e4180"))
 			else:
 				_sogo_activity(canvas, offset, elapsed)
-			_music_clock(canvas, Vector2(1736 - offset, 286), elapsed, midnight)
+			_music_clock(canvas, Vector2(1736 - offset, 286), elapsed, midnight, midnight_age)
 		8:
 			_rest_activity(canvas, offset, elapsed)
 
@@ -93,20 +100,15 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 				Vector2(2589, 133), Vector2(2851, 328), Vector2(3131, 328)]:
 				_lamp(canvas, point, Color("ffcd7d"), elapsed + point.x * 0.002, 1.1)
 	canvas.draw_set_transform(Vector2.ZERO)
+	for i in 4:
+		var x := roundf(fposmod(428.0 + i * 870.0 + elapsed * 29.0, 3560.0) - 40 - offset)
+		_walker(canvas, Vector2(x, 467 + i % 2 * 6), elapsed + i, i % 2)
 	if stage in [10, 13]:
-		var x := roundf(3560.0 - fposmod(3000 + elapsed * 153.0, 3720.0) - offset)
-		canvas.draw_rect(Rect2(x + 11, 512, 102, 5), Color("1d20374d"))
-		canvas.draw_set_transform(Vector2(x + 118, 454), 0, Vector2(-1, 1))
-		canvas.draw_texture_rect_region(TRAFFIC, Rect2(0, 0, 118, 60), TAXI_FRAME, Color("cec0cb"))
-		canvas.draw_set_transform(Vector2.ZERO)
+		var x := roundf(3620.0 - fposmod(3000 + elapsed * 153.0, 3780.0) - offset)
+		draw_taxi(canvas, Vector2(x, 514), Color("cec0cb"))
 	elif stage in [19, 25]:
 		var x := roundf(fposmod(216.0 + elapsed * 114.0, 3630.0) - 70 - offset)
 		_scooter(canvas, Vector2(x, 506), elapsed)
-	for i in 4:
-		var x := roundf(fposmod(428.0 + i * 870.0 + elapsed * 29.0, 3560.0) - 40 - offset)
-		if x > -20 and x < 1300:
-			var coat := Color("a48d84") if i % 2 == 0 else Color("74899b")
-			_walker(canvas, Vector2(x, 467 + i % 2 * 6), elapsed + i, coat)
 
 
 static func _draw_landmark(canvas: Node2D, stage: int, left: float, elapsed: float) -> void:
@@ -151,9 +153,9 @@ static func _draw_landmark(canvas: Node2D, stage: int, left: float, elapsed: flo
 	canvas.draw_set_transform(Vector2.ZERO)
 	if stage in [11, 17, 20, 23]:
 		var x := roundf(fposmod(180.0 + elapsed * 26.0, 1470.0) - 45 - offset)
-		_walker(canvas, Vector2(x, 514), elapsed, Color("8f8593"))
+		_walker(canvas, Vector2(x, 514), elapsed, stage % 2)
 	elif stage == 14:
-		var x := roundf(fposmod(1140.0 + elapsed * 121.0, 1570.0) - 145 - offset)
+		var x := roundf(fposmod(715.0 + elapsed * 121.0, 1660.0) - 145 - offset)
 		_scooter(canvas, Vector2(x, 520), elapsed)
 
 
@@ -189,44 +191,30 @@ static func _overpass(canvas: CanvasItem, elapsed: float) -> void:
 		canvas.draw_rect(Rect2(x, y - 1, 6, 3), Color("ffe4be"))
 
 
-static func _music_clock(canvas: Node2D, center: Vector2, elapsed: float, midnight: bool) -> void:
+static func _music_clock(canvas: Node2D, center: Vector2, elapsed: float, midnight: bool, age: float) -> void:
 	if center.x < -100:
 		return
-	var gold := Color("ffda75") if midnight else Color("bf9f7c")
-	var mint := Color("7effed")
+	var frame := 0
 	if midnight:
+		var mint := Color("7effed")
 		var pulse := fposmod(elapsed, 1.6) / 1.6
 		canvas.draw_circle(center, 54 + roundf(pulse * 40), Color(mint, 0.42 * (1.0 - pulse)), false, 3)
 		_reflections(canvas, Rect2(center.x - 175, 500, 350, 104), mint, elapsed)
 		_chase(canvas, center + Vector2(-161, 84), 17, 20, mint, elapsed)
-	canvas.draw_circle(center, 56, Color("161633"))
-	canvas.draw_circle(center, 51, gold, false, 4)
-	for hour in 12:
-		var radial := Vector2.UP.rotated(hour * TAU / 12.0)
-		canvas.draw_line(center + (radial * 35).round(), center + (radial * 43).round(), gold, 4)
-	canvas.draw_line(center, center + Vector2(0, -24), gold, 7)
-	canvas.draw_line(center, center + Vector2(0 if midnight else -8, -33), Color("fff1bd"), 4)
-	canvas.draw_circle(center, 5, gold)
-	if midnight:
-		canvas.draw_rect(Rect2(center + Vector2(-39, 53), Vector2(78, 27)), Color("161633"))
-		for x in [-29, -16, 7, 20]:
-			canvas.draw_rect(Rect2(center + Vector2(x, 60), Vector2(9, 13)), gold, false, 3)
-		for y in [62, 69]:
-			canvas.draw_rect(Rect2(center + Vector2(-2, y), Vector2(4, 4)), gold)
+		frame = 1 if age < 0.46 or age >= 2.22 else 2
+	_draw_at_feet(canvas, OBJECTS, CLOCK[frame], center + Vector2(0, 75), 150, Color.WHITE)
 
 
 static func _sogo_activity(canvas: Node2D, offset: float, elapsed: float) -> void:
-	var westbound := roundf(2660.0 - fposmod(148.0 * elapsed + 160, 2800.0) - offset)
-	canvas.draw_rect(Rect2(westbound + 16, 502, 98, 6), Color("20203899"))
-	canvas.draw_set_transform(Vector2(westbound + 114, 451), 0, Vector2(-1, 1))
-	canvas.draw_texture_rect_region(TRAFFIC, Rect2(0, 0, 114, 55), TAXI_FRAME, Color("e8b8c4"))
-	canvas.draw_set_transform(Vector2.ZERO)
-	var eastbound := roundf(fposmod(123.0 * elapsed + 754, 2810.0) - 105 - offset)
-	_scooter(canvas, Vector2(eastbound, 512), elapsed)
 	for i in range(4):
 		var x := roundf(fposmod(180.0 + i * 680.0 + elapsed * 29.0, 2680.0) - 34 - offset)
-		var coat := Color("c88786") if i % 2 == 0 else Color("6585a0")
-		_walker(canvas, Vector2(x, 475 + i % 2 * 5), elapsed + i, coat)
+		_walker(canvas, Vector2(x, 475 + i % 2 * 5), elapsed + i, i % 2)
+	# The frontage has one traffic lane. Alternate passes once both wheels are out of view.
+	var travel := fposmod(elapsed * 141.0 + 810, 5640.0)
+	if travel < 2820.0:
+		_scooter(canvas, Vector2(roundf(travel - 160 - offset), 518), elapsed)
+	else:
+		draw_taxi(canvas, Vector2(roundf(2660 - (travel - 2820) - offset), 506), Color("e8b8c4"))
 	_chase(canvas, Vector2(328 - offset, 389), 18, 29, Color("ffdcad"), elapsed)
 	_chase(canvas, Vector2(1560 - offset, 386), 14, 20, Color("92ffff"), elapsed + 1.2)
 	var phase := int(elapsed * 2.5) % 3
@@ -235,7 +223,7 @@ static func _sogo_activity(canvas: Node2D, offset: float, elapsed: float) -> voi
 
 static func _rest_activity(canvas: Node2D, offset: float, elapsed: float) -> void:
 	var x := roundf(fposmod(180.0 + elapsed * 22.0, 1460.0) - 65 - offset)
-	_walker(canvas, Vector2(x, 454), elapsed, Color("808eb8"))
+	_walker(canvas, Vector2(x, 454), elapsed, 1)
 	for i in range(9):
 		var place := Vector2(
 			457 + i * 17 - offset + roundf(sin(elapsed * 0.8 + i * 2.2) * 12),
@@ -251,37 +239,25 @@ static func _chase(canvas: Node2D, at: Vector2, count: int, spacing: int, light:
 		canvas.draw_rect(Rect2(at + Vector2(i * spacing, 0), Vector2(5, 2)), Color(light, glow))
 
 
-static func _walker(canvas: Node2D, feet: Vector2, elapsed: float, coat: Color) -> void:
-	var stride := roundf(sin(elapsed * 11) * 3)
-	canvas.draw_set_transform(feet)
-	canvas.draw_rect(Rect2(-8, 0, 17, 3), Color("2a23437a"))
-	canvas.draw_rect(Rect2(-4 - stride, -10, 4, 10), Color("333956"))
-	canvas.draw_rect(Rect2(1 + stride, -10, 4, 10), INK)
-	canvas.draw_rect(Rect2(-6, -22, 12, 13), coat)
-	canvas.draw_rect(Rect2(-6, -22, 3, 11), coat.darkened(0.35))
-	canvas.draw_rect(Rect2(4 + stride, -19, 4, 9), coat.lightened(0.13))
-	canvas.draw_rect(Rect2(-3, -31, 7, 9), Color("ca9580"))
-	canvas.draw_rect(Rect2(-4, -32, 9, 5), INK)
-	canvas.draw_rect(Rect2(0, -31, 3, 2), Color("705968"))
+static func _walker(canvas: CanvasItem, feet: Vector2, elapsed: float, variant: int) -> void:
+	var step: int = [1, 0, 1, 2][int(elapsed * 4 * 11 / TAU) % 4]
+	var height := 96 if feet.y > 500 else 84
+	_draw_at_feet(canvas, STREET, WALKERS[variant][step], feet, height, Color("c7c0d4"))
+
+
+static func _scooter(canvas: CanvasItem, feet: Vector2, elapsed: float) -> void:
+	_draw_at_feet(canvas, STREET, SCOOTER[int(elapsed * 4) % 3], feet, 112, Color("d7c9db"))
+
+
+static func draw_taxi(canvas: CanvasItem, feet: Vector2, tint: Color, westbound := true) -> void:
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.05))
+	canvas.draw_circle(Vector2.ZERO, 114, Color("20203866"))
+	canvas.draw_set_transform(feet, 0, Vector2(-1 if westbound else 1, 1))
+	_draw_at_feet(canvas, TRAFFIC, TAXI_FRAME, Vector2.ZERO, 133, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func _scooter(canvas: Node2D, feet: Vector2, elapsed: float) -> void:
-	var rise := roundf(sin(elapsed * 18))
-	canvas.draw_set_transform(feet)
-	canvas.draw_rect(Rect2(-16, 1, 37, 3), Color("191a305e"))
-	for x in [-11, 13]:
-		canvas.draw_rect(Rect2(x - 4, -7, 9, 9), INK)
-		canvas.draw_rect(Rect2(x - 2, -5, 5, 5), Color("837286"))
-	canvas.draw_colored_polygon(PackedVector2Array([
-		Vector2(-18, -12), Vector2(-8, -17), Vector2(1, -11), Vector2(8, -11),
-		Vector2(10, -19), Vector2(16, -18), Vector2(19, -11), Vector2(12, -6), Vector2(-14, -6)
-	]), Color("782f63"))
-	canvas.draw_rect(Rect2(-17, -13, 12, 3), Color("c45c87"))
-	canvas.draw_rect(Rect2(17, -16, 3, 4), Color("fff0bb"))
-	canvas.draw_rect(Rect2(-19, -12, 3, 3), Color("ed849c"))
-	canvas.draw_rect(Rect2(-8, -27 - rise, 11, 12), Color("75a5aa"))
-	canvas.draw_rect(Rect2(2, -25 - rise, 9, 4), Color("527786"))
-	canvas.draw_rect(Rect2(-5, -35 - rise, 10, 8), Color("545177"))
-	canvas.draw_rect(Rect2(-3, -34 - rise, 8, 2), Color("c8bac8"))
-	canvas.draw_set_transform(Vector2.ZERO)
+static func _draw_at_feet(canvas: CanvasItem, texture: Texture2D, source: Rect2, feet: Vector2,
+		height: float, tint: Color) -> void:
+	var size := (source.size * (height / source.size.y)).round()
+	canvas.draw_texture_rect_region(texture, Rect2(feet - Vector2(roundf(size.x / 2), height), size), source, tint)

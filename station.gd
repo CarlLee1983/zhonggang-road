@@ -30,6 +30,11 @@ const QUAKE_LANE := 64.0
 const QUAKE_HALF_WIDTH := 24.0
 const TOW_TURN_SPEED := 144.0
 const SOGO_STOP := 7
+const CHAOMA_STOP := 13
+const COACH_Y := 505.0
+const COACH_DRIVE := 1.25
+const COACH_DOOR := COACH_DRIVE + 0.48
+const COACH_ENTRY := COACH_DOOR + 0.54
 const MUSEUM_PLAZA_STOP := 28
 const OUTLET_STOP := 29
 const BOX_SPEED := 455.0
@@ -179,6 +184,8 @@ const MUSEUM_PLAZA_WAVES := [
 # Each later street opens with a solo introduction. Roll bits keep split
 # reinforcements and rear arrivals tied to their original choices.
 const LOCAL_UNITS := {
+	"ghost_driver": [99, 2, "dash"],
+	"pom": [54, 1, "pounce"], "guard": [82, 2, "shoulder"], "madam": [106, 2, "handbag"],
 	"patrol": [106, PATROL_KIND, "patrol"], "tow": [99, TOW_KIND, "tow"],
 	"gurney": [94, GURNEY_KIND, "gurney"], "courier": [88, COURIER_KIND, "courier"],
 	"broadcast": [96, BROADCAST_KIND, "broadcast"], "container": [136, CONTAINER_KIND, "container"],
@@ -196,16 +203,16 @@ const LONG_LAYOUTS := {
 			{"landmark": "百貨廣場", "foes": ["heavy", "melee"]},
 			{"landmark": "配送區", "foes": ["patrol", "melee"], "roll_bit": 0, "alternates": ["dash", "loader"]},
 			{"landmark": "配送側門", "foes": ["dash"], "roll_bit": 1, "rear": true},
-			{"landmark": "保全亭", "foes": ["skater", "loader"], "roll_bit": 1, "alternates": ["melee", "dash"]},
-			{"landmark": "候車灣", "foes": ["patrol", "melee"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
+			{"landmark": "保全亭", "foes": ["pom", "skater"], "roll_bit": 1, "alternates": ["melee", "dash"]},
+			{"landmark": "候車灣", "foes": ["madam", "guard"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
 		]},
-	13: {"intro": "客運拖車機", "local": "tow", "landmark": "客運大廳",
+	CHAOMA_STOP: {"intro": "客運拖車機", "local": "tow", "landmark": "客運大廳",
 		"groups": [
 			{"landmark": "候車棚", "foes": ["dash"], "roll_bit": 0, "rear": true},
 			{"landmark": "客運側門", "foes": ["patrol", "dash"], "roll_bit": 0, "alternates": ["melee", "heavy"]},
 			{"landmark": "聯排月台", "foes": ["tow", "melee"]},
 			{"landmark": "車道口", "foes": ["patrol", "heavy"], "roll_bit": 1, "alternates": ["dash", "loader"]},
-			{"landmark": "調度區", "foes": ["tow", "heavy"], "roll_bit": 2, "alternates": ["melee", "dash"]},
+			{"landmark": "第零月台", "foes": ["heavy"], "finale": "ghost_driver", "roll_bit": 2, "alternates": ["melee", "dash"]},
 		]},
 	16: {"intro": "失控運送床", "local": "gurney", "landmark": "急診入口",
 		"groups": [
@@ -274,6 +281,13 @@ var stage: int
 var rear_notice := 0.0
 var rear_pending := false
 var clear_advance := 0
+var coach_time := -1.0
+var coach_x := 0.0
+var ticket_time := 0.0
+var phone_pos := Vector2.ZERO
+var phone_facing := 1
+var phone_phase := ""
+var _phone_elapsed := 0.0
 var cleared := 0
 var active := false
 var midnight: bool:
@@ -329,12 +343,14 @@ func _long_waves(layout: Dictionary, roll: int) -> Array:
 		var pick: int = (roll >> int(group.get("roll_bit", 0))) & 1
 		if group.has("alternates"):
 			codes.append(group.alternates[pick])
+		if group.has("finale"):
+			codes.append(group.finale)
 		var wave := {"at": at, "landmark": group.landmark, "foes": []}
 		var visible_right := camera_target(at, world_right) + VIEW_WIDTH - EDGE_MARGIN
 		for j in codes.size():
 			var x := minf(at + 192.0 + j * 44.0, visible_right)
-			var elite: bool = i == layout.groups.size() - 1 and j == 0 and LOCAL_UNITS[codes[j]][1] >= CART_KIND
-			wave.foes.append(_spawn(codes[j], x, lanes[j], elite))
+			var elite: bool = i == layout.groups.size() - 1 and j == 0 and (codes[j] == "madam" or LOCAL_UNITS[codes[j]][1] >= CART_KIND)
+			wave.foes.append(_spawn(codes[j], x, lanes[j], elite or codes[j] == group.get("finale", "")))
 		if group.get("rear", false):
 			wave.rear = _spawn("melee" if pick == 0 else "dash", 0.0, 568.0 if pick == 0 else 638.0)
 		result.append(wave)
@@ -343,7 +359,10 @@ func _long_waves(layout: Dictionary, roll: int) -> Array:
 
 func _spawn(code: String, x: float, y: float, elite := false) -> Array:
 	var unit: Array = LOCAL_UNITS[code]
-	return [Vector2(x, y), unit[0] + (25 if elite else 0) + (12 if stage >= 19 else 5), unit[1], unit[2], elite]
+	var spawn := [Vector2(x, y), unit[0] + (25 if elite else 0) + (12 if stage >= 19 else 5), unit[1], unit[2], elite]
+	if code in ["pom", "guard", "madam", "ghost_driver"]:
+		spawn.append(code)
+	return spawn
 
 
 static func camera_target(hero_x: float, right: float = WORLD_RIGHT) -> float:
@@ -381,6 +400,8 @@ func tick(dt: float, before_x: float, after_x: float) -> void:
 		_record("open")
 	flash = maxf(0, flash - dt)
 	elapsed += dt
+	if coach_time >= 0.0:
+		coach_time += dt
 	# Combat time includes waiting for a tell. Between fights, only new progress
 	# is counted in the route benchmark; returning to the frontier is exploration.
 	if active:
@@ -401,11 +422,34 @@ func arrive(hero_x: float, visible_left := -1.0) -> bool:
 		return false
 	# Capture the actual view before smoothing; keep shake out of collision coordinates.
 	arena_left = camera_target(hero_x, world_right) if visible_left < 0.0 else keep_hero_visible(visible_left, hero_x)
+	# Park inside the captured view and keep the world position when the camera unlocks.
+	if stage == CHAOMA_STOP and cleared == waves.size() - 1:
+		coach_x = arena_left + 840.0
 	active = true
 	rear_pending = waves[cleared].has("rear")
 	rear_notice = REAR_NOTICE if rear_pending else 0.0
 	_record("encounter")
 	return true
+
+
+# Start after the last reinforcement and any finishing special have resolved.
+func play_phone_call(dt: float) -> bool:
+	if phone_phase == "":
+		projectiles.clear()
+		phone_phase = "look"
+		return true
+	_phone_elapsed += dt
+	if _phone_elapsed >= 0.78 + 1.95:
+		phone_phase = ""
+		return false
+	if _phone_elapsed >= 0.78:
+		phone_phase = "call"
+	return true
+
+
+func play_ticket(dt: float) -> bool:
+	ticket_time += dt
+	return ticket_time < 2.8
 
 
 func clear_wave() -> void:
@@ -421,6 +465,13 @@ func restart() -> void:
 	_record("retry")
 	projectiles.clear()
 	clear_advance = 0
+	coach_time = -1.0
+	coach_x = 0.0
+	ticket_time = 0.0
+	phone_pos = Vector2.ZERO
+	phone_facing = 1
+	phone_phase = ""
+	_phone_elapsed = 0.0
 	cleared = 0
 	active = false
 	arena_left = 0.0

@@ -1,7 +1,15 @@
 extends RefCounted
 
-const StationView = preload("res://station_view.gd")
+const FIXTURES = preload("res://assets/props/fixtures.png")
 const StrikeInk = preload("res://strike_ink.gd")
+const CARGO = preload("res://assets/props/cargo.png")
+const STACK := Rect2(36, 878, 346, 311)
+const STACK_LOW := Rect2(447, 987, 348, 202)
+const BROKEN := Rect2(854, 966, 368, 250)
+const PARCEL := Rect2(930, 991, 180, 144)
+# Rest, rolling and bump, with or without the removable parcel.
+const CART_FULL := [Rect2(57, 86, 330, 328), Rect2(455, 76, 326, 338), Rect2(843, 77, 343, 340)]
+const CART_LOW := [Rect2(57, 489, 330, 320), Rect2(455, 493, 329, 316), Rect2(847, 493, 332, 316)]
 const INK := Color("151831")
 const GOLD := Color("ffda52")
 const DURATION := 0.52
@@ -38,6 +46,7 @@ func add(event: Dictionary) -> void:
 		elif hit.cargo:
 			baseline = maxf(baseline, hit.baseline + 36)
 	impacts.append({"pos": event.pos, "direction": event.direction, "cargo": event.cargo,
+		"cart_hit": event.has("cart_hit"), "parcel": event.get("parcel", false),
 		"age": 0.0, "fall": fall, "text": text, "baseline": baseline})
 
 
@@ -48,45 +57,30 @@ func tick(dt: float) -> void:
 			impacts.remove_at(i)
 
 
-static func pile(canvas: CanvasItem, feet: Vector2, has_top: bool, cart: bool, direction: int) -> void:
+func cart_bumped() -> bool:
+	for hit in impacts:
+		if hit.cart_hit and hit.age < 0.16:
+			return true
+	return false
+
+
+static func pile(canvas: CanvasItem, feet: Vector2, has_top: bool, cart: bool, direction: int,
+		bumped := false) -> void:
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 0.21))
 	canvas.draw_circle(Vector2.ZERO, 49, Color("15112699"))
+	canvas.draw_set_transform(feet.round(), 0, Vector2(-1 if direction < 0 else 1, 1))
 	if cart:
-		_cart(canvas, feet, direction)
-		feet.y -= 20
-	canvas.draw_set_transform(feet.round())
-	canvas.draw_texture(StationView.PARCEL, Vector2(-38, -34))
-	canvas.draw_texture(StationView.PARCEL, Vector2(0, -34))
-	if has_top:
-		canvas.draw_texture(StationView.PARCEL, Vector2(-21, -66))
-	# A striped strap ties the bottom row together, unlike a loader projectile.
-	canvas.draw_rect(Rect2(-38, -19, 76, 11), INK)
-	for x in range(-36, 33, 12):
-		canvas.draw_line(Vector2(x, -10), Vector2(x + 5, -17), GOLD, 5)
+		var frame := 2 if bumped else int(direction != 0)
+		var dest := Rect2(-55, -94, 111, 94) if has_top else Rect2(-55, -84, 111, 84)
+		canvas.draw_texture_rect_region(CARGO, dest, CART_FULL[frame] if has_top else CART_LOW[frame])
+	else:
+		var dest := Rect2(-40, -71, 81, 71) if has_top else Rect2(-40, -42, 81, 42)
+		canvas.draw_texture_rect_region(FIXTURES, dest, STACK if has_top else STACK_LOW)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func _cart(canvas: CanvasItem, feet: Vector2, direction: int) -> void:
-	var teal := Color("32cabe")
-	canvas.draw_set_transform(feet.round())
-	# Bent handle, steel deck and two rubber wheels. Tie spoke rotation to travel.
-	var rail := PackedVector2Array([Vector2(-45, -20), Vector2(-51, -69), Vector2(-65, -69)])
-	canvas.draw_polyline(rail, INK, 9)
-	canvas.draw_polyline(rail, teal, 4)
-	canvas.draw_rect(Rect2(-67, -73, 14, 8), INK)
-	canvas.draw_rect(Rect2(-50, -22, 100, 12), INK)
-	canvas.draw_rect(Rect2(-48, -20, 96, 7), teal)
-	canvas.draw_rect(Rect2(-47, -20, 94, 2), Color("bbfff0"))
-	for x in [-31, 31]:
-		var hub := Vector2(x, -8)
-		canvas.draw_circle(hub, 10, INK)
-		canvas.draw_circle(hub, 6, Color("637089"))
-		canvas.draw_circle(hub, 3, GOLD)
-		canvas.draw_circle(hub + Vector2.from_angle(feet.x / 10.0) * 5, 1.5, Color.WHITE)
-	if direction != 0:
-		canvas.draw_set_transform(feet.round(), 0, Vector2(direction, 1))
-		for i in 3:
-			canvas.draw_rect(Rect2(-78 - i * 14, -12 - i * 12, 24 + i * 9, 3), Color(teal, 0.75))
+static func held_parcel(canvas: CanvasItem, center: Vector2) -> void:
+	canvas.draw_texture_rect_region(CARGO, Rect2(center - Vector2(19, 17), Vector2(38, 34)), PARCEL)
 
 
 static func parcel(canvas: CanvasItem, feet: Vector2, height := 0.0, direction := 0) -> void:
@@ -94,7 +88,7 @@ static func parcel(canvas: CanvasItem, feet: Vector2, height := 0.0, direction :
 	canvas.draw_circle(Vector2.ZERO, 23, Color("15112699"))
 	var center := (feet - Vector2(0, 17 + height)).round()
 	canvas.draw_set_transform(center, direction * height * 0.006)
-	canvas.draw_texture(StationView.PARCEL, -StationView.PARCEL_HALF)
+	held_parcel(canvas, Vector2.ZERO)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
@@ -103,6 +97,11 @@ func draw(canvas: CanvasItem, font: Font, offset: Vector2) -> void:
 		var point: Vector2 = (hit.pos - offset).round()
 		var age: float = hit.age
 		if hit.cargo:
+			if not hit.parcel and age < 0.36:
+				var opacity := 1.0 - smoothstep(0.2, 0.36, age)
+				canvas.draw_set_transform(point + Vector2(0, hit.fall), 0, Vector2(hit.direction, 1))
+				canvas.draw_texture_rect_region(FIXTURES, Rect2(-49, -55, 98, 55), BROKEN, Color(Color.WHITE, opacity))
+				canvas.draw_set_transform(Vector2.ZERO)
 			if age < 0.36:
 				_debris(canvas, point, hit.direction, age / 0.36, hit.fall)
 			StrikeInk.charge_hit(canvas, point, hit.direction, age * 0.75)
@@ -124,9 +123,9 @@ static func _debris(canvas: CanvasItem, point: Vector2, direction: int, t: float
 		var pos := point + Vector2(direction * arc.x * t, fall * t - 4 * arc.y * t * (1 - t))
 		var spin := (i + 1) * (1.0 if i % 2 else -1.0)
 		canvas.draw_set_transform(pos.round(), spin * direction * t)
-		var crop := Rect2(2 + i * 9 % 24, 2 + i * 13 % 21, 11, 9)
+		var crop := Rect2(PARCEL.position + Vector2(30 + i * 41 % 82, 26 + i * 31 % 60), Vector2(40, 32))
 		var piece := Rect2(-7, -5, 14, 10)
 		var fade := 1.0 - smoothstep(0.62, 1.0, t)
 		canvas.draw_rect(piece.grow(1), Color(INK, fade))
-		canvas.draw_texture_rect_region(StationView.PARCEL, piece, crop, Color(Color.WHITE, fade))
+		canvas.draw_texture_rect_region(CARGO, piece, crop, Color(Color.WHITE, fade))
 	canvas.draw_set_transform(Vector2.ZERO)

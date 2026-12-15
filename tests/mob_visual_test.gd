@@ -6,7 +6,6 @@ const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
 const StationView = preload("res://station_view.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
-# Leave space for the full 90 px pulse radius below the feet.
 const CELL := Vector2i(400, 324)
 const CELL_FEET := Vector2i(CELL.x / 2, CELL.y - 99)
 const COLUMNS := 6
@@ -52,6 +51,8 @@ func _run() -> void:
 					_add_spawn(spawn)
 				if wave.has("rear"):
 					_add_spawn(wave.rear)
+	# The madam replaced the elite patrol. Keep its shield and defeat art under test.
+	_add_spawn(Station.new(10, 0)._spawn("patrol", 0, 0, true))
 	_keys = _cases.keys()
 	_keys.sort()
 	for key in STREET_HUMANS:
@@ -125,7 +126,6 @@ func _run() -> void:
 	await _check_pearl_spray()
 	await _check_clear_windup_floor()
 	await _check_quake_front()
-	await _check_broadcast_ripple()
 	await _check_cargo_handoff()
 	print("Mob visuals: %d wave variants, %d silhouettes, movement, attack and defeat, guard, facing and clear wind-up floors, %d failures"
 		% [_spawn_styles.size(), _keys.size(), _failures])
@@ -188,7 +188,10 @@ func _check_attacks(idle: Image) -> Image:
 	_check_machine_surfaces(image, "attack")
 	for i in _keys.size():
 		var foe: Combat.Fighter = _cases[_keys[i]]
-		if foe.kind >= Station.LOADER_KIND:
+		if foe.pose in ["pulse", "broadcast"]:
+			var road := Rect2i(_cell(i) + Vector2i(0, CELL_FEET.y + 28), Vector2i(CELL.x, 60))
+			_expect(not image.get_region(road).get_used_rect().has_area(), "%s leaves the floor clear" % _keys[i])
+		if foe.kind >= Station.LOADER_KIND or foe.pose == "pulse":
 			_expect(hash(image.get_region(_portrait(i)).get_data()) != hash(idle.get_region(_portrait(i)).get_data()),
 				"%s changes visibly while attacking" % _keys[i])
 	return image
@@ -1194,28 +1197,8 @@ func _check_quake_front() -> void:
 	_quake_facing = 0
 
 
-func _check_broadcast_ripple() -> void:
-	_floor_foe = Combat.Fighter.new(Vector2.ZERO, 100, Station.BROADCAST_KIND, 1, "broadcast")
-	_floor_foe.pose = "broadcast"
-	for feet: Vector2i in [Vector2i(420, 598), Vector2i(914, 633), Vector2i(1220, 675), Vector2i(1060, 585)]:
-		_floor_foe.pos = Vector2(feet)
-		_floor_foe._pose_time = 0.42
-		var first := await _image()
-		var start := first.get_used_rect()
-		_floor_foe._pose_time = 0.35
-		var later := await _image()
-		var spread := later.get_used_rect()
-		_expect(start.size.x >= 3 and start.size.y >= 2 and Rect2i(feet - Vector2i(3, 2), Vector2i(6, 4)).encloses(start),
-			"broadcast draws its smallest ripple around %s" % feet)
-		_expect(spread.size.x > start.size.x and spread.size.y > start.size.y
-			and Rect2i(feet - Vector2i(34, 16), Vector2i(68, 32)).encloses(spread),
-			"broadcast ripple expands within range around %s" % feet)
-	_floor_foe = null
-
-
 func _draw_mobs() -> void:
 	if _floor_foe != null:
-		StreetEnemiesView.draw_floor(_canvas, _floor_foe, _floor_camera_x)
 		StreetEnemiesView.draw_contact(_canvas, _floor_foe, _floor_camera_x)
 		return
 	if _quake_facing != 0:

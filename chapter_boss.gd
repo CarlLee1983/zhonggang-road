@@ -3,13 +3,15 @@ extends RefCounted
 
 const FLOOR := Rect2(70, 530, 1210.01, 140.01)
 const EPSILON := 0.00001
+# SeventhView's low rush contact frame (8), measured from the swan's feet.
+const RUSH_BEAK := 236.0
 const STAGES := {12: 3, 15: 4, 18: 5, 21: 6, 24: 7, 27: 8}
 const HEALTH := {3: 746, 4: 776, 5: 1062, 6: 747, 7: 932, 8: 1512}
 const SPEED := {3: 245.0, 4: 174.0, 5: 208.0, 6: 158.0, 7: 171.0, 8: 144.0}
 # Near, signature, reach, ultimate. The crane adds two moves in later tiers.
 const MOVES := {
-	3: ["skate_kick", "zigzag", "flying_spin", "afterimage"],
-	4: ["wrench_slam", "wrench_spin", "tire", "machine_combo"],
+	3: ["peck", "wing_guard", "low_rush", "rampage"],
+	4: ["heavy_slam", "double_slam", "traffic_charge", "gridlock"],
 	5: ["jab", "counter", "straight", "hundred_fists"],
 	6: ["wind_blade", "tornado", "gust", "turbulence"],
 	7: ["oar_sweep", "anchor", "geyser", "tidal_wave"],
@@ -17,14 +19,14 @@ const MOVES := {
 }
 # Windup, strike, recovery, pose. Longer recovery tells identify the best counters.
 const ATTACKS := {
-	"skate_kick":      [0.50, 0.20, 0.72, "kick"],
-	"zigzag":          [0.92, 1.48, 1.48, "kick"],
-	"flying_spin":     [0.72, 0.58, 0.92, "kick"],
-	"afterimage":      [1.35, 1.24, 2.05, "kick"],
-	"wrench_slam":     [0.68, 0.22, 1.45, "punch"],
-	"wrench_spin":     [0.79, 0.78, 0.76, "punch"],
-	"tire":            [0.76, 1.00, 0.94, "kick"],
-	"machine_combo":   [1.40, 1.38, 2.10, "punch"],
+	"peck":            [0.50, 0.20, 0.72, "kick"],
+	"wing_guard":      [0.92, 1.48, 1.48, "kick"],
+	"low_rush":        [0.72, 0.58, 0.92, "kick"],
+	"rampage":         [1.35, 1.24, 2.05, "kick"],
+	"heavy_slam":      [0.74, 0.28, 1.32, "punch"],
+	"double_slam":     [0.84, 1.08, 1.12, "punch"],
+	"traffic_charge":  [0.78, 0.54, 1.18, "walk"],
+	"gridlock":        [1.40, 1.38, 2.10, "punch"],
 	"jab":             [0.47, 0.19, 0.68, "punch"],
 	"counter":         [0.91, 0.42, 1.25, "punch"],
 	"straight":        [0.70, 0.41, 0.90, "punch"],
@@ -57,6 +59,8 @@ var result := ""
 var result_time := 0.0
 var result_pos := Vector2.ZERO
 var result_count := 0
+var brood_pos := Vector2.ZERO
+var guard_hits := 0
 
 var _parts: Array[Dictionary] = []
 var _marks: Array[Rect2] = []
@@ -127,9 +131,13 @@ func interrupt(boss) -> void:
 	_spent.clear()
 	_damage = 0
 	_baited = false
+	guard_hits = 0
+	brood_pos = Vector2.ZERO
 
 
 func damage_taken(damage: int) -> int:
+	if move == "wing_guard" and phase == "warn":
+		guard_hits += 1
 	if move == "counter" and phase == "warn":
 		_baited = true
 		return 0
@@ -144,6 +152,12 @@ func step(boss, hero, dt: float) -> int:
 	_cooldown = maxf(0.0, _cooldown - dt)
 	match phase:
 		"warn":
+			if move == "wing_guard" and guard_hits >= 2:
+				_parts.clear()
+				_marks.clear()
+				_motion.clear()
+				_recover(boss)
+				return 0
 			if time + EPSILON < duration():
 				return 0
 			time = maxf(0.0, time - duration())
@@ -155,9 +169,7 @@ func step(boss, hero, dt: float) -> int:
 				return _strike(boss, hero, dt)
 			if _spent.is_empty():
 				_feedback("dodge", hero.pos)
-			boss.pose = "recover"
-			phase = "recover"
-			time = 0.0
+			_recover(boss)
 			return 0
 		"recover", "enrage":
 			if time + EPSILON < duration():
@@ -187,6 +199,12 @@ func step(boss, hero, dt: float) -> int:
 	return 0
 
 
+func _recover(boss) -> void:
+	boss.pose = "recover"
+	phase = "recover"
+	time = 0.0
+
+
 func _choose(offset: Vector2) -> String:
 	var kit: Array = MOVES[chapter]
 	var can_use_ultimate := tier >= (3 if chapter == 8 else 2)
@@ -207,13 +225,15 @@ func _choose(offset: Vector2) -> String:
 		options.append(kit[5])
 	for index in options.size():
 		var option: String = options[index]
-		if option == move:
+		if option == move or (option == "low_rush" and distance < RUSH_BEAK):
+			continue
+		if option == "traffic_charge" and distance < 230.0:
 			continue
 		var limits: Vector2 = _reach_for(option)
 		if distance > limits.x or depth > limits.y:
 			continue
 		var preferred: float = [78.0, 195.0, 340.0, 226.0, 325.0][index]
-		if option in ["counter", "tornado", "wrench_spin"]:
+		if option in ["counter", "tornado"]:
 			preferred = 124.0
 		if option == "straight":
 			preferred = 196.0
@@ -228,11 +248,17 @@ func _choose(offset: Vector2) -> String:
 
 func _reach_for(option: String) -> Vector2:
 	match option:
-		"skate_kick", "wrench_slam", "jab", "oar_sweep", "arm_sweep":
+		"peck", "jab", "oar_sweep", "arm_sweep":
 			return Vector2(125, 30)
-		"wrench_spin", "counter", "tornado":
+		"heavy_slam":
+			return Vector2(165, 34)
+		"double_slam":
+			return Vector2(245, 40)
+		"traffic_charge":
+			return Vector2(510, 30)
+		"counter", "tornado":
 			return Vector2(185, 42)
-		"zigzag", "anchor", "straight":
+		"wing_guard", "anchor", "straight":
 			return Vector2(298, 46)
 		"wind_blade":
 			return Vector2(175, 30)
@@ -255,6 +281,8 @@ func _begin(chosen: String, boss, hero) -> void:
 	_spent.clear()
 	_damage = 0
 	_baited = false
+	guard_hits = 0
+	brood_pos = Vector2.ZERO
 	if is_ultimate():
 		_cooldown = 15.0
 		_plan_ultimate()
@@ -266,10 +294,11 @@ func _begin(chosen: String, boss, hero) -> void:
 
 func _plan_strikes() -> void:
 	match move:
-		"skate_kick":
-			_forward(143, 48, 0, 0.20, 12, "blade", 31)
+		"peck":
+			_forward(320, 48, 0, 0.20, 12, "beak", 31)
 			_follow(0, 0.17, _aim(36))
-		"zigzag":
+		"wing_guard":
+			brood_pos = _clamp(_aim(-80))
 			var first := clampf(_target.y, 545.0, 654.0)
 			var last := first + (63.0 if first <= 600.0 else -63.0)
 			var far := _clamp(_aim(360)).x
@@ -278,20 +307,23 @@ func _plan_strikes() -> void:
 			_follow(0.0, 0.12, corners[0])
 			for index in 3:
 				var beat: float = [0.12, 0.57, 1.02][index]
-				_travel(corners[index], corners[index + 1], Vector2(68, 30), beat, 0.32, 17, "skate", 30)
+				_travel(corners[index], corners[index + 1], Vector2(68, 30), beat, 0.32, 17, "feather", 30)
 				_follow(beat, 0.32, corners[index + 1])
-		"flying_spin":
+		"low_rush":
 			var landing := _clamp(Vector2(_target.x, _target.y))
-			_place(landing, Vector2(165, 64), 0.33, 0.25, 18, "blade", 53)
-			_follow(0, 0.35, landing)
-		"wrench_slam":
-			_forward(151, 68, 0.04, 0.18, 19, "slam", 35)
-		"wrench_spin":
-			var center := _clamp(_aim(39))
-			_place(center, Vector2(283, 91), 0.12, 0.60, 14, "spin", 43)
-			_follow(0, 0.13, center)
-		"tire":
-			_travel(_aim(35, _target.y), _aim(515, _target.y), Vector2(58, 36), 0.04, 0.93, 16, "tire", 30)
+			_place(landing, Vector2(165, 64), 0.33, 0.25, 18, "beak", 53)
+			_follow(0, 0.33, landing - Vector2(direction * RUSH_BEAK, 0))
+		"heavy_slam":
+			_forward(198, 76, 0.0, 0.24, 19, "slam", 35)
+		"double_slam":
+			for beat in 2:
+				_place(_aim(120), Vector2(292, 86), beat * 0.84, 0.22, 12, "slam", 35, beat)
+		"traffic_charge":
+			# The leading edge of the shoulder is 204 pixels ahead of the feet.
+			var shoulder := Vector2(direction * 140.0, 0)
+			var stop := Vector2(_target.x, origin.y) - shoulder
+			_travel(origin + shoulder, stop + shoulder, Vector2(128, 66), 0.0, 0.50, 18, "charge", 58)
+			_follow(0.0, 0.50, stop)
 		"jab":
 			_forward(134, 44, 0, 0.18, 12, "fist", 35)
 		"counter":
@@ -350,7 +382,7 @@ func _plan_ultimate() -> void:
 	var size := Vector2(FLOOR.size.x, end_y - top_y)
 	safe_lane = Rect2(FLOOR.position.x, edge if bottom else FLOOR.position.y, FLOOR.size.x, 36.0)
 	var effect: String = {
-		"afterimage": "skate", "machine_combo": "slam", "hundred_fists": "fist",
+		"rampage": "feather", "gridlock": "slam", "hundred_fists": "fist",
 		"turbulence": "vortex", "tidal_wave": "wave", "collapse": "collapse",
 	}[move]
 	if move == "tidal_wave":
@@ -361,7 +393,7 @@ func _plan_ultimate() -> void:
 	else:
 		_place(center, size, 0.12, 0.24, 23, effect, INF)
 		_place(center, size, float(ATTACKS[move][1]) - 0.28, 0.24, 23, effect, INF, 1)
-	if move == "afterimage":
+	if move == "rampage":
 		_follow(0.0, 0.29, _aim(199))
 		_follow(0.82, 0.27, origin)
 	elif move == "hundred_fists":

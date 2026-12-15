@@ -6,68 +6,15 @@ const FX_SHEET = preload("res://assets/fx/executive_vfx.png")
 const Props = preload("res://boss_props.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const HeroView = preload("res://hero_view.gd")
-const GroundFx = preload("res://ground_fx.gd")
 const INK := Color("1b1728")
-const GOLD := Color("ffc66d")
-const PEARL := Color("fff5d9")
 const ROSE := Color("e9869d")
 const VIOLET := Color("894f9d")
 const MINT := Color("9af4db")
 
 
-static func draw_floor(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) -> void:
-	if battle.phase not in ["warn", "active"]:
-		return
-	var marks := battle.danger_zones()
-	var live := battle.phase == "active"
-	match battle.move:
-		"shoe":
-			GroundFx.lane(canvas, _local(marks[0], offset), GOLD, GroundFx.SWIPE, battle.direction,
-				_progress(battle) if live else -1.0)
-		"briefcase":
-			_briefcase_floor(canvas, battle, _local(marks[0], offset), _local(marks[1], offset))
-		"cards":
-			for index in marks.size():
-				var color: Color = [GOLD, ROSE, PEARL][index]
-				var mark := _local(marks[index], offset)
-				GroundFx.lane(canvas, mark, Color(color, 0.60) if live else color, GroundFx.RUSH, battle.direction)
-				if live:
-					var front := _local(battle.card_front(index), offset)
-					var age := battle.time - ExecutiveBoss.CARD_SPACING * index
-					var progress := clampf(age * ExecutiveBoss.CARD_SPEED / maxf(mark.size.x, 1.0), 0.0, 1.0)
-					GroundFx.lane(canvas, front, color.lerp(PEARL, 0.48), GroundFx.RUSH, battle.direction, progress)
-		"banknotes":
-			_banknote_floor(canvas, battle, _local(marks[0], offset), _local(battle.safe_lane, offset))
-
-
-static func _briefcase_floor(canvas: CanvasItem, battle: ExecutiveBoss, sweep: Rect2, slam: Rect2) -> void:
-	var live := battle.phase == "active"
-	var facing := battle.direction
-	var swing_age := battle.time / ExecutiveBoss.CASE_SWING if live and battle.time < ExecutiveBoss.CASE_SWING else -1.0
-	var slam_age := -1.0
-	if live and battle.time >= ExecutiveBoss.CASE_SLAM:
-		slam_age = (battle.time - ExecutiveBoss.CASE_SLAM) / (battle.duration() - ExecutiveBoss.CASE_SLAM)
-	# These two tells overlap. Let the current strike sit above the other mark.
-	if slam_age >= 0.0:
-		GroundFx.lane(canvas, sweep, Color(GOLD, 0.42), GroundFx.SWIPE, facing)
-		GroundFx.lane(canvas, slam, ROSE.lerp(PEARL, 0.40), GroundFx.IMPACT, facing, slam_age)
-	else:
-		GroundFx.lane(canvas, slam, Color(ROSE, 0.58), GroundFx.IMPACT, facing)
-		GroundFx.lane(canvas, sweep, GOLD if swing_age >= 0.0 else Color(GOLD, 0.82), GroundFx.SWIPE, facing, swing_age)
-
-
-static func _banknote_floor(canvas: CanvasItem, battle: ExecutiveBoss, mark: Rect2, safe: Rect2) -> void:
-	canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.33))
-	var burst := -1.0
-	if battle.phase == "active":
-		for start: float in ExecutiveBoss.BURSTS:
-			var age := battle.time - start
-			if age + ExecutiveBoss.EPSILON >= 0.0 and age + ExecutiveBoss.EPSILON < ExecutiveBoss.BURST_WINDOW:
-				burst = maxf(0.0, age / ExecutiveBoss.BURST_WINDOW)
-				break
-	var tint := ROSE.lerp(PEARL, 0.30) if burst >= 0.0 else Color(ROSE, 0.86)
-	GroundFx.lane(canvas, mark, tint, GroundFx.SPRAY, battle.direction, burst)
-	GroundFx.lane(canvas, safe, MINT, GroundFx.REFUGE)
+static func draw_floor(canvas: CanvasItem, battle: ExecutiveBoss, _offset: Vector2) -> void:
+	if battle.phase in ["warn", "active"] and battle.move == "banknotes":
+		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.33))
 
 
 static func draw_son_at_sideline(canvas: CanvasItem, offset: Vector2) -> void:
@@ -228,7 +175,7 @@ static func _rain(canvas: CanvasItem, battle: ExecutiveBoss, offset: Vector2) ->
 			var center := shadow - Vector2(lift * 0.10, lift)
 			var shade := Vector2(0.75 + fall * 0.66, 0.18)
 			BossVfx.draw(canvas, FX_SHEET, shadow, 14, 1, 0.0, shade, INK)
-			# Keep the falling streak clear of the mint refuge.
+			# Keep the falling streak clear of the refuge.
 			if not safe.intersects(Rect2(center - Vector2(30, 86), Vector2(50, 90))):
 				BossVfx.draw(canvas, FX_SHEET, center, 8, 1)
 			Props.item(canvas, Props.Gear.BANKNOTE, center, Vector2(29, 17),

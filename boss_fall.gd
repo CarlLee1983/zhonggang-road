@@ -8,6 +8,8 @@ const GOLD := Color("f5bf59")
 const BRIGHT := Color("fff1b0")
 const INK := Color("241c2a")
 const NightView = preload("res://night_view.gd")
+const ChaomaView = preload("res://chaoma_view.gd")
+const SeventhView = preload("res://seventh_view.gd")
 const BossView = preload("res://boss_view.gd")
 
 # Frame 15 crops and feet-relative silhouettes for rotating floor contact and edge clamping.
@@ -18,10 +20,6 @@ const BODIES := {
 		Vector2(-122, -148), Vector2(-76, -230), Vector2(-28, -252), Vector2(-7, -250), Vector2(69, -176), Vector2(113, -18), Vector2(111, -7), Vector2(-50, -1), Vector2(-78, -5), Vector2(-118, -49)]],
 	9: [NightView.SHEETS[1], NightView.FRAMES[3][7][0], NightView.FRAMES[3][7][1], [
 		Vector2(-82, -18), Vector2(-61, -104), Vector2(-15, -145), Vector2(28, -151), Vector2(65, -127), Vector2(63, -58), Vector2(83, -10), Vector2(76, -2), Vector2(-65, -1)]],
-	12: [BossView.SHEETS[12], Rect2(1135, 932, 190, 204), Rect2(-121.0, -204.0, 190.0, 204.0), [
-		Vector2(-121, -150), Vector2(-109, -174), Vector2(-85, -200), Vector2(-62, -204), Vector2(-20, -194), Vector2(64, -114), Vector2(68, -7), Vector2(66, -5), Vector2(46, -1), Vector2(-69, -7)]],
-	15: [BossView.SHEETS[15], Rect2(1143, 924, 196, 212), Rect2(-113.0, -212.0, 196.0, 212.0), [
-		Vector2(-113, -172), Vector2(-111, -180), Vector2(-95, -202), Vector2(-85, -210), Vector2(-59, -212), Vector2(-40, -210), Vector2(56, -122), Vector2(82, -16), Vector2(80, -1), Vector2(-81, -3)]],
 	18: [BossView.SHEETS[18], Rect2(1134, 940, 200, 196), Rect2(-122.0, -196.0, 200.0, 196.0), [
 		Vector2(-122, -112), Vector2(-82, -170), Vector2(-62, -186), Vector2(-48, -192), Vector2(-32, -196), Vector2(55, -142), Vector2(61, -134), Vector2(77, -14), Vector2(75, -1), Vector2(-78, -3)]],
 	21: [BossView.SHEETS[21], Rect2(1130, 930, 208, 206), Rect2(-126.0, -206.0, 208.0, 206.0), [
@@ -38,7 +36,19 @@ static func fade(time: float) -> float:
 
 
 static func draw(canvas: CanvasItem, stage: int, feet: Vector2, facing: int, direction: int, time: float) -> void:
-	if time >= FINISH or not BODIES.has(stage):
+	if time >= FINISH:
+		return
+	if stage == 12:
+		_settle_swan(canvas, feet, facing, time)
+		return
+	if stage == 15:
+		var recoil := direction * 112.0 * smoothstep(0.0, IMPACT, time)
+		var center := Vector2(clampf(feet.x + recoil, 196, 1084), feet.y)
+		_landing_dust(canvas, center, direction, time - IMPACT)
+		ChaomaView.draw(canvas, center, facing, 4, 7 if time < IMPACT else 8, Color.WHITE.lerp(GOLD, fade(time)))
+		_motes(canvas, center, -170, 170, time - 1.14)
+		return
+	if not BODIES.has(stage):
 		return
 	var body: Array = BODIES[stage]
 	var texture: Texture2D = body[0]
@@ -83,6 +93,20 @@ static func draw(canvas: CanvasItem, stage: int, feet: Vector2, facing: int, dir
 		canvas.draw_set_transform(Vector2.ZERO)
 
 	_motes(canvas, ground, left, right, time - 1.14)
+
+
+# The giant folds its wings and returns to the size of the parent in the intro.
+static func _settle_swan(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
+	var scale := lerpf(1.0, 0.48, smoothstep(STAGGER, SETTLE, time))
+	var radius := 120.0 * scale
+	var center := Vector2(clampf(feet.x, 182.0 * scale, 1280.0 - 182.0 * scale), feet.y)
+	canvas.draw_set_transform(center, 0, Vector2(radius, 13.0 * scale) * (1.0 - fade(time)))
+	if time < FINISH - 0.10:
+		canvas.draw_circle(Vector2.ZERO, 1.0, INK)
+	canvas.draw_set_transform(Vector2.ZERO)
+	var frame := 3 if time < STAGGER else (2 if time < IMPACT else 11)
+	SeventhView.draw(canvas, center, facing, 4, frame, Color.WHITE.lerp(GOLD, fade(time)), scale)
+	_motes(canvas, center, -radius, radius, time - 1.14)
 
 
 static func _landing_dust(canvas: CanvasItem, ground: Vector2, direction: int, age: float) -> void:

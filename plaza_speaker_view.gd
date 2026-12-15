@@ -2,14 +2,11 @@ extends RefCounted
 
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
-const GroundFx = preload("res://ground_fx.gd")
 const MachineFx = preload("res://mob_machine_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const SHEET := preload("res://assets/characters/plaza_speaker.png")
 const CELL := Vector2(256, 192)
 const DEFEAT_TIME := 0.82
-const MINT := Color("79ffee")
-const PINK := Color("ff80d5")
 # Midpoint of the two cones in frames 4–6.
 const CONES := [Vector2(5, -57), Vector2(4, -68), Vector2(4, -79)]
 
@@ -26,13 +23,6 @@ static func _body(canvas: CanvasItem, feet: Vector2, facing: int, frame: int, ti
 
 
 static func _pulse(canvas: CanvasItem, feet: Vector2, progress: float) -> void:
-	# The whole ellipse hits on release. The following echoes only trail the beat.
-	if progress < 0.22:
-		GroundFx.disc(canvas, feet, Station.PULSE_RADII, Color(MINT, 0.52 * (1.0 - progress / 0.22)), progress)
-	for ring in 3:
-		var radius := clampf(progress * 1.36 - ring * 0.18, 0.09, 1.0)
-		var tint := Color(PINK if ring == 1 else MINT, (1.0 - progress) * (1.0 - ring * 0.18))
-		GroundFx.ripple(canvas, feet, Station.PULSE_RADII * radius, tint, progress)
 	var fx := 4 + clampi(floori(progress * 4.0), 0, 3)
 	for side in [-1, 1]:
 		var edge := feet + Vector2(side * (84.0 + progress * 52.0), -70)

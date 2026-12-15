@@ -18,8 +18,6 @@ const HURT := 15
 const SHEETS := {
 	3: preload("res://assets/bosses/market_boss.png"),
 	6: preload("res://assets/bosses/museum_boss.png"),
-	12: preload("res://assets/bosses/skater_boss.png"),
-	15: preload("res://assets/bosses/mechanic_boss.png"),
 	18: preload("res://assets/bosses/boxer_boss.png"),
 	21: preload("res://assets/bosses/wind_boss.png"),
 	24: preload("res://assets/bosses/captain_boss.png"),
@@ -29,8 +27,6 @@ const SHEETS := {
 const WALK_FPS := {
 	3: 10.5,
 	6: 7.5,
-	12: 12.0,
-	15: 8.0,
 	18: 10.5,
 	21: 8.5,
 	24: 8.0,
@@ -38,18 +34,6 @@ const WALK_FPS := {
 }
 # Equipment joints and strike origins relative to FEET in each right-facing frame.
 const SOCKETS := {
-	12: [
-		Vector2(40, -24), Vector2(40, -21), Vector2(40, -19), Vector2(40, -21),
-		Vector2(35, -24), Vector2(19, -21), Vector2(21, -45), Vector2(40, -21),
-		Vector2(19, -29), Vector2(32, -61), Vector2(45, -37), Vector2(27, -29),
-		Vector2(56, -32), Vector2(128, -109), Vector2(35, -24), Vector2(43, -27),
-	],
-	15: [
-		Vector2(64, -107), Vector2(61, -101), Vector2(64, -80), Vector2(64, -99),
-		Vector2(56, -96), Vector2(69, -99), Vector2(67, -96), Vector2(91, -109),
-		Vector2(64, -107), Vector2(69, -115), Vector2(69, -96), Vector2(88, -107),
-		Vector2(75, -107), Vector2(104, -120), Vector2(45, -56), Vector2(37, -115),
-	],
 	18: [
 		Vector2(56, -101), Vector2(53, -109), Vector2(43, -72), Vector2(51, -93),
 		Vector2(59, -88), Vector2(51, -77), Vector2(59, -80), Vector2(72, -104),

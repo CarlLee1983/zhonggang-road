@@ -18,7 +18,6 @@ const SHOULDER := [Color("#b28078"), Color("#9d877a"), Color("#697d47"), Color("
 const SKY_TINT := [Color.WHITE, Color("#dedfbf"), Color("#dcf3ff"), Color("#534d94")]
 const INK := Color("#211830")
 const CREAM := Color("#fff3d5")
-const WARNING := Color("#f1624e")
 
 var _hud := Hud.new()
 var _scenery := Scenery.new()
@@ -204,20 +203,6 @@ func _draw_road_markers() -> void:
 			_stripe(a, b, x - 0.193, x + 0.193, Color("#bb473e"))
 			if row % 2 == 0:
 				_chevron(a, b, x, 0.19, Color("#fff284"))
-	for hazard: Array in Race.HAZARDS:
-		var ahead := _ahead(hazard[0])
-		if ahead < 0.0 or ahead > DRAW_DISTANCE:
-			continue
-		var s := _distance + ahead
-		var x: float = hazard[1]
-		var width: float = hazard[3]
-		for row in range(-14, 0, 4):
-			if ahead + row < -3.5:
-				continue
-			var a := _project(s + row)
-			var b := _project(s + row + 1.25)
-			_stripe(a, b, x - width, x + width, WARNING)
-			_stripe(a, b, x - width * 0.61, x + width * 0.61, CREAM)
 
 
 func _chevron(near_point: Vector3, far_point: Vector3, lane: float, width: float, color: Color) -> void:

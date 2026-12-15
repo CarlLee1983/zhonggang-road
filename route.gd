@@ -34,12 +34,12 @@ const STOPS := [
 	{"name": "市政府", "chapter": 2, "number": 3, "type": "boss", "music": "executive", "boss": "七期超跑少爺", "line": "少爺：想問那台貨車？先追上我啊！"},
 
 	{"name": "新光三越", "chapter": 3, "number": 1, "type": "fight", "boss": "", "line": "新光後門的貨箱貼著台中港通行證。"},
-	{"name": "大遠百", "chapter": 3, "number": 2, "type": "rest", "boss": "", "line": "警衛：昨晚有人踩輪鞋一路追到秋紅谷。"},
-	{"name": "秋紅谷", "chapter": 3, "number": 3, "type": "boss", "boss": "輪鞋飛燕", "line": "飛燕：我拍到了，拖走阿凱的車開向朝馬。"},
+	{"name": "大遠百", "chapter": 3, "number": 2, "type": "rest", "boss": "", "line": "警衛：往朝馬的貨車？剛開過秋紅谷！"},
+	{"name": "秋紅谷", "chapter": 3, "number": 3, "type": "boss", "boss": "黑天鵝王", "line": "阿豪：小心！牠在保護岸邊的幼鳥。"},
 
-	{"name": "朝馬轉運站", "chapter": 4, "number": 1, "type": "fight", "boss": "", "line": "客運站廣播疏散，搬貨機撞破候車棚。"},
-	{"name": "朝馬路口", "chapter": 4, "number": 2, "type": "rest", "boss": "", "line": "司機：貨車擦撞護欄，還硬上交流道。"},
-	{"name": "台中交流道", "chapter": 4, "number": 3, "type": "boss", "boss": "扳手師傅", "line": "師傅：這台拖過你的朋友，定位還在跳。"},
+	{"name": "朝馬第零月台", "chapter": 4, "number": 1, "type": "fight", "boss": "", "line": "廣播：往台中港的末班車，請到第零月台。", "clear_line": "幽靈末班車司機遞來一張朝馬單程車票。"},
+	{"name": "朝馬路口", "chapter": 4, "number": 2, "type": "rest", "boss": "", "line": "阿豪：車票背面畫著交流道，是阿凱的筆跡！"},
+	{"name": "台中交流道", "chapter": 4, "number": 3, "type": "boss", "boss": "中港路大塞獸", "line": "阿豪：這些車怎麼全往我這邊衝？"},
 
 	{"name": "澄清醫院", "chapter": 5, "number": 1, "type": "fight", "boss": "", "line": "搬貨機擋住急診車道，先讓救護車過。"},
 	{"name": "台中榮總", "chapter": 5, "number": 2, "type": "rest", "boss": "", "line": "阿凱傳來語音：我在車上，要往海邊了。"},

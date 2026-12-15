@@ -1145,8 +1145,23 @@ func _charge_punch(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 	_key(KEY_J, true)
 	await physics_frame
 	_expect(foe.hp == 105, "J still jabs immediately")
-	for frame in 60:
-		await physics_frame
+	for phase in ["charging", "fully charged"]:
+		for frame in 27:
+			await physics_frame
+		for keys in [[KEY_D], [KEY_W], [KEY_D, KEY_W]]:
+			var start := game.hero.pos
+			for code in keys:
+				_key(code, true)
+			await physics_frame
+			for code in keys:
+				_key(code, false)
+			var direction := Vector2(1 if KEY_D in keys else 0, -1 if KEY_W in keys else 0)
+			var walking := Combat.new()
+			walking.hero.pos = start
+			walking.step(1.0 / 60.0, direction, false, false, false)
+			_expect(game.hero.pos.is_equal_approx(walking.hero.pos),
+				"%s J walks toward %s at normal speed, got %s vs %s" % [
+					phase, direction, game.hero.pos - start, walking.hero.pos - start])
 	_expect(game.attack_count == before + 1, "holding J stores the punch without repeating")
 	var contact := foe.pos
 	var original_rate := Engine.physics_ticks_per_second
@@ -1268,8 +1283,8 @@ func _air_charge(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 
 func _dash_punch(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 	# Back away from the first street gate so the full dash fits.
-	game.hero.pos.x = 450.0
-	foe.pos = game.hero.pos + Vector2(335, 0)
+	game.hero.pos.x = 410.0
+	foe.pos = game.hero.pos + Vector2(375, 0)
 	foe._pose_time = 2.0
 	foe.hp = 120
 	foe._recovery = 10.0
@@ -1282,7 +1297,7 @@ func _dash_punch(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 		await physics_frame
 	_key(KEY_D, false)
 	var launch := game.hero.pos.x
-	_expect(absf(launch - start - 27.6) < 0.1, "holding J slows walking to 40 percent")
+	_expect(absf(launch - start - 69.0) < 0.1, "holding J keeps normal walking speed over twelve ticks")
 	_key(KEY_J, false)
 	await physics_frame
 	_expect(game.hero.pos.x > launch and game.hero.pos.x < launch + 50 and foe.hp == 120,
@@ -1300,7 +1315,7 @@ func _dash_punch(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 	for frame in 12:
 		await physics_frame
 	_key(KEY_D, false)
-	_expect(absf(game.hero.pos.x - start - 69.0) < 0.1, "normal speed returns after the punch")
+	_expect(absf(game.hero.pos.x - start - 69.0) < 0.1, "normal walking speed continues after the punch")
 
 
 func _ready_target(game: Combat) -> Combat.Fighter:

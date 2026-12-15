@@ -641,16 +641,13 @@ func _test_charged_dash() -> void:
 
 
 func _test_charging_movement() -> void:
-	var game := Combat.new()
-	var direction := Vector2.RIGHT
-	var start := game.hero.pos
-	game.step(FRAME, direction, false, false, false)
-	var normal_travel := game.hero.pos.x - start.x
-	start = game.hero.pos
-	game.step(FRAME, direction, false, false, false, -1.0, false, true)
-	var charging_travel := game.hero.pos.x - start.x
-	_expect(is_equal_approx(charging_travel, normal_travel * 0.4) and game.attack_count == 0,
-		"charging cuts movement to 40 percent without delivering a punch")
+	for direction: Vector2 in [Vector2.RIGHT, Vector2.UP, Vector2(1, -1)]:
+		var walking := Combat.new()
+		var charging := Combat.new()
+		walking.step(FRAME, direction, false, false, false)
+		charging.step(FRAME, direction, false, false, false, -1.0, false, true)
+		_expect(charging.hero.pos.is_equal_approx(walking.hero.pos) and charging.attack_count == 0,
+			"charging keeps normal walking speed without attacking toward %s" % direction)
 
 
 func _test_charged_dash_miss() -> void:

@@ -41,8 +41,8 @@ const FIRST_ACCENT_DB := -14.0
 const REPRISE_DUCK_DB := -42.0
 enum { SCORE_MASTER, SCORE_ACCENT, SCORE_PULSE }
 const LATE_BOSS_CUES := [
-	{"skate_kick": [520, 282], "zigzag": [310, 880, 521], "flying_spin": [510, 762, 604], "afterimage": [440, 554, 879, 1012]},
-	{"wrench_slam": [172, 64], "wrench_spin": [209, 267, 321], "tire": [210, 128, 76], "machine_combo": [109, 196, 244, 398]},
+	{"peck": [645, 219], "wing_guard": [197, 330, 197], "low_rush": [442, 284, 123], "rampage": [294, 440, 587, 391]},
+	{"heavy_slam": [165, 58], "double_slam": [165, 58, 165, 58], "traffic_charge": [98, 147, 196], "gridlock": [109, 196, 244, 398]},
 	{"jab": [406, 217], "counter": [740, 408, 642], "straight": [313, 137, 223], "hundred_fists": [191, 215, 291, 506]},
 	{"wind_blade": [689, 539], "tornado": [287, 348, 570], "gust": [236, 389, 171], "turbulence": [311, 494, 695, 361]},
 	{"oar_sweep": [211, 161], "anchor": [128, 269, 101], "geyser": [402, 517, 798], "tidal_wave": [98, 156, 220, 447]},
@@ -206,7 +206,7 @@ func _ready() -> void:
 		for move: String in moves:
 			var pitches: Array = moves[move]
 			var notes: Array[Vector3] = []
-			var ultimate := move in ["afterimage", "machine_combo", "hundred_fists", "turbulence", "tidal_wave", "collapse"]
+			var ultimate := move in ["rampage", "gridlock", "hundred_fists", "turbulence", "tidal_wave", "collapse"]
 			for n in pitches.size():
 				var pitch: float = pitches[n]
 				var length := 0.12 + 0.065 * n if ultimate else 0.10 + 0.02 * n

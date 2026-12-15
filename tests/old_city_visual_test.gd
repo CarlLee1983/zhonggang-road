@@ -32,6 +32,8 @@ func _run() -> void:
 	for id: String in CASES:
 		await _check_actor(id)
 	await _check_midnight_hud()
+	await _check_street_warnings()
+	await _check_traffic()
 	print("Old city visuals: %d actors, %d failures" % [CASES.size(), failures])
 	quit(int(failures > 0))
 
@@ -135,3 +137,46 @@ func _check_midnight_hud() -> void:
 	if gold < 100:
 		failures += 1
 		printerr("Street hint obscures the special title (gold pixels: %d)" % gold)
+
+
+func _check_street_warnings() -> void:
+	for sample in [[10, "guard", "shoulder"], [10, "pom", "pounce"], [13, "ghost_driver", "dash"]]:
+		var game := Combat.new()
+		scene.game = game
+		scene.camera_x = 0.0
+		game.started = true
+		game.stage = sample[0]
+		game._load_encounter()
+		game.station.active = true
+		var foe := Combat.Fighter.new(Vector2(FEET), 90, 1, -1, sample[2])
+		foe.old_city = sample[1]
+		game.enemies.append(foe)
+		var idle := await _image()
+		foe.pose = "warn"
+		foe.street_move = sample[2]
+		foe._pose_time = 0.1
+		var warning := await _image()
+		var road := Rect2i(605, 583, 40, 35)
+		var actor := Rect2i(710, 465, 110, 135)
+		if idle.get_region(road).get_data() != warning.get_region(road).get_data() \
+				or idle.get_region(actor).get_data() == warning.get_region(actor).get_data():
+			failures += 1
+			printerr(sample[1], " must telegraph on the actor and leave the street clear")
+
+
+func _check_traffic() -> void:
+	var game := Combat.new()
+	scene.game = game
+	scene.camera_x = 0.0
+	game.started = true
+	game.stage = Combat.Traffic.STAGE
+	game._load_encounter(false, true)
+	var road := Rect2i(420, 530, 124, 145)
+	var first := await _image()
+	game.traffic.cars[0].pos.x = -200.0
+	game.traffic.cars[0].moving = true
+	game.traffic.passed = 1
+	var second := await _image()
+	if first.get_region(road).get_data() != second.get_region(road).get_data():
+		failures += 1
+		printerr("Traffic switching lanes must leave the road clear")

@@ -17,7 +17,6 @@ const PlazaSpeakerView = preload("res://plaza_speaker_view.gd")
 const PlazaNightView = preload("res://plaza_night_view.gd")
 const StationHumansView = preload("res://station_humans_view.gd")
 const Station = preload("res://station.gd")
-const GroundFx = preload("res://ground_fx.gd")
 const DistrictView = preload("res://district_view.gd")
 const STREET = preload("res://assets/station-street.png")
 const PLAZA = preload("res://assets/plaza-street.png")
@@ -28,7 +27,6 @@ const CART = preload("res://assets/luggage-cart.png")
 const TRAFFIC = preload("res://assets/station-traffic.png")
 const PARCEL = preload("res://assets/loader-parcel.png")
 const PARCEL_HALF := Vector2(Station.BOX_HALF_WIDTH, 17)
-const TAXI_FRAME := Rect2(74, 292, 730, 373)
 const COMMUTER_FRAME := Rect2(1198, 245, 255, 438)
 const HeroView = preload("res://hero_view.gd")
 const INK := Color("151831")
@@ -38,6 +36,8 @@ const SMOKE := Color("eee0be")
 const BURST_LENGTH := 0.46
 var plaza_bouncer := PlazaBouncerView.new()
 var bursts: Array[Dictionary] = []
+var _phone_feet := Vector2.ZERO
+var _ticket_side := 0
 var _evade_time := 0.0
 var _evade_feet := Vector2.ZERO
 var _evade_direction := 1
@@ -45,6 +45,8 @@ var _evade_direction := 1
 
 func reset() -> void:
 	bursts.clear()
+	_phone_feet = Vector2.ZERO
+	_ticket_side = 0
 	_evade_time = 0.0
 
 
@@ -107,16 +109,14 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int) -> void:
 		return
 	var background: Texture2D = PLAZA if stop == 1 else (NIGHT if stop == 4 else STREET)
 	canvas.draw_texture_rect(background, Rect2(-12.0 - offset, -10.0, Station.WORLD_RIGHT + 24.0, 742.0), false)
-	var traffic := Vector2(fposmod(time * 118.0 + 2650.0, Station.WORLD_RIGHT + 400) - 180.0 - offset, 490).round()
-	canvas.draw_set_transform(traffic + Vector2(65, 0), 0, Vector2(1, 0.075))
-	canvas.draw_circle(Vector2.ZERO, 65, Color("2a29445c"))
-	canvas.draw_set_transform(Vector2.ZERO)
-	var tint := Color("bb9dd5") if stop == 4 else Color.WHITE
-	canvas.draw_texture_rect_region(TRAFFIC, Rect2(traffic + Vector2(0, -66), Vector2(132, 67)), TAXI_FRAME, tint)
+	# Keep sidewalk traffic behind cars as they cross.
 	var step := absf(roundf(sin(time * 13) * 2.0))
 	var passerby := Vector2(fposmod(650 + time * 44, Station.WORLD_RIGHT + 160) - 80 - offset, 431).round()
-	canvas.draw_rect(Rect2(passerby + Vector2(-8, -1), Vector2(16, 3)), Color("2a294442"))
-	canvas.draw_texture_rect_region(TRAFFIC, Rect2(passerby + Vector2(-10, -37 - step), Vector2(21, 37)), COMMUTER_FRAME)
+	canvas.draw_rect(Rect2(passerby + Vector2(-14, -1), Vector2(28, 3)), Color("2a294442"))
+	canvas.draw_texture_rect_region(TRAFFIC, Rect2(passerby + Vector2(-22, -75 - step), Vector2(44, 75)), COMMUTER_FRAME)
+	var traffic := Vector2(fposmod(time * 118.0 + 2715.0, Station.WORLD_RIGHT + 400) - 180.0 - offset, 490).round()
+	var tint := Color("bb9dd5") if stop == 4 else Color.WHITE
+	DistrictView.draw_taxi(canvas, traffic, tint, false)
 	if stop == 1:
 		_sign_lights(canvas, Vector2(1480 - offset, 312), Color("b5fff4"), time)
 		_sign_lights(canvas, Vector2(1860 - offset, 345), Color("ffc7fa"), time + 0.7)
@@ -205,14 +205,6 @@ func _speaker_or_stall(canvas: CanvasItem, feet: Vector2, kind: int, facing: int
 	canvas.draw_set_transform(feet, 0, Vector2(1, 0.16))
 	canvas.draw_circle(Vector2.ZERO, 67, Color("151126aa"))
 	canvas.draw_set_transform(Vector2.ZERO)
-	if pose == "pulse":
-		var progress := clampf(1.0 - remaining / 0.38, 0.0, 1.0)
-		if progress < 0.22:
-			GroundFx.disc(canvas, feet, Station.PULSE_RADII, Color(MINT, 0.52 * (1.0 - progress / 0.22)), progress)
-		for ring in 3:
-			var radius := clampf(progress * 1.36 - ring * 0.18, 0.09, 1.0)
-			var tint := Color(MINT if ring == 0 else GOLD, (1.0 - progress) * (1.0 - ring * 0.18))
-			GroundFx.ripple(canvas, feet, Station.PULSE_RADII * radius, tint, progress)
 	var tint := Color("ffc0aa") if pose == "hurt" else Color.WHITE
 	canvas.draw_set_transform(feet.round(), 0.0, Vector2(facing, 1))
 	if speaker:
@@ -270,10 +262,6 @@ func _loader(canvas: CanvasItem, feet: Vector2, elite: bool, facing: int, pose: 
 	var tell := pose == "warn"
 	var warn_length := 0.9 if forks else Station.BOX_WARN
 	var windup := clampf(1.0 - remaining / warn_length, 0.0, 1.0) if tell else 0.0
-	if pose == "entry":
-		var progress := 1.0 - remaining / Station.ELITE_ENTRY
-		GroundFx.ripple(canvas, feet - Vector2(0, 12), Vector2(149, 45) * progress,
-			Color(GOLD, 1.0 - progress), progress)
 	var raised := 0.0
 	var reach := 0.0
 	var weight := 0.0
@@ -400,7 +388,42 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-func draw_effects(canvas: CanvasItem, left: float) -> void:
+func draw_coach(canvas: CanvasItem, progress: Station, left: float, hero_x: float) -> void:
+	if progress.coach_time < 0.0:
+		return
+	var t := minf(1.0, progress.coach_time / Station.COACH_DRIVE)
+	var stop_x := progress.coach_x
+	var x := lerpf(stop_x - 1250.0, stop_x, 1.0 - pow(1.0 - t, 3)) - left
+	var feet := Vector2(x, Station.COACH_Y)
+	var frame := 1 if t < 1.0 else (0 if progress.coach_time < Station.COACH_DOOR else 2)
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.14))
+	canvas.draw_circle(Vector2.ZERO, 200, Color("15112688"))
+	OldCityView.ChaomaView.draw(canvas, feet, 1, 1, frame)
+	# Let the knockdown finish before the driver reappears by the door.
+	if progress.ticket_time >= OldCityView.DEFEAT_TIME and progress.active:
+		if _ticket_side == 0:
+			_ticket_side = 1 if hero_x < stop_x else -1
+		var driver := feet + Vector2(185 * _ticket_side, 45)
+		var facing := -_ticket_side
+		var pose := 3 if progress.ticket_time < 1.55 else 5
+		OldCityView.ChaomaView.draw(canvas, driver, facing, 0, pose)
+
+
+func draw_phone(canvas: CanvasItem, progress: Station, left: float, hero_x: float) -> Vector2:
+	# Pick a clear spot once. The hero can walk past her during the call.
+	if _phone_feet == Vector2.ZERO:
+		_phone_feet = progress.phone_pos - Vector2(left, 0)
+		_phone_feet.x = clampf(_phone_feet.x, 72.0, 1208.0)
+		if absf(_phone_feet.x - hero_x) < 145.0:
+			_phone_feet.x = hero_x + (145 if hero_x < 640 else -145)
+	canvas.draw_set_transform(_phone_feet, 0, Vector2(1, 0.15))
+	canvas.draw_circle(Vector2.ZERO, 48, Color("15112688"))
+	OldCityView.SeventhView.draw(canvas, _phone_feet, progress.phone_facing, 0,
+		6 if progress.phone_phase == "look" else 7)
+	return _phone_feet
+
+
+func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> void:
 	if _evade_time > 0.0:
 		var center := _evade_feet - Vector2(left, 0)
 		for i in range(1, 4):
@@ -413,6 +436,8 @@ func draw_effects(canvas: CanvasItem, left: float) -> void:
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
 		if burst.has("old_city"):
+			if phone_active and burst.old_city == "madam":
+				continue
 			OldCityView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.old_city)
 			continue
 		if burst.night_human:
