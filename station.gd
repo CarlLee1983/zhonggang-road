@@ -7,6 +7,7 @@ const LONG_WORLD_RIGHT := 3460.0
 const WORLD_RIGHT := 2500.0
 const ENEMY_RIGHT := WORLD_RIGHT - 70.0
 const VIEW_WIDTH := 1280.0
+const EDGE_MARGIN := 70.0
 const ATTACK_LIMIT := 1
 const ENTRY_PROTECTION := 0.5
 const CART_KIND := 4
@@ -55,121 +56,121 @@ const MELEE_REACH := 108.0
 const MELEE_LANE := 33.0
 const MELEE_WARN := 0.4
 
-# A wave owns one landmark, its forward boundary, and its front arrivals.
+# A wave owns one landmark and its front arrivals.
 const WAVES := [
-	{"at": 760.0, "gate": 850.0, "landmark": "舊站", "foes": [
+	{"at": 760.0, "landmark": "舊站", "foes": [
 		[Vector2(1080, 580), 58, 1],
 	]},
-	{"at": 1330.0, "gate": 1420.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
+	{"at": 1330.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
 		[Vector2(1630, 600), 114, CART_KIND],
 	]},
-	{"at": 1530.0, "gate": 1560.0, "landmark": "站前步道", "foes": [
+	{"at": 1530.0, "landmark": "站前步道", "foes": [
 		[Vector2(1760, 640), 68, 2], [Vector2(1810, 575), 56, 1, "melee"],
 	]},
-	{"at": 1670.0, "gate": 1700.0, "landmark": "站前路口", "foes": [
+	{"at": 1670.0, "landmark": "站前路口", "foes": [
 		[Vector2(1900, 600), 66, 1, "dash"],
 	]},
-	{"at": 1810.0, "gate": 1840.0, "landmark": "接送區", "foes": [
+	{"at": 1810.0, "landmark": "接送區", "foes": [
 		[Vector2(2050, 571), 62, 1, "dash"], [Vector2(2110, 642), 68, 2],
 	]},
-	{"at": 1950.0, "gate": 1980.0, "landmark": "公車站", "foes": [
+	{"at": 1950.0, "landmark": "公車站", "foes": [
 		[Vector2(2180, 640), 62, 1], [Vector2(2230, 577), 66, 1, "dash"],
 	]},
-	{"at": 2090.0, "gate": 2120.0, "landmark": "候車亭", "foes": [
+	{"at": 2090.0, "landmark": "候車亭", "foes": [
 		[Vector2(2270, 600), 96, CART_KIND], [Vector2(2290, 650), 74, 1],
 	]},
 ]
 
 const PLAZA_WAVES := [
-	{"at": 760.0, "gate": 860.0, "landmark": "商場騎樓", "intro": "霓虹音箱機", "foes": [
+	{"at": 760.0, "landmark": "商場騎樓", "intro": "霓虹音箱機", "foes": [
 		[Vector2(1090, 602), 140, SPEAKER_KIND, "pulse"],
 	]},
-	{"at": 1010.0, "gate": 1100.0, "landmark": "電玩入口", "foes": [
+	{"at": 1010.0, "landmark": "電玩入口", "foes": [
 		[Vector2(1250, 567), 92, 1, "melee"],
 	], "alternates": [
 		[Vector2(1300, 625), 86, 2, "heavy"], [Vector2(1300, 625), 76, 1, "dash"],
 	]},
-	{"at": 1210.0, "gate": 1300.0, "landmark": "電玩街", "foes": [
+	{"at": 1210.0, "landmark": "電玩街", "foes": [
 		[Vector2(1440, 640), 85, 2, "dash"], [Vector2(1490, 563), 76, 2, "heavy"],
 	]},
-	{"at": 1410.0, "gate": 1500.0, "landmark": "商場側門", "foes": [
+	{"at": 1410.0, "landmark": "商場側門", "foes": [
 		[Vector2(1620, 635), 85, 2, "heavy"],
 	], "roll_bit": 2, "alternates": [
 		[Vector2(1670, 603), 78, 1, "melee"], [Vector2(1670, 603), 73, 1, "dash"],
 	]},
-	{"at": 1610.0, "gate": 1700.0, "landmark": "霓虹街", "foes": [
+	{"at": 1610.0, "landmark": "霓虹街", "foes": [
 		[Vector2(1850, 570), 88, SPEAKER_KIND, "pulse"], [Vector2(1890, 635), 72, 1, "dash"],
 	]},
-	{"at": 1810.0, "gate": 1900.0, "landmark": "商場出口", "foes": [
+	{"at": 1810.0, "landmark": "商場出口", "foes": [
 		[Vector2(2040, 636), 76, 1, "melee"], [Vector2(2090, 570), 72, 2, "dash"],
 	]},
-	{"at": 2020.0, "gate": 2110.0, "landmark": "行人天橋", "foes": [
+	{"at": 2020.0, "landmark": "行人天橋", "foes": [
 		[Vector2(2280, 573), 112, SPEAKER_KIND, "pulse"], [Vector2(2280, 637), 180, 2, "kingpin"],
 	]},
 ]
 
 const NIGHT_WAVES := [
-	{"at": 760.0, "gate": 860.0, "landmark": "夜市招牌", "intro": "末班蚵仔煎", "foes": [
+	{"at": 760.0, "landmark": "夜市招牌", "intro": "末班蚵仔煎", "foes": [
 		[Vector2(1110, 599), 140, STALL_KIND, "stall"],
 	]},
-	{"at": 1090.0, "gate": 1180.0, "landmark": "燈籠巷", "foes": [
+	{"at": 1090.0, "landmark": "燈籠巷", "foes": [
 		[Vector2(1340, 634), 99, 2, "heavy"],
 	], "rear": [
 		[Vector2(0, 573), 81, 1, "dash"], [Vector2(0, 641), 87, 2, "melee"],
 	]},
-	{"at": 1400.0, "gate": 1490.0, "landmark": "燈籠廣場", "foes": [
+	{"at": 1400.0, "landmark": "燈籠廣場", "foes": [
 		[Vector2(1620, 568), 82, 1, "melee"], [Vector2(1680, 641), 72, 1, "dash"],
 	]},
-	{"at": 1710.0, "gate": 1800.0, "landmark": "夜市街口", "foes": [
+	{"at": 1710.0, "landmark": "夜市街口", "foes": [
 		[Vector2(1940, 603), 73, 1, "melee"],
 	], "roll_bit": 2, "alternates": [
 		[Vector2(1990, 660), 103, 2, "heavy"], [Vector2(1990, 549), 87, 1, "dash"],
 	]},
-	{"at": 2030.0, "gate": 2120.0, "landmark": "市場尾", "foes": [
+	{"at": 2030.0, "landmark": "市場尾", "foes": [
 		[Vector2(2260, 595), 108, STALL_KIND, "stall"], [Vector2(2290, 641), 86, 1, "dash"],
 	]},
 ]
 
 const SOGO_WAVES := [
-	{"at": 760.0, "gate": 860.0, "landmark": "入口廣場", "intro": "百貨搬運機", "foes": [
+	{"at": 760.0, "landmark": "入口廣場", "intro": "百貨搬運機", "foes": [
 		[Vector2(1100, 600), 119, LOADER_KIND, "loader"],
 	]},
-	{"at": 1330.0, "gate": 1420.0, "landmark": "百貨騎樓", "foes": [
+	{"at": 1330.0, "landmark": "百貨騎樓", "foes": [
 		[Vector2(1640, 605), 139, ELITE_KIND, "loader"],
 	], "alternates": [
 		[Vector2(1590, 560), 78, 1, "dash"], [Vector2(1590, 645), 81, 2, "heavy"],
 	]},
-	{"at": 1550.0, "gate": 1640.0, "landmark": "百貨側門", "foes": [
+	{"at": 1550.0, "landmark": "百貨側門", "foes": [
 		[Vector2(1800, 568), 74, 2, "heavy"],
 	]},
-	{"at": 1770.0, "gate": 1860.0, "landmark": "配送車道", "foes": [
+	{"at": 1770.0, "landmark": "配送車道", "foes": [
 		[Vector2(2010, 643), 76, 2, "melee"],
 	], "roll_bit": 2, "rear": [
 		[Vector2(0, 562), 74, 1, "dash"], [Vector2(0, 642), 77, 2, "melee"],
 	]},
-	{"at": 2030.0, "gate": 2120.0, "landmark": "卸貨區", "foes": [
+	{"at": 2030.0, "landmark": "卸貨區", "foes": [
 		[Vector2(2250, 600), 105, LOADER_KIND, "loader"], [Vector2(2290, 568), 72, 1, "dash"],
 	]},
 ]
 
 const MUSEUM_PLAZA_WAVES := [
-	{"at": 760.0, "gate": 860.0, "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
+	{"at": 760.0, "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
 		[Vector2(1090, 600), 48, 1, "mummy"],
 	]},
-	{"at": 1080.0, "gate": 1170.0, "landmark": "廣場步道", "foes": [
+	{"at": 1080.0, "landmark": "廣場步道", "foes": [
 		[Vector2(1310, 565), 49, 1, "mummy"],
 	], "alternates": [
 		[Vector2(1360, 638), 47, 1, "melee"], [Vector2(1360, 638), 42, 1, "dash"],
 	]},
-	{"at": 1390.0, "gate": 1480.0, "landmark": "廣場側門", "foes": [
+	{"at": 1390.0, "landmark": "廣場側門", "foes": [
 		[Vector2(1630, 635), 45, 1, "mummy"],
 	]},
-	{"at": 1710.0, "gate": 1800.0, "landmark": "博館走道", "foes": [
+	{"at": 1710.0, "landmark": "博館走道", "foes": [
 		[Vector2(1930, 565), 51, 1, "mummy"],
 	], "roll_bit": 2, "alternates": [
 		[Vector2(1980, 625), 44, 1, "melee"], [Vector2(1980, 625), 46, 2, "melee"],
 	]},
-	{"at": 2020.0, "gate": 2110.0, "landmark": "科博館入口", "foes": [
+	{"at": 2020.0, "landmark": "科博館入口", "foes": [
 		[Vector2(2260, 640), 49, 1, "mummy"], [Vector2(2280, 568), 43, 1, "dash"],
 	]},
 ]
@@ -257,8 +258,13 @@ const LONG_LAYOUTS := {
 
 var exit_x := EXIT_X
 var world_right := WORLD_RIGHT
-var enemy_left := START_X
-var enemy_right := ENEMY_RIGHT
+var arena_left := 0.0
+var enemy_left: float:
+	get:
+		return hero_left() if active else (EDGE_MARGIN if world_right == LONG_WORLD_RIGHT else START_X)
+var enemy_right: float:
+	get:
+		return (arena_left + VIEW_WIDTH if active else world_right) - EDGE_MARGIN
 var attack_limit := ATTACK_LIMIT
 var enemy_limit := ENEMY_LIMIT
 var projectiles: Array[Dictionary] = []
@@ -284,8 +290,6 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 	if LONG_LAYOUTS.has(stop):
 		exit_x = LONG_EXIT_X
 		world_right = LONG_WORLD_RIGHT
-		enemy_left = 70.0
-		enemy_right = world_right - 70.0
 		waves = _long_waves(LONG_LAYOUTS[stop], roll)
 		return
 	var layout := WAVES
@@ -310,7 +314,7 @@ static func is_street(stop: int) -> bool:
 
 func _long_waves(layout: Dictionary, roll: int) -> Array:
 	var anchors := MID_ANCHORS if layout.groups.size() == MID_ANCHORS.size() - 1 else LATE_ANCHORS
-	var result := [{"at": anchors[0], "gate": anchors[0] + 32.0, "landmark": layout.landmark,
+	var result := [{"at": anchors[0], "landmark": layout.landmark,
 		"intro": layout.intro, "foes": [_spawn(layout.local, anchors[0] + 290.0, 600.0)]}]
 	var lanes := [598.0, 552.0, 648.0]
 	for i in layout.groups.size():
@@ -320,8 +324,8 @@ func _long_waves(layout: Dictionary, roll: int) -> Array:
 		var pick: int = (roll >> int(group.get("roll_bit", 0))) & 1
 		if group.has("alternates"):
 			codes.append(group.alternates[pick])
-		var wave := {"at": at, "gate": at + 32.0, "landmark": group.landmark, "foes": []}
-		var visible_right := camera_target(at, world_right) + VIEW_WIDTH - 68.0
+		var wave := {"at": at, "landmark": group.landmark, "foes": []}
+		var visible_right := camera_target(at, world_right) + VIEW_WIDTH - EDGE_MARGIN
 		for j in codes.size():
 			var x := minf(at + 192.0 + j * 44.0, visible_right)
 			var elite: bool = i == layout.groups.size() - 1 and j == 0 and LOCAL_UNITS[codes[j]][1] >= CART_KIND
@@ -347,8 +351,23 @@ static func charge_distance(x: float, facing: int, kind: int = CART_KIND, right:
 	var distance := CART_CHARGE_TIME * CART_CHARGE_SPEED if kind == CART_KIND else DASH_TIME * DASH_SPEED
 	return minf(available, distance if travel < 0.0 else travel)
 
+
+func keep_hero_visible(view_x: float, hero_x: float) -> float:
+	var left := maxf(0.0, hero_x - VIEW_WIDTH + EDGE_MARGIN)
+	var right := minf(world_right - VIEW_WIDTH, hero_x - EDGE_MARGIN)
+	return clampf(view_x, left, right)
+
+
+func rear_from_left(hero_x: float) -> bool:
+	return hero_x - enemy_left >= 215.0
+
+
+func hero_left() -> float:
+	return arena_left + EDGE_MARGIN if active else START_X
+
+
 func forward_limit() -> float:
-	return waves[cleared].gate if cleared < waves.size() else exit_x
+	return enemy_right if active else exit_x
 
 
 func tick(dt: float, before_x: float, after_x: float) -> void:
@@ -372,9 +391,11 @@ func tick(dt: float, before_x: float, after_x: float) -> void:
 	_frontier = maxf(_frontier, after_x)
 
 
-func arrive(hero_x: float) -> bool:
-	if active or cleared == waves.size() or hero_x < float(waves[cleared].at):
+func arrive(hero_x: float, visible_left := -1.0) -> bool:
+	if active or flash > 0.0 or cleared == waves.size() or hero_x < float(waves[cleared].at):
 		return false
+	# Capture the actual view before smoothing; keep shake out of collision coordinates.
+	arena_left = camera_target(hero_x, world_right) if visible_left < 0.0 else keep_hero_visible(visible_left, hero_x)
 	active = true
 	rear_pending = waves[cleared].has("rear")
 	rear_notice = REAR_NOTICE if rear_pending else 0.0
@@ -385,6 +406,7 @@ func arrive(hero_x: float) -> bool:
 func clear_wave() -> void:
 	projectiles.clear()
 	active = false
+	arena_left = 0.0
 	cleared += 1
 	flash = 0.42
 	_record("clear")
@@ -395,6 +417,7 @@ func restart() -> void:
 	projectiles.clear()
 	cleared = 0
 	active = false
+	arena_left = 0.0
 	rear_notice = 0.0
 	rear_pending = false
 	flash = 0.0

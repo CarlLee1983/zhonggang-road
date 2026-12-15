@@ -26,7 +26,7 @@ const RIVER_STOP := 2
 const STALL_X := 930.0
 const CHARGE_TIME := 0.6
 const ATTACK_BUFFER_TIME := 0.28
-const TEAM_INPUT_WINDOW := 0.08
+const DASH_TAP_WINDOW := 0.22
 const RACE_KEYS := ["west", "east", "north", "south", "punch", "kick", "hop",
 	"interact", "checkpoint", "return_to_shop", "race_drift", "race_reduced",
 	"item1", "item2", "item3", "item4", "item5"]
@@ -42,6 +42,7 @@ const KEYS = {
 	"west": [KEY_A, KEY_LEFT], "east": [KEY_D, KEY_RIGHT],
 	"north": [KEY_W, KEY_UP], "south": [KEY_S, KEY_DOWN],
 	"punch": [KEY_J], "kick": [KEY_K], "hop": [KEY_SPACE],
+	"grab": [KEY_L], "guard": [KEY_SHIFT], "special": [KEY_I],
 	"interact": [KEY_E], "checkpoint": [KEY_C], "return_to_shop": [KEY_B],
 	"item1": [KEY_1], "item2": [KEY_2], "item3": [KEY_3],
 	"item4": [KEY_4], "item5": [KEY_5],
@@ -75,19 +76,66 @@ var receipt := ""
 var elapsed := 0.0
 var camera_x := 0.0
 var impact := 0.0
+var _impact_duration := 0.0
+var hit_stop := 0.0
+var _hit_kind := StrikeInk.Hit.HURT
+var _hit_facing := 1
 var spark := Vector2.ZERO
+var _air_kick_hit := false
+var _strike_spark := Vector2.ZERO
+var punch_lead := 0.0
+var _ground_punch_hit := false
+var _air_punch_hit: bool:
+	get:
+		return _hit_kind in [StrikeInk.Hit.AIR_JAB, StrikeInk.Hit.AIR_CROSS, StrikeInk.Hit.AIR_HOOK]
+var _hook_hit: bool:
+	get:
+		return _hit_kind in [StrikeInk.Hit.HOOK, StrikeInk.Hit.AIR_HOOK]
+# Negative during the attack wind-up, then 0..1 over the remaining impact.
+var spark_progress: float:
+	get:
+		if impact <= 0.0:
+			return 1.0
+		var duration := _impact_duration
+		if _hit_kind == StrikeInk.Hit.KICK:
+			duration -= HeroView.KICK_CONTACT_TIME
+		elif _ground_punch_hit or _air_punch_hit:
+			duration -= HeroView.HOOK_CONTACT_TIME if _hook_hit else HeroView.STRAIGHT_CONTACT_TIME
+		return 0.0 if is_equal_approx(impact, duration) else 1.0 - impact / duration
 var boss_hit_direction := 0
+var boss_hit_flash: bool:
+	get:
+		if _hook_hit:
+			return spark_progress >= 0.0 and _impact_duration - impact < HeroView.HOOK_CONTACT_TIME + 0.08
+		if _air_punch_hit:
+			return impact > 0.0 and spark_progress >= 0.0 and _impact_duration - impact < HeroView.STRAIGHT_CONTACT_TIME + 0.08
+		if _hit_kind == StrikeInk.Hit.KICK:
+			return spark_progress >= 0.0 and impact > 0.0 and _impact_duration - impact < HeroView.KICK_CONTACT_TIME + 0.08
+		return boss_hit_direction == 0 and impact > 0.08
 var transition := 0.0
 var wait_for_release := false
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
 var _punch_hold := 0.0
 var _charged_strike := false
-var _dash_origin := Vector2.ZERO
+var _dash_path := PackedVector2Array()
+var _air_time := 0.0
+var _jump_ticks: int:
+	get:
+		return roundi(_air_time * HeroView.PUNCH_FPS)
+var _dash_facing := 0
+var _full_charge_time := 0.0
 var _attack_tap := ""
-var _team_window := 0.0
-var _team_held := false
+var _guard_pressed := false
+var _guard_held := false
+var _throw_move := Vector2.ZERO
+var _first_tap: InputEventKey
+var _tap_released := false
+var _tap_remaining := 0.0
+var _dash_direction := 0
+var _kick_blocked := false
+var _hop_blocked := false
 var _kick_landed := false
-var _kick_buffer_extension := 0.0
+var _follow_up_extension := 0.0
 var race: Race
 var race_album := false
 var race_won := false
@@ -137,21 +185,55 @@ func _notification(what: int) -> void:
 
 
 func _pause_on_focus_loss() -> void:
+	_clear_dash_input()
 	if game.started and is_instance_valid(sound) and sound.is_node_ready():
 		paused = true
-		_cancel_pending_attack()
+		_reset_combat_input()
 		sound.set_paused(true)
 		if race != null:
 			_clear_race_input()
 			_race_audio.update(race, true)
 
 
+func _reset_combat_input() -> void:
+	_guard_held = false
+	_guard_pressed = false
+	_cancel_pending_attack()
+
+
 func _cancel_pending_attack() -> void:
+	_clear_dash_input()
+	_attack_tap = ""
 	_punch_hold = 0.0
-	if _team_window > 0.0:
-		buffered.punch = 0.0
-		buffered.kick = 0.0
-		_team_window = 0.0
+	# Only K auto-repeats. Cancelling J must leave a fresh K available.
+	_kick_blocked = Input.is_action_pressed("kick")
+	for key: String in buffered:
+		buffered[key] = 0.0
+
+
+func _clear_dash_input() -> void:
+	_first_tap = null
+	_dash_direction = 0
+
+
+func _track_dash(event: InputEventKey) -> void:
+	# Aliases share a movement action, but a double tap must use the same key.
+	var same_key := _first_tap != null and event.device == _first_tap.device \
+		and event.physical_keycode == _first_tap.physical_keycode
+	if event.is_action_released("west") or event.is_action_released("east"):
+		if same_key:
+			_tap_released = true
+		return
+	if not event.is_action_pressed("west") and not event.is_action_pressed("east"):
+		return
+	if same_key:
+		if _tap_released:
+			_dash_direction = -1 if event.is_action_pressed("west") else 1
+			_first_tap = null
+		return
+	_first_tap = event
+	_tap_released = false
+	_tap_remaining = DASH_TAP_WINDOW
 
 
 func _set_scene_music(retry: bool = false) -> void:
@@ -166,31 +248,52 @@ func _input(event: InputEvent) -> void:
 			_race_held.erase(action)
 	if race != null or not _race_held.is_empty():
 		return
-	if event.is_action_released("punch") or event.is_action_released("kick"):
-		if not Input.is_action_pressed("punch") and not Input.is_action_pressed("kick"):
-			_team_held = false
+	if event.is_action_released("kick"):
+		_kick_blocked = false
 		return
-	if game.team_time >= 0.0 or _team_held or _attack_tap == "team":
+	if event.is_action_released("guard"):
+		_guard_held = false
 		return
-	if not event.is_action_pressed("punch") and not event.is_action_pressed("kick"):
+	if game.team_time >= 0.0 or _attack_tap == "team" or paused or wait_for_release or shopping or finish != null:
 		return
-	_attack_tap = "punch" if event.is_action_pressed("punch") else "kick"
-	if paused or wait_for_release or (intro != null and intro.time < BossIntro.FIGHT) or not game.can_call_team():
+	if intro != null and intro.time < BossIntro.FIGHT:
 		return
-	# Delay only a summon-ready single key. A release ends the overlap window immediately.
-	if Input.is_action_pressed("punch") and Input.is_action_pressed("kick"):
-		if _team_window > 0.0:
-			_attack_tap = "team"
-	else:
-		_team_window = TEAM_INPUT_WINDOW
+	if event is InputEventKey and game.state in ["fight", "clear"] and game.grabbed == null and not _guard_held:
+		_track_dash(event)
+	if event.is_action_pressed("special") and game.can_call_team():
+		_attack_tap = "team"
+		return
+	if event.is_action_pressed("guard"):
+		_guard_pressed = true
+		_guard_held = true
+	if event.is_action_pressed("grab"):
+		_attack_tap = "grab"
+		_throw_move = Input.get_vector("west", "east", "north", "south")
+	if _attack_tap == "grab":
+		return
+	if event.is_action_pressed("punch"):
+		_attack_tap = "punch"
+	elif event.is_action_pressed("kick"):
+		_attack_tap = "kick"
 
 
 func _physics_process(dt: float) -> void:
+	if _first_tap != null:
+		_tap_remaining -= dt
+		if _tap_remaining < -1e-9:
+			_first_tap = null
 	# Focus changes can clear the key state without sending a release event.
-	if _team_held and not Input.is_action_pressed("punch") and not Input.is_action_pressed("kick"):
-		_team_held = false
+	if not Input.is_action_pressed("kick"):
+		_kick_blocked = false
+	if not Input.is_action_pressed("hop"):
+		_hop_blocked = false
 	var attack_tap := _attack_tap
 	_attack_tap = ""
+	var controls := Combat.Controls.new()
+	controls.guard_pressed = _guard_pressed
+	_guard_pressed = false
+	_guard_held = _guard_held and Input.is_action_pressed("guard")
+	controls.guard_held = _guard_held or controls.guard_pressed
 	queue_redraw()
 	if Input.is_action_just_pressed("mute"):
 		quiet = not quiet
@@ -232,13 +335,9 @@ func _physics_process(dt: float) -> void:
 		street_reward_time = 0.0
 		shopping = false
 		wait_for_release = true
-		_team_window = 0.0
-		_team_held = false
-		_punch_hold = 0.0
+		_reset_combat_input()
 		_charged_strike = false
 		_kick_landed = false
-		for key: String in buffered:
-			buffered[key] = 0.0
 		paused = false
 		sound.set_paused(false)
 		if retry or return_to_shop:
@@ -247,6 +346,9 @@ func _physics_process(dt: float) -> void:
 			sound.set_scene(1, "title")
 		camera_x = 0
 		impact = 0
+		hit_stop = 0.0
+		punch_lead = 0.0
+		_ground_punch_hit = false
 		transition = 0
 		visit_time = 0
 		return
@@ -255,7 +357,7 @@ func _physics_process(dt: float) -> void:
 		pause_requested = pause_requested or Input.is_action_just_pressed("back")
 	if pause_requested and (paused or finish != null or game.state in ["fight", "clear", "rest"]):
 		paused = not paused
-		_cancel_pending_attack()
+		_reset_combat_input()
 		sound.set_paused(paused)
 		return
 	if paused:
@@ -285,16 +387,19 @@ func _physics_process(dt: float) -> void:
 		# Let the last strike recover, without spending run time or crossing the exit.
 		var before := finish.time
 		finish.time += dt
+		hit_stop = 0.0
 		impact = maxf(0, impact - dt)
 		if finish.time > BossFinish.HOLD:
 			game._step_hero(dt, Vector2.ZERO, false, false, false)
+		elif _ground_punch_hit or _air_punch_hit or _hit_kind in [StrikeInk.Hit.CHARGED, StrikeInk.Hit.KICK]:
+			punch_lead += dt
 		if before < BossFinish.LAND and finish.time >= BossFinish.LAND:
 			sound.cue("boss_land")
 		if finish.time >= BossFinish.DURATION:
 			finish = null
 		return
 	if wait_for_release:
-		for action in ["west", "east", "north", "south", "punch", "kick", "hop"]:
+		for action in ["west", "east", "north", "south", "punch", "kick", "hop", "special", "grab", "guard"]:
 			if Input.is_action_pressed(action):
 				return
 		wait_for_release = false
@@ -325,27 +430,32 @@ func _physics_process(dt: float) -> void:
 		sound.cue("rest")
 		return
 	# Cleared street space remains traversable during the final hit effect.
-	var frozen := impact > 0.115 and (game.station == null or game.station.active)
-	# Attack recovery and queued attacks pause together during hit-stop.
+	var frozen := hit_stop >= dt * 0.5 and (game.station == null or game.station.active)
+	hit_stop = maxf(0.0, hit_stop - dt)
+	# A queued tap survives hit-stop. Ground attack intervals already include it.
 	for key: String in buffered:
 		if not frozen or key == "hop":
 			buffered[key] = maxf(0, buffered[key] - dt)
-	# Two separate taps can fit inside the chord window. Let the first strike
-	# resolve before buffering the next one against its actual recovery.
-	if attack_tap in ["punch", "kick"] and _team_window > 0.0 and not frozen and game.can_attack() \
-			and (buffered.punch > 0.0 or buffered.kick > 0.0):
-		_attack_tap = attack_tap
+	var grappling := game.grabbed != null
+	if grappling and attack_tap == "grab":
+		move = _throw_move
+	var follow_up := grappling or (game.counter_time > 0.0 and attack_tap != "")
+	if attack_tap != "team" and (follow_up or attack_tap == "grab" or controls.guard_held):
+		controls.grab_pressed = attack_tap == "grab"
+		controls.punch_pressed = follow_up and attack_tap == "punch"
+		controls.kick_pressed = follow_up and attack_tap == "kick"
+		_cancel_pending_attack()
+		if frozen:
+			_guard_pressed = controls.guard_pressed
+			if follow_up or controls.grab_pressed:
+				_attack_tap = attack_tap
 		attack_tap = ""
-		_team_window = 0.0
 	if attack_tap == "team" and game.call_team():
-		_team_window = 0.0
-		_team_held = Input.is_action_pressed("punch") or Input.is_action_pressed("kick")
-		_punch_hold = 0.0
+		_reset_combat_input()
 		_kick_landed = false
 		_charged_strike = false
-		for action: String in buffered:
-			buffered[action] = 0.0
 		impact = 0.0
+		hit_stop = 0.0
 		if intro != null:
 			_clear_intro()
 		frozen = false
@@ -354,19 +464,24 @@ func _physics_process(dt: float) -> void:
 	if attack_tap != "":
 		_punch_hold = 0.0
 		var window := ATTACK_BUFFER_TIME
-		if _kick_landed:
-			# Keep the tap alive through the tick that finishes the kick's recovery.
+		if _kick_landed or (_ground_punch_hit and not _hook_hit):
+			# Confirmed straights and kicks can queue the next attack early. The hook ends the chain.
 			window = maxf(window, game.hero._recovery + dt)
-		_kick_buffer_extension = window - ATTACK_BUFFER_TIME
+		_follow_up_extension = window - ATTACK_BUFFER_TIME
 		buffered.punch = window if attack_tap == "punch" else 0.0
 		buffered.kick = window if attack_tap == "kick" else 0.0
-	if not Input.is_action_pressed("punch") and not Input.is_action_pressed("kick"):
-		_team_window = 0.0
-	else:
-		_team_window = maxf(0.0, _team_window - dt)
-	if game.team_time < 0.0 and Input.is_action_just_pressed("hop"):
+	if game.team_time >= 0.0:
+		# Keys pressed during the cinematic must be released before auto-repeat resumes.
+		_kick_blocked = Input.is_action_pressed("kick")
+		_hop_blocked = Input.is_action_pressed("hop")
+	elif Input.is_action_just_pressed("hop"):
 		buffered.hop = 0.28
 	if frozen:
+		# Count only ticks that actually froze recovery. Clearing a wave skips hit-stop.
+		if _ground_punch_hit or _air_punch_hit or _hit_kind in [StrikeInk.Hit.CHARGED, StrikeInk.Hit.KICK]:
+			punch_lead += dt
+		if _ground_punch_hit or (_kick_landed and game.hero.height == 0.0):
+			game.tick_ground_attack_interval(dt)
 		if game.station != null:
 			game.station.tick(dt, game.hero.pos.x, game.hero.pos.x)
 		return
@@ -375,25 +490,35 @@ func _physics_process(dt: float) -> void:
 	var stage := game.stage
 	var hp := game.hero.hp
 	var cash := game.cash
+	var previous_x := game.hero.pos.x
 	var height := game.hero.height
 	var targets := game.enemies.duplicate()
 	var health: Array[int] = []
+	var contacts: Array[Vector2] = []
 	for enemy: Combat.Fighter in targets:
 		health.append(enemy.hp)
+		contacts.append(enemy.pos - Vector2(0, 92 + enemy.height))
 	var holding := Input.is_action_pressed("punch")
+	_full_charge_time = _full_charge_time + dt if _punch_hold >= CHARGE_TIME else 0.0
 	var charged := not holding and _punch_hold >= CHARGE_TIME
-	if not holding:
+	# A missed hook can still be recovering when the charge becomes ready.
+	# Keep a full release until the dash starts or the attack is cancelled.
+	if not holding and not charged:
 		_punch_hold = 0.0
 	elif _punch_hold > 0.0 and _punch_hold < CHARGE_TIME:
 		_punch_hold = minf(CHARGE_TIME, _punch_hold + dt)
 		if _punch_hold >= CHARGE_TIME:
 			sound.cue("punch_ready")
-	var punch := _team_window == 0.0 and (charged or float(buffered.punch) > 0)
-	var kick := _team_window == 0.0 and not _team_held and (Input.is_action_pressed("kick") or float(buffered.kick) > 0)
+	var punch := charged or float(buffered.punch) > 0
+	var repeat_held := Input.is_action_pressed("kick") and not _kick_blocked
+	var kick := repeat_held or float(buffered.kick) > 0
 	# The newest tap takes priority over automatic repeat.
 	if charged or float(buffered.punch) > float(buffered.kick):
 		kick = false
-	var jump := Input.is_action_pressed("hop") or float(buffered.hop) > 0
+	var jump := not _hop_blocked and (Input.is_action_pressed("hop") or float(buffered.hop) > 0)
+	if not punch and not kick and not jump and not holding:
+		controls.dash_direction = _dash_direction
+	_dash_direction = 0
 	var attack_count := game.attack_count
 	var market_phase := game.market.phase if game.market != null else ""
 	var market_dodge := game.market.result_time if game.market != null else 0.0
@@ -411,11 +536,33 @@ func _physics_process(dt: float) -> void:
 		for enemy: Combat.Fighter in targets:
 			station_poses.append(enemy.pose)
 	if charged:
-		_dash_origin = game.hero.pos - Vector2(0, height)
-		sound.cue("station_whoosh")
+		_dash_path.clear()
+		_dash_path.append(game.hero.pos - Vector2(0, height))
 	var team_before := game.team_time
 	var was_dashing := game.dashing
-	game.step(dt, move, punch, kick, jump, camera_x, charged, _punch_hold > 0.0)
+	# A held K repeats the basic kick. Only a fresh tap can branch into a knee or spin.
+	var repeat_kick := kick and float(buffered.kick) <= 0.0
+	var guard_flash := game.guard_flash
+	var dodging := game.hero.pose == "dodge"
+	game.step(dt, move, punch, kick, jump, camera_x, charged, holding and _punch_hold > 0.0, repeat_kick, controls)
+	if game.guard_flash > guard_flash:
+		sound.cue("station_dodge" if game.perfect_guard else "museum_impact")
+	if not dodging and game.hero.pose == "dodge":
+		sound.cue("station_whoosh")
+	# Advance the takeoff drawings only on live movement ticks.
+	_air_time = (dt if height == 0.0 else _air_time + dt) if game.hero.height > 0.0 else 0.0
+	if impact > 0.0 and impact + dt > 8.0 / 60.0 + 0.00001:
+		if _hit_kind == StrikeInk.Hit.KICK:
+			_pin_kick_spark()
+		elif _air_punch_hit:
+			_strike_spark = HeroView.air_punch_contact(game.hero)
+	if charged and (game.dashing or game.attack_count != attack_count):
+		_dash_facing = game.hero.facing
+		sound.cue("station_whoosh")
+		_punch_hold = 0.0
+	# Stop extending the trail once the dash ends, even if the player walks during recovery.
+	if game.dashing or ((was_dashing or charged) and game.attack_count != attack_count):
+		_dash_path.append(game.hero.pos - Vector2(0, game.hero.height))
 	if team_before >= 0.0:
 		if team_before < BaseballView.PITCH_TIME and game.team_time >= BaseballView.PITCH_TIME:
 			sound.cue("team_pitch")
@@ -463,9 +610,14 @@ func _physics_process(dt: float) -> void:
 			buffered[key] = 0.0
 		if game.state == "clear":
 			sound.boss_victory()
+	if game.attack_count != attack_count or game.hero.pose not in ["punch", "kick"] or stage != game.stage:
+		punch_lead = 0.0
+		# On a wave clear the pose can end before the last fragments fade.
+		if impact <= 0.0 or stage != game.stage:
+			_ground_punch_hit = false
 	if game.attack_count != attack_count:
 		_charged_strike = charged or was_dashing
-		_punch_hold = dt if holding and not kick and not _charged_strike else 0.0
+		_punch_hold = dt if holding and not kick and not follow_up and not _charged_strike else 0.0
 		_kick_landed = game.kick_connected
 		buffered.punch = 0.0
 		buffered.kick = 0.0
@@ -483,7 +635,13 @@ func _physics_process(dt: float) -> void:
 	for i in targets.size():
 		if targets[i].hp < health[i]:
 			if not hit_shown and team_before < 0.0:
-				_hit(targets[i], "kick" if _kick_landed else "punch")
+				if grappling and controls.grab_pressed:
+					# A throw has no fist or boot contact to anchor fragments to.
+					impact = 0.0
+					hit_stop = 0.075
+					sound.cue("boss_land")
+				else:
+					_hit(targets[i], "kick" if _kick_landed else "punch", dt, contacts[i])
 				hit_shown = true
 			if targets[i].pose == "defeated":
 				var away := game.hero.facing
@@ -494,10 +652,11 @@ func _physics_process(dt: float) -> void:
 				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll)
 	if game.hero.hp < hp:
 		_kick_landed = false
-		buffered.punch = maxf(0.0, buffered.punch - _kick_buffer_extension)
-		buffered.kick = maxf(0.0, buffered.kick - _kick_buffer_extension)
-		_kick_buffer_extension = 0.0
-		_hit(game.hero, "hurt")
+		buffered.punch = maxf(0.0, buffered.punch - _follow_up_extension)
+		buffered.kick = maxf(0.0, buffered.kick - _follow_up_extension)
+		_follow_up_extension = 0.0
+		if game.guard_flash <= 0.0:
+			_hit(game.hero, "hurt", dt, game.hero.pos + Vector2(game.hero.facing * 38, -92))
 	if first_step and game.started or stage != game.stage:
 		_set_scene_music()
 	if previous != game.state and game.state == "lost":
@@ -525,9 +684,8 @@ func _physics_process(dt: float) -> void:
 		_update_chapter_boss_sound(chapter_boss_phase, chapter_boss_feedback, dt)
 	if stage != game.stage:
 		_kick_landed = false
+		_reset_combat_input()
 		station_view.reset()
-		for key: String in buffered:
-			buffered[key] = 0.0
 		visit_time = 0
 		transition = 0.34
 		camera_x = 0
@@ -540,8 +698,21 @@ func _physics_process(dt: float) -> void:
 		BaseballView.update_actors(_teammates, game, camera_x)
 		return
 	_teammates.clear()
+	if game.station != null and game.station.active:
+		camera_x = game.station.arena_left
+		return
 	var target_x := Station.camera_target(game.hero.pos.x, game.station.world_right) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
-	camera_x = lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
+	var follow := lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
+	# The player can clear a wave from either edge. Ease back without a one-frame jump.
+	if game.station == null:
+		camera_x = follow
+		return
+	var pan_step := 620.0 * dt
+	if game.state == "clear" and game.hero.pos.x > previous_x:
+		# Let a held direction carry the hero toward the exit even during attack recovery.
+		pan_step = maxf(0.0, game.hero.pos.x - previous_x - 66.0 * dt)
+	var pan := move_toward(camera_x, follow, pan_step)
+	camera_x = game.station.keep_hero_visible(pan, game.hero.pos.x)
 
 func _clear_intro() -> void:
 	intro = null
@@ -623,10 +794,8 @@ func _near_river_bench() -> bool:
 
 
 func _clear_race_input() -> void:
-	_attack_tap = ""
+	_reset_combat_input()
 	_kick_landed = false
-	for action: String in buffered:
-		buffered[action] = 0.0
 	_race_held.clear()
 	for action: String in RACE_KEYS:
 		if Input.is_action_pressed(action):
@@ -728,9 +897,12 @@ func _adjust_volume() -> void:
 		sound.set_volume(volume_channel, sound.get_volume(volume_channel) + volume_change * 10)
 
 
-func _hit(target: Combat.Fighter, cue: String) -> void:
-	spark = target.pos + Vector2(target.facing * 38, -92)
-	impact = 0.16
+func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2) -> void:
+	spark = contact
+	_hit_facing = game.hero.facing
+	_hit_kind = StrikeInk.Hit.HURT
+	# Legacy hits counted the contact tick toward their duration.
+	hit_stop = 0.045 - dt * 0.5
 	boss_hit_direction = 0
 	if target == game.hero and Route.STOPS[game.stage].type == "boss":
 		# Record the contact before knockback. The hero can be facing away.
@@ -741,31 +913,95 @@ func _hit(target: Combat.Fighter, cue: String) -> void:
 					boss_hit_direction = ChapterBossFx.contact_direction(game.chapter_boss, game.enemies[0].facing)
 				spark = battle.result_pos - Vector2(0, 88 + target.height)
 				break
-	if cue == "punch" and _charged_strike:
-		impact = 0.20
+	if cue == "kick":
+		_hit_kind = StrikeInk.Hit.KICK
+		if game.hero.height == 0.0:
+			hit_stop = 0.060
+	elif cue == "punch" and _charged_strike:
+		_hit_kind = StrikeInk.Hit.CHARGED
+		hit_stop = 0.090 if game.hero.height == 0.0 else 0.085 - dt * 0.5
 		cue = "kick"
 	elif cue == "punch":
 		var step := game.hero.punch_step
-		# Give the three contacts one, two, and three frozen frames at 60 Hz.
-		impact += (step - 1) / 60.0
+		if game.hero.height > 0.0:
+			hit_stop += (step - 1) / 60.0
+			_hit_kind = [StrikeInk.Hit.AIR_JAB, StrikeInk.Hit.AIR_CROSS, StrikeInk.Hit.AIR_HOOK][step]
+		else:
+			_hit_kind = [StrikeInk.Hit.JAB, StrikeInk.Hit.CROSS, StrikeInk.Hit.HOOK][step]
+			hit_stop = 0.050 if step == 2 else 0.030
 		if step == 2:
 			spark.y -= 16.0
+	if target != game.hero and game.hero.height == 0.0:
+		# Round once at contact so subtracting dt cannot turn a half-tick tie into a shorter stop.
+		hit_stop = roundi(hit_stop * Engine.physics_ticks_per_second) * dt
+	_impact_duration = 0.20 if _hit_kind == StrikeInk.Hit.CHARGED else 0.16
+	_ground_punch_hit = _hit_kind in [StrikeInk.Hit.JAB, StrikeInk.Hit.CROSS, StrikeInk.Hit.HOOK] and game.hero.ground_punch_facing != 0
+	if _hit_kind == StrikeInk.Hit.CHARGED:
+		var hand_y := -59.0 - game.hero.height if game.hero.height > 0.0 else -70.0
+		_strike_spark = game.hero.pos + Vector2(94 * _dash_facing, hand_y)
+	elif _air_punch_hit:
+		_impact_duration = (HeroView.HOOK_CONTACT_TIME if _hook_hit else HeroView.STRAIGHT_CONTACT_TIME) + 8.0 / 60.0
+		_strike_spark = HeroView.air_punch_contact(game.hero)
+	elif _hit_kind == StrikeInk.Hit.KICK:
+		_impact_duration = HeroView.KICK_CONTACT_TIME + 8.0 / 60.0
+		_pin_kick_spark()
+	elif _hook_hit:
+		# The animation advances through hit-stop. Keep damage at the original contact.
+		_impact_duration = 0.23
+		var reach := minf(48.0, absf(contact.x - game.hero.pos.x))
+		_strike_spark = game.hero.pos + Vector2(_hit_facing * reach, -126)
+	elif _ground_punch_hit and _hit_kind == StrikeInk.Hit.CROSS:
+		# Keep spark at the target for boss tint and finish. Only the fragments follow the glove.
+		_impact_duration = 0.18 # 50 ms wind-up plus eight visible ticks at 60 Hz.
+		var reach := minf(74.0, absf(contact.x - game.hero.pos.x))
+		_strike_spark = game.hero.pos + Vector2(_hit_facing * reach, -85)
+	elif _ground_punch_hit:
+		# The extended glove ends 88 px from the planted feet. Keep distant sparks at its edge.
+		spark.x = game.hero.pos.x + _hit_facing * minf(90.0, absf(contact.x - game.hero.pos.x))
+		spark.y = game.hero.pos.y - 87.0
+	impact = _impact_duration
 	sound.cue(cue)
 
-func _draw_punch_power(feet: Vector2) -> void:
+
+# Track the shoe or knee through wind-up, then leave the fragments at the point of extension.
+# Keep spark itself at the enemy for boss tint and finishing blows.
+func _pin_kick_spark() -> void:
+	_air_kick_hit = game.hero.air_kick and game.hero.height > 0.0
+	_strike_spark = HeroView.kick_contact(game.hero)
+
+
+func _draw_hero(canvas: CanvasItem, feet: Vector2, silhouette: HeroView.Silhouette = null) -> void:
+	var trail := Vector2.ZERO
+	var facing := 0
+	if game.dashing or _charged_strike:
+		facing = _dash_facing
+		if not _dash_path.is_empty():
+			trail = _dash_path[0] - _dash_path[-1]
+	HeroView.draw_hero(canvas, feet, game.hero, elapsed, silhouette, _punch_hold / CHARGE_TIME,
+		trail, punch_lead, facing, game.dashing, _dash_path, _jump_ticks)
+	_draw_punch_power(canvas, feet)
+
+
+func _draw_punch_power(canvas: CanvasItem, feet: Vector2) -> void:
+	if game.dashing or _charged_strike:
+		return
 	var facing := game.hero.facing
 	var chest := feet - Vector2(0, 81 + game.hero.height)
-	if game.dashing or _charged_strike:
-		var power := 1.0 - smoothstep(0.12, 0.55, game.hero.pose_progress)
-		StrikeInk.sweep(self, chest + Vector2(4 * facing, 9), chest + Vector2(76 * facing, -7),
-			chest + Vector2(139 * facing, 0), 19.0, Color("ff762c"), GOLD, power)
-	elif _punch_hold >= 0.12:
+	if _punch_hold >= 0.12:
 		var ratio := _punch_hold / CHARGE_TIME
 		var color := GOLD if ratio >= 1.0 else MINT
 		var bar := chest - Vector2(37, 107)
-		draw_rect(Rect2(bar, Vector2(74, 11)), INK)
-		draw_rect(Rect2(bar + Vector2(2, 2), Vector2(70 * ratio, 7)), color)
-		StrikeInk.charge(self, chest + Vector2(44 * facing, 0), ratio, color, Color.WHITE)
+		canvas.draw_rect(Rect2(bar - Vector2(2, 2), Vector2(78, 11)), INK)
+		canvas.draw_rect(Rect2(bar, Vector2(74 * ratio, 7)), color)
+		if HeroView.charging_pose(game.hero, ratio):
+			var hand := HeroView.charge_hand(game.hero, ratio, _jump_ticks)
+			# The first 24 frames gather at the fist. Loop the gold cells while held.
+			var frame := clampi(roundi(ratio * 36.0) - 12, 0, 23)
+			if ratio >= 1.0:
+				frame = 24 + floori(_full_charge_time * 60.0) % 24
+			StrikeInk.charge_gather(canvas, feet + Vector2(hand.x * facing, hand.y), facing, frame)
+		else:
+			StrikeInk.charge(canvas, chest + Vector2(44 * facing, 0), ratio, color, Color.WHITE)
 
 
 func _shake() -> float:
@@ -774,6 +1010,23 @@ func _shake() -> float:
 	var age := game.team_time - Combat.TEAM_IMPACT
 	if age >= 0 and age < 0.18:
 		return roundf(5.0 * cos(age * 117) * (1.0 - age / 0.18))
+	if impact > 0.0 and _hit_kind != StrikeInk.Hit.HURT:
+		var strength := 1.0
+		match _hit_kind:
+			StrikeInk.Hit.JAB, StrikeInk.Hit.AIR_JAB:
+				return 0.0
+			StrikeInk.Hit.HOOK, StrikeInk.Hit.AIR_HOOK:
+				strength = 4.0
+			StrikeInk.Hit.KICK:
+				strength = 5.0
+			StrikeInk.Hit.CHARGED:
+				strength = 6.0
+		var time := _impact_duration - impact
+		if _hook_hit or _hit_kind == StrikeInk.Hit.KICK:
+			time -= HeroView.HOOK_CONTACT_TIME if _hook_hit else HeroView.KICK_CONTACT_TIME
+			if time < -0.00001:
+				return 0.0
+		return roundf(strength * cos(time * 145.0) * maxf(0.0, 1.0 - time / 0.11))
 	return roundf(sin(impact * 160) * impact * 25)
 
 func _draw_scenery() -> void:
@@ -785,8 +1038,6 @@ func _draw_scenery() -> void:
 			DistrictView.draw(scenery, game.stage, left, elapsed)
 		else:
 			station_view.street(scenery, left, elapsed, game.stage)
-		if game.station.active:
-			station_view.gate(scenery, game.station.forward_limit() - left, elapsed)
 		for enemy: Combat.Fighter in game.enemies:
 			StreetEnemiesView.draw_floor(scenery, enemy, left)
 			StreetEnemiesView.draw_contact(scenery, enemy, left)
@@ -837,7 +1088,7 @@ func _draw_scenery() -> void:
 			if actor is BaseballView.Player:
 				BaseballView.draw_player(scenery, actor, offset)
 			else:
-				HeroView.draw_hero(scenery, actor.pos.round() - offset, actor, elapsed)
+				_draw_hero(scenery, actor.pos.round() - offset)
 
 
 func _add_allies(actors: Array, behind_boss: bool) -> void:
@@ -922,6 +1173,16 @@ func _draw() -> void:
 		var fighter: Combat.Fighter = actor
 		if fighter.boost_time > 0.0:
 			StreetEnemiesView.boost(self, fighter.pos - offset, elapsed)
+		if fighter.pose == "launched":
+			var feet := fighter.pos - offset
+			if StationView.StationHumansView.applies(game.stage, fighter.kind):
+				StationView.StationHumansView.spin_launch(self, feet, fighter)
+			else:
+				# Other streets already draw a 96 px arc. Lift throws clear of the hero.
+				if fighter.thrown:
+					feet.y -= 60.0 * sin(PI * fighter.launch_progress)
+				station_view.knockdown(self, fighter, feet, fighter.launch_progress, -fighter.facing, game.stage, game._street_roll)
+			continue
 		if fighter != game.hero and fighter.pose == "knocked_down":
 			var flight := 1.0
 			var feet := fighter.pos - offset
@@ -955,12 +1216,7 @@ func _draw() -> void:
 		elif fighter == game.hero:
 			if fighter.height >= 40.0 and game.station != null and not game.station.projectiles.is_empty():
 				airborne = HeroView.Silhouette.new()
-			var trail := Vector2.ZERO
-			if game.dashing or _charged_strike:
-				trail = _dash_origin - (fighter.pos - Vector2(0, fighter.height))
-			HeroView.draw_hero(self, fighter.pos.round() - offset, fighter, elapsed, airborne,
-				_punch_hold / CHARGE_TIME, trail)
-			_draw_punch_power(fighter.pos.round() - offset)
+			_draw_hero(self, fighter.pos.round() - offset, airborne)
 		elif fighter.kind in [1, 2]:
 			var feet := fighter.pos - offset
 			var night := StationView.PlazaNightView.variant(game.stage, fighter.kind, fighter._style, game._street_roll)
@@ -1003,7 +1259,7 @@ func _draw() -> void:
 		TeamFx.stars(self, Vector2(boss_feet.x, maxf(125, boss_feet.y - rise)), game.boss_stun)
 	if impact > 0 and boss_hit_direction != 0:
 		# Draw over both fighters, even when the hero is nearer the camera.
-		var age := 1.0 - impact / 0.16
+		var age := 1.0 - impact / _impact_duration
 		var color := MarketFx.CRIMSON
 		if game.chapter_boss != null:
 			color = ChapterBossFx.PALETTES[game.chapter_boss.chapter][0]
@@ -1012,6 +1268,19 @@ func _draw() -> void:
 		elif game.executive != null:
 			color = ExecutiveFx.VIOLET
 		StrikeInk.contact(self, spark - offset, boss_hit_direction, age, color)
+	elif impact > 0 and _hit_kind != StrikeInk.Hit.HURT:
+		if _hit_kind == StrikeInk.Hit.CHARGED:
+			StrikeInk.charge_hit(self, _strike_spark - offset, _hit_facing, _impact_duration - impact)
+		elif _hook_hit:
+			StrikeInk.ground_hook(self, _strike_spark - offset, _hit_facing, _impact_duration - impact)
+		elif _hit_kind == StrikeInk.Hit.KICK:
+			if spark_progress >= 0.0:
+				StrikeInk.kick_hit(self, _strike_spark - offset, _hit_facing, spark_progress, _air_kick_hit)
+		elif spark_progress >= 0.0 and _ground_punch_hit and _hit_kind == StrikeInk.Hit.CROSS:
+			StrikeInk.ground_cross(self, _strike_spark - offset, _hit_facing, spark_progress)
+		elif spark_progress >= 0.0:
+			var point := _strike_spark if _air_punch_hit else spark
+			StrikeInk.hero_hit(self, point - offset, _hit_facing, _hit_kind, spark_progress)
 	elif impact > 0:
 		var center := spark - offset
 		var strength := clampf(impact / 0.18, 0.0, 1.0)
@@ -1061,7 +1330,7 @@ func _draw_chief() -> void:
 	if intro != null and intro.time < BossIntro.FIGHT:
 		pose_time = -0.05 * sin(PI * intro.time / BossIntro.FIGHT)
 	var f: Combat.Fighter = game.enemies[0]
-	var tint := boss_hit_direction == 0 and impact > 0.08 and f.pos.distance_to(spark + Vector2(0, 92)) < 65
+	var tint := boss_hit_flash and f.pos.distance_to(spark + Vector2(0, 92)) < 65
 	if game.market != null:
 		MarketFx.draw_chief(chief, game.market, f, Vector2(roundf(camera_x) - _shake(), 0), pose_time, tint)
 		return
@@ -1133,7 +1402,8 @@ func _draw_team_energy() -> void:
 		var seam := Vector2(35 + side * 10, 107)
 		var angle := PI if side > 0 else 0.0
 		draw_arc(seam, 7, angle - 1.1, angle + 1.1, 10, Color("dc3546"), 2, true)
-	_label("J+K", Vector2(48, 114), 18, GOLD if ready else Color("b3bfca"))
+	draw_rect(Rect2(56, 98, 27, 18), GOLD if ready else Color("b3bfca"))
+	draw_string(font, Vector2(56, 113), "I", HORIZONTAL_ALIGNMENT_CENTER, 27, 17, INK)
 	for bar in 2:
 		var x := 106 + bar * 123
 		var hits := clampi(game.energy - bar * Combat.ENERGY_BAR, 0, Combat.ENERGY_BAR)
@@ -1200,7 +1470,24 @@ func _hud() -> void:
 		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
 		_center(street_reward, 119, 19, MINT)
 	if not game.started:
-		_center("WASD / 方向鍵  移動     J  快拳 / 長按蓄力放開衝拳     K  踢擊     空白鍵  跳躍     P  暫停     M  靜音", 696, 22)
+		_center("WASD / 方向鍵  移動    AA / DD  衝刺    J  拳 / 長按蓄力    K  踢    L  抓取    空白鍵  跳躍    Shift  防禦    I  全員出擊    P  暫停    M  靜音", 696, 20)
+	elif game.grabbed != null:
+		draw_rect(Rect2(391, 654, 498, 52), INK)
+		_center("J  膝撞      K  踹飛      L  摔投      反方向 + L  背摔", 686, 21)
+		draw_rect(Rect2(395, 697, 490 * game.grab_remaining / Combat.GRAB_TIME, 5), GOLD)
+	elif game.guard_flash > 0.0 or game.counter_time > 0.0:
+		var point := game.hero.pos - Vector2(roundf(camera_x) - _shake(), 86)
+		var side := game.hero.facing
+		var accent := GOLD if game.perfect_guard else MINT
+		var age := clampf(1.0 - game.guard_flash / Combat.GUARD_FLASH_TIME, 0.0, 1.0)
+		for i in range(-3, 4):
+			var ray := Vector2(side, i * 0.48).normalized()
+			var start := point + Vector2(side * 48, 0) + ray * (5 + 32 * age)
+			draw_line(start, start + ray * (22 - 17 * age), Color(accent, 1.0 - age), 3)
+		if game.perfect_guard or game.counter_time > 0.0:
+			_label("完美防禦", Vector2(clampf(point.x - 45, 12, 1168), point.y - 127 - age * 14), 23, GOLD)
+	elif game.hero.pose == "guard":
+		_center("按住 Shift 防禦      放開後按 AA / DD 左右衝刺", 696, 20, MINT)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
 		_right("往%s  →" % Route.STOPS[Route.next_stage(game.stage)].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
@@ -1258,15 +1545,18 @@ func _draw_station_progress() -> void:
 		if not intro.is_empty() and game.enemies.size() == 1:
 			_center(intro, 215, 24, GOLD)
 	if progress.rear_pending:
-		draw_rect(Rect2(24, 181, 126, 40), Color("10152be8"))
-		draw_rect(Rect2(24, 181, 5, 40), GOLD)
-		_label("背後增援", Vector2(40, 209), 23, GOLD)
-	if game.state == "clear":
+		var from_left := progress.rear_from_left(game.hero.pos.x)
+		var notice_x := 24 if from_left else 1130
+		draw_rect(Rect2(notice_x, 181, 126, 40), Color("10152be8"))
+		draw_rect(Rect2(notice_x, 181, 5, 40), GOLD)
+		_label("背後增援" if from_left else "前方增援", Vector2(notice_x + 16, 209), 23, GOLD)
+	if game.state == "clear" or (progress.cleared > 0 and not progress.active):
 		var x := 1020.0 + roundf(sin(elapsed * 9.0) * 8)
 		var lit := Color.WHITE if int(elapsed * 6) % 2 == 0 else GOLD
 		draw_rect(Rect2(x - 12, 175, 224, 89), Color("10152be8"))
 		_label("GO  →", Vector2(x + 14, 224), 44, lit)
-		_label(Route.STOPS[Route.next_stage(game.stage)].name, Vector2(x + 17, 251), 20, GOLD)
+		var destination: String = Route.STOPS[Route.next_stage(game.stage)].name if game.state == "clear" else progress.waves[progress.cleared].landmark
+		_label(destination, Vector2(x + 17, 251), 20, GOLD)
 
 
 func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) -> void:

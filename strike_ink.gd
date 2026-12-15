@@ -1,7 +1,15 @@
 extends RefCounted
 
+enum Hit { HURT, JAB, CROSS, HOOK, KICK, CHARGED, AIR_JAB, AIR_CROSS, AIR_HOOK }
+
 const INK := Color("211329")
 const PAPER := Color("fff9e8")
+const CROSS_HIT := preload("res://assets/fx/hero-cross-hit.png")
+const CHARGE_HIT := preload("res://assets/fx/hero-charge-hit.png")
+const CHARGE_GATHER := preload("res://assets/fx/hero-charge-gather.png")
+const AIR_JAB_HIT := preload("res://assets/fx/hero-air-jab-hit.png")
+const KICK_HIT := preload("res://assets/fx/hero-kick-hit.png")
+const HOOK_HIT := preload("res://assets/fx/hero-hook-hit.png")
 const EDGE := [0.0, 0.10, -0.04, 0.10, -0.11, 0.05, -0.04, 0.13, -0.16, 0.06, -0.08, 0.06, 0.0]
 const RAYS := [1.36, 0.66, 0.88, 0.55, 0.75, 1.06, 0.62, 1.13, 0.71]
 const RAY_GAPS := [0.34, 0.19, 0.31, 0.26, 0.22, 0.30, 0.19, 0.35, 0.24]
@@ -127,6 +135,88 @@ static func contact(canvas: CanvasItem, point: Vector2, facing: int, age: float,
 		var edge := near + ray.orthogonal() * (5.0 - 3.0 * age)
 		canvas.draw_polygon(PackedVector2Array([near, edge, far]),
 			PackedColorArray([Color(PAPER, fade), Color(color, fade), Color(color, 0.0)]))
+
+
+static func ground_hook(canvas: CanvasItem, point: Vector2, facing: int, seconds: float) -> void:
+	# One rising trail cell before contact, then eight frames of fragments.
+	var frame := floori(seconds * 60.0 + 0.0001) - 5
+	if frame < 0 or frame >= 9:
+		return
+	var crop := Rect2((frame % 3) * 160, floori(frame / 3.0) * 128, 160, 128)
+	canvas.draw_set_transform(point.round(), 0.0, Vector2(facing, 1))
+	canvas.draw_texture_rect_region(HOOK_HIT, Rect2(-184, -108, 320, 256), crop)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func ground_cross(canvas: CanvasItem, point: Vector2, facing: int, age: float) -> void:
+	# The preview uses double-size pixels. The follow-through is baked into the later cells.
+	var frame := clampi(floori(age * 8.0), 0, 7)
+	var crop := Rect2((frame % 4) * 96, floori(frame / 4.0) * 96, 96, 96)
+	canvas.draw_set_transform(point.round(), 0.0, Vector2(facing, 1))
+	canvas.draw_texture_rect_region(CROSS_HIT, Rect2(-96, -92, 192, 192), crop)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func charge_gather(canvas: CanvasItem, hand: Vector2, facing: int, frame: int) -> void:
+	var crop := Rect2((frame % 8) * 160, floori(frame / 8.0) * 128, 160, 128)
+	canvas.draw_set_transform(hand.round(), 0.0, Vector2(facing, 1))
+	canvas.draw_texture_rect_region(CHARGE_GATHER, Rect2(-80, -64, 160, 128), crop)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func charge_hit(canvas: CanvasItem, point: Vector2, facing: int, seconds: float) -> void:
+	var frame := floori(seconds * 60.0 + 0.0001)
+	if frame < 0 or frame >= 8:
+		return
+	var crop := Rect2((frame % 4) * 144, floori(frame / 4.0) * 144, 144, 144)
+	canvas.draw_set_transform(point.round(), 0.0, Vector2(facing, 1))
+	canvas.draw_texture_rect_region(CHARGE_HIT, Rect2(-144, -144, 288, 288), crop)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func kick_hit(canvas: CanvasItem, point: Vector2, facing: int, age: float, airborne: bool) -> void:
+	_shards(canvas, point, facing, age, KICK_HIT, 8 if airborne else 0)
+
+
+static func _shards(canvas: CanvasItem, point: Vector2, facing: int, age: float, sheet: Texture2D, first: int) -> void:
+	# Two rows per trajectory, with the contact pixel centered in each cell.
+	var frame := clampi(floori(age * 8.0 + 0.0001), 0, 7) + first
+	var crop := Rect2((frame % 4) * 128, floori(frame / 4.0) * 128, 128, 128)
+	canvas.draw_set_transform(point.round(), 0.0, Vector2(facing, 1))
+	canvas.draw_texture_rect_region(sheet, Rect2(-128, -128, 256, 256), crop)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func hero_hit(canvas: CanvasItem, point: Vector2, facing: int, hit: Hit, age: float) -> void:
+	var fade := 1.0 - smoothstep(0.18, 1.0, age)
+	var travel := 1.0 - (1.0 - age) * (1.0 - age)
+	var gold := Color("ffbe31")
+	var orange := Color("ff6825")
+	match hit:
+		Hit.AIR_CROSS:
+			ground_cross(canvas, point, facing, age)
+		Hit.AIR_JAB:
+			_shards(canvas, point, facing, age, AIR_JAB_HIT, 0)
+		Hit.JAB:
+			burst(canvas, point, facing, 23.0 - 10.0 * travel, Color.WHITE, PAPER, fade)
+		Hit.CROSS:
+			burst(canvas, point, facing, 34.0 - 14.0 * travel, gold, PAPER, fade)
+			for i in 3:
+				var axis := Vector2.RIGHT.rotated(i * TAU / 3.0 + facing * travel)
+				var side := axis.orthogonal() * facing
+				var tip := point + axis * (37.0 + 32.0 * travel)
+				sweep(canvas, point + axis * 12.0, tip - side * 32.0, tip, 7.0, gold, PAPER, fade)
+		Hit.HOOK:
+			var rise := point + Vector2(facing * 10.0, -37.0) * travel
+			sweep(canvas, point + Vector2(-44 * facing, 58), point + Vector2(42 * facing, 0),
+				rise + Vector2(8 * facing, -56), 20.0, orange, gold, fade)
+			burst(canvas, rise, facing, 52.0 - 23.0 * travel, orange, PAPER, fade)
+		Hit.CHARGED:
+			contact(canvas, point, facing, age, orange)
+			for side in [-1, 1]:
+				var start := point + Vector2(-165 * facing, side * 34)
+				sweep(canvas, start, point + Vector2(-60 * facing, side * 14),
+					point + Vector2(12 * facing, 0), 14.0, orange, gold, fade)
 
 
 static func charge(canvas: CanvasItem, point: Vector2, progress: float, color: Color, light: Color) -> void:

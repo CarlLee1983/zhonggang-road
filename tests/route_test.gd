@@ -123,21 +123,24 @@ func _test_street_roster(station: Station, name: String) -> void:
 
 
 func _test_street_boundaries(station: Station, name: String, exit: float) -> void:
-	var previous_gate := Station.START_X
+	var previous_landmark := Station.START_X
 	var lineup: Array = station.waves.duplicate(true)
 	_expect(station.waves[0].at == 760.0, "%s starts its first encounter at 760 px" % name)
 	for wave: Dictionary in station.waves:
-		var gate: float = station.forward_limit()
-		_expect(wave.at - previous_gate >= 110.0 and gate > wave.at and gate < exit - 70.0,
-			"%s leaves room around the gate at %s" % [name, wave.landmark])
+		_expect(wave.at - previous_landmark >= 110.0 and wave.at < exit - 70.0,
+			"%s keeps separate landmarks at %s" % [name, wave.landmark])
 		_expect(not station.arrive(wave.at - 1.0) and station.arrive(wave.at),
 			"%s starts its encounter on reaching %s" % [name, wave.landmark])
 		var left := Station.camera_target(wave.at, station.world_right)
+		_expect(station.hero_left() == left + 70 and station.forward_limit() == left + 1210,
+			"%s uses the visible street at %s" % [name, wave.landmark])
 		for spawn: Array in wave.foes:
-			_expect(spawn[0].x > gate and spawn[0].x <= minf(station.enemy_right, left + Station.VIEW_WIDTH - 60.0),
+			_expect(spawn[0].x > wave.at and spawn[0].x <= left + Station.VIEW_WIDTH - 60.0,
 				"%s front arrivals start within the visible street at %s" % [name, wave.landmark])
 		station.clear_wave()
-		previous_gate = gate
+		_expect(not station.arrive(exit), "%s shows GO before another encounter" % name)
+		station.tick(0.5, wave.at, wave.at)
+		previous_landmark = wave.at
 	_expect(station.forward_limit() == exit, "%s opens its exit after the last wave" % name)
 	station.restart()
 	_expect(station.cleared == 0 and station.waves == lineup, "%s repeats the same encounters on retry" % name)

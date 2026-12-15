@@ -39,6 +39,8 @@ func _test_energy() -> bool:
 	_expect(game.energy == 2, "one punch charges once per enemy damaged")
 	game.energy = 15
 	game.step(0.30, Vector2.ZERO, false, true, false)
+	_expect(game.energy == 15 and game.attack_count == 1, "a kick cannot skip the jab recovery")
+	game.step(0.05, Vector2.ZERO, false, true, false)
 	_expect(game.energy == 16, "a kick hitting two foes stops at two bars")
 
 	game = _street()

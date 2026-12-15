@@ -8,36 +8,396 @@ var failed := 0
 
 
 func _initialize() -> void:
+	_test_grab()
+	_test_grab_exclusions()
+	_test_grab_finishers()
+	_test_grab_interruptions()
+	_test_guard()
+	_test_heavy_guard()
+	_test_anchor_guard()
+	_test_dodge()
 	_test_repeated_punch_requests()
+	_test_kick_intervals()
+	_test_spin_launch()
+	_test_spin_conditions()
 	_test_tap_chain()
 	_test_charged_punch()
 	_test_charging_movement()
 	_test_charged_dash()
 	_test_charged_dash_miss()
-	_test_charged_dash_at_gate()
+	_test_charged_dash_at_edges()
 	_test_charged_dash_interruptions()
 	_test_charged_punch_block()
 	_test_charged_punch_boss_damage()
 	_test_miss_and_block()
+	_test_kick_opener()
+	_test_jump_breaks_kick()
+	_test_knee_hook()
+	_test_knee_knockback()
+	_test_knee_spin()
 	_test_interruptions()
 	_test_pose_progress()
 	print("Punch combo: %d failed" % failed)
 	quit(1 if failed > 0 else 0)
 
 
+func _control_step(game: Combat, controls: Combat.Controls, move := Vector2.ZERO) -> void:
+	game.step(FRAME, move, false, false, false, -1.0, false, false, false, controls)
+
+
+func _grab(game: Combat) -> void:
+	var controls := Combat.Controls.new()
+	controls.grab_pressed = true
+	_control_step(game, controls)
+
+
+func _test_grab() -> void:
+	var game := Combat.new()
+	var foe := _ready_target(game)
+	foe.pos = game.hero.pos + Vector2(95, 42)
+	foe._recovery = 0.0
+	_grab(game)
+	_expect(game.grabbed == foe and game.hero.pose == "grab", "L grabs at the inclusive reach and lane limits")
+	_wait_frames(game, 90)
+	_expect(game.grabbed == foe and game.hero.hp == 100, "the captive cannot attack while held hands-free")
+	_wait_frames(game, 10)
+	_expect(game.grabbed == null and game.hero.pose != "grab", "the captive escapes after about 1.6 seconds")
+
+
+func _test_grab_exclusions() -> void:
+	for scenario in ["behind", "far", "lane", "heavy", "kingpin", "elite", "launched", "jump"]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		match scenario:
+			"behind": foe.pos.x = game.hero.pos.x - 1.0
+			"far": foe.pos.x = game.hero.pos.x + 96.0
+			"lane": foe.pos.y += 43.0
+			"heavy", "kingpin": foe._style = scenario
+			"elite": foe.elite = true
+			"launched":
+				foe.pose = "launched"
+				foe.launch_start = foe.pos
+				foe._pose_time = Combat.SPIN_DOWN_TIME
+			"jump": game.step(FRAME, Vector2.ZERO, false, false, true)
+		_grab(game)
+		_expect(game.grabbed == null, "grab rejects %s" % scenario)
+
+
+func _test_grab_finishers() -> void:
+	for action in ["knee", "kick", "throw", "backthrow"]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		var other := Combat.Fighter.new(foe.pos + Vector2(15, 0), 100, 1, -1)
+		game.enemies.append(other)
+		_grab(game)
+		var controls := Combat.Controls.new()
+		controls.punch_pressed = action == "knee"
+		controls.kick_pressed = action == "kick"
+		controls.grab_pressed = action in ["throw", "backthrow"]
+		_control_step(game, controls, Vector2.LEFT if action == "backthrow" else Vector2.ZERO)
+		_expect(game.grabbed == null and other.hp == 100, "%s releases and only hits the captive" % action)
+		if action == "knee":
+			_expect(game.hero.knee_kick and foe.hp == 85 and foe.pose != "launched", "J knees for 15 without launching")
+		else:
+			_expect(foe.pose == "launched" and foe.hp == (76 if action == "kick" else 70),
+				"%s launches for the correct damage" % action)
+			_expect(foe.thrown == controls.grab_pressed and (game.hero.pose == "throw") == controls.grab_pressed,
+				"only L uses the throw animation on both fighters")
+			_wait_frames(game, 28)
+			var direction := -1 if action == "backthrow" else 1
+			_expect((foe.pos.x - game.hero.pos.x) * direction > 125.0,
+				"%s lands clear of the hero on the intended side" % action)
+			_wait_frames(game, 16)
+			_expect(not foe.thrown and foe.pose != "launched", "%s ends after landing" % action)
+
+
+func _test_grab_interruptions() -> void:
+	for scenario in ["team", "hit", "lethal", "retry"]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		_grab(game)
+		_expect(game.grabbed == foe, "hold begins before %s" % scenario)
+		match scenario:
+			"team":
+				game.energy = Combat.ENERGY_BAR
+				_expect(game.call_team(), "the team can interrupt a grab")
+			"lethal":
+				foe.hp = 30
+				_grab(game)
+				_wait_frames(game, 2)
+				_expect(game.enemies.is_empty() and game.enemies_defeated == 1
+					and game.station.cleared == 1 and game.cash == 60, "a lethal throw settles the final enemy once")
+			_:
+				if scenario == "retry":
+					game.hero.hp = 1
+				game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": Station.BOX_RANGE})
+				_wait_frames(game, 1)
+				_expect(game.grabbed == null and game.hero.pose == "hurt", "damage immediately breaks a hold")
+				if scenario == "retry":
+					_expect(game.state == "lost", "a lethal interruption loses the fight")
+					game.retry_checkpoint()
+					_expect(game.hero.pose == "idle" and game.enemies.is_empty(), "street retry resets the encounter")
+		_expect(game.grabbed == null and game.hero.pose != "grab", "%s ends the hold" % scenario)
+
+
+func _test_guard() -> void:
+	for scenario in ["perfect", "held", "rear", "heavy", "perfect heavy", "released"]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		var controls := Combat.Controls.new()
+		controls.guard_held = true
+		controls.guard_pressed = true
+		var start := game.hero.pos
+		if scenario in ["held", "heavy", "released"]:
+			for frame in 12:
+				_control_step(game, controls)
+				controls.guard_pressed = false
+			controls.guard_held = scenario != "released"
+		game.station.projectiles.append({"pos": start, "direction": 1 if scenario == "rear" else -1,
+			"remaining": Station.BOX_RANGE, "quake": scenario.ends_with("heavy")})
+		_control_step(game, controls)
+		match scenario:
+			"perfect", "perfect heavy":
+				_expect(game.hero.hp == 100 and game.hero.pos == start and game.hero.pose == "guard"
+					and game.guard_flash > 0.0 and game.perfect_guard, "%s prevents damage, push and knockdown" % scenario)
+				controls.guard_pressed = false
+				controls.punch_pressed = true
+				_control_step(game, controls)
+				_expect(game.hero.pose == "punch" and foe.hp == 85, "a fresh J counters while Shift is held")
+			"held":
+				_expect(game.hero.hp == 95 and game.guard_flash > 0.0 and not game.perfect_guard,
+					"continuing to guard halves damage after the perfect window")
+				controls.punch_pressed = true
+				_control_step(game, controls)
+				_expect(game.hero.pose == "guard" and foe.hp == 100, "ordinary guard does not enable a counter")
+			"heavy":
+				_expect(game.hero.hp == 84 and game.hero.pose == "knocked_down", "heavy blows break a late guard")
+			_:
+				_expect(game.hero.hp == 90 and game.hero.pose == "hurt", "%s leaves the hero exposed" % scenario)
+
+
+func _test_heavy_guard() -> void:
+	for perfect in [true, false]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		foe._style = "heavy"
+		foe._recovery = 0.0
+		for frame in 120:
+			if foe.pose == "warn":
+				break
+			_wait_frames(game, 1)
+		_expect(foe.pose == "warn", "the heavy winds up a punch")
+		if perfect:
+			_wait_frames(game, 50)
+		var controls := Combat.Controls.new()
+		controls.guard_pressed = true
+		controls.guard_held = true
+		for frame in 60:
+			_control_step(game, controls)
+			controls.guard_pressed = false
+			if foe.pose == "punch":
+				break
+		if perfect:
+			_expect(game.perfect_guard and game.hero.hp == 100, "perfect timing stops the heavy punch")
+		else:
+			_expect(game.hero.hp == 86 and game.hero.pose == "hurt", "heavy punch breaks guard without knockdown")
+
+
+func _test_anchor_guard() -> void:
+	var game := Combat.new()
+	game.stage = 23
+	game.state = "rest"
+	game.station = null
+	game.hero.pos.x = Combat.EXIT_X
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	var boss := game.enemies[0]
+	boss.pos = Vector2(780, 600)
+	game.hero.pos = boss.pos - Vector2(195, 0)
+	for frame in 240:
+		if game.chapter_boss.phase == "active":
+			break
+		_wait_frames(game, 1)
+	_expect(game.chapter_boss.move == "anchor" and game.chapter_boss.phase == "active", "the captain throws the anchor")
+	game.hero.pos = boss.pos - Vector2(65, 0)
+	_grab(game)
+	_expect(game.grabbed == null, "a boss cannot be grabbed")
+	game.hero.pos = boss.pos - Vector2(195, 0)
+	_wait_frames(game, 10)
+	var start := game.hero.pos
+	var controls := Combat.Controls.new()
+	controls.guard_pressed = true
+	controls.guard_held = true
+	for frame in 9:
+		_control_step(game, controls)
+		controls.guard_pressed = false
+		if game.guard_flash > 0.0:
+			break
+	_expect(game.perfect_guard and game.hero.hp == 100 and game.hero.pos == start,
+		"perfect guard stops both anchor damage and the pull")
+
+
+func _test_dodge() -> void:
+	var game := Combat.new()
+	_ready_target(game)
+	var controls := Combat.Controls.new()
+	var start := game.hero.pos
+	controls.guard_held = true
+	controls.guard_pressed = true
+	_control_step(game, controls, Vector2.LEFT)
+	_expect(game.hero.pose == "guard" and game.hero.pos == start, "Shift with movement guards in place")
+	controls.guard_pressed = false
+	controls.dash_direction = -1
+	_control_step(game, controls, Vector2.LEFT)
+	_expect(game.hero.pose == "guard" and game.hero.pos == start, "held guard takes priority over a dash")
+	controls.guard_held = false
+	_wait_frames(game, 36)
+	game.hero.pos.x = game.station.hero_left() + 30.0
+	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": Station.BOX_RANGE})
+	_control_step(game, controls, Vector2.UP)
+	_expect(game.hero.pose == "dodge" and game.hero.dodge_direction == Vector2.LEFT
+		and game.hero.hp == 100 and game.hero.invuln > 0.0, "AA dashes left through a projectile")
+	_wait_frames(game, 18)
+	_expect(game.hero.pos == Vector2(game.station.hero_left(), start.y)
+		and game.hero.pose != "dodge" and game.hero.invuln == 0.0, "the dash stops at the left edge and immunity expires")
+	controls.dash_direction = 1
+	_control_step(game, controls)
+	_expect(game.hero.pose != "dodge", "a fresh dash during cooldown is ignored")
+	controls.dash_direction = 0
+	for frame in 25:
+		_control_step(game, controls, Vector2.RIGHT)
+	_expect(game.hero.pose == "walk", "holding a direction does not repeat a dash after cooldown")
+	game.step(FRAME, Vector2.RIGHT, true, false, false, -1.0, false, false, false, controls)
+	_expect(game.hero.pose == "punch", "walking still allows an attack")
+	_wait_frames(game, 25)
+	game.hero.pos.x = game.station.enemy_right - 30.0
+	controls.dash_direction = 1
+	_control_step(game, controls)
+	_expect(game.hero.pose == "dodge" and game.hero.dodge_direction == Vector2.RIGHT, "DD dashes right after cooldown")
+	_wait_frames(game, 18)
+	_expect(game.hero.pos == Vector2(game.station.enemy_right, start.y), "the dash stops at the right edge")
+
+
 func _test_repeated_punch_requests() -> void:
 	var game := Combat.new()
 	var foe := _ready_target(game)
 	var steps: Array[int] = []
+	var intervals: Array[int] = []
 	for expected_attack in range(1, 5):
-		for frame in 30:
+		for frame in 45:
 			var hp := foe.hp
 			game.step(FRAME, Vector2.ZERO, true, false, false)
 			if game.attack_count == expected_attack:
 				steps.append(game.hero.punch_step)
+				if expected_attack > 1:
+					intervals.append(frame + 1)
 				_expect(foe.hp == hp - 15, "each regular punch does the usual damage")
 				break
+	_expect(intervals == [21, 24, 39], "ground punch intervals in ticks at 60 Hz (got %s)" % [intervals])
 	_expect(steps == [0, 1, 2, 0], "repeated punch requests cycle left, right, hook, left on confirmed hits")
+
+
+func _test_spin_launch() -> void:
+	var game := Combat.new()
+	var foe := _ready_target(game)
+	_tap_punch(game)
+	_wait_frames(game, 20)
+	_tap_punch(game)
+	_wait_frames(game, 23)
+	var start := foe.pos
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(game.hero.spin_kick and foe.hp == 46, "two connected ground punches earn the 24 damage spin")
+	_expect(foe.pose == "launched" and foe.pos == start, "the target stays in place through windup")
+	_wait_frames(game, 28)
+	_expect(foe.pose == "launched" and absf(foe.pos.x - start.x - 134.0) < 0.1, "spin launches the light foe to its landing spot")
+	_wait_frames(game, 16)
+	_expect(foe.pose != "launched", "the surviving foe gets up")
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(not game.hero.spin_kick, "held K does not repeat the spinning finisher")
+
+
+func _test_spin_conditions() -> void:
+	for scenario in ["miss", "blocked", "hurt", "timeout", "team", "jump", "air_opener", "heavy", "elite", "lethal", "edge"]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		if scenario == "air_opener":
+			game.step(FRAME, Vector2.ZERO, true, false, true)
+		else:
+			_tap_punch(game)
+		_wait_frames(game, 20)
+		if scenario == "miss":
+			foe.pos.y = 670
+		elif scenario == "blocked":
+			foe._style = "patrol"
+			foe.pose = "idle"
+			foe._recovery = 0.0
+		_tap_punch(game)
+		if scenario == "blocked":
+			_expect(foe.block_time > 0.0, "the guard blocked the second punch")
+			foe._riposte_pending = false
+			foe._recovery = 10.0
+		if scenario == "hurt":
+			game.station.projectiles.append({"pos": game.hero.pos, "direction": 1, "remaining": Station.BOX_RANGE})
+		_wait_frames(game, 40 if scenario == "timeout" else 23)
+		if scenario == "team":
+			foe.elite = true
+			foe.hp = Combat.TEAM_DAMAGE + 100
+			game.energy = Combat.ENERGY_BAR
+			_expect(game.call_team(), "team attack starts after JJ")
+			_wait_frames(game, roundi(Combat.TEAM_DURATION / FRAME))
+			_expect(game.team_time < 0.0 and foe in game.enemies, "target survives the cinematic")
+		foe.pos = game.hero.pos + Vector2(70, 0)
+		if scenario == "heavy":
+			foe.kind = 2
+			foe._style = "heavy"
+		elif scenario == "elite":
+			foe.elite = true
+		elif scenario == "lethal":
+			foe.hp = 24
+		elif scenario == "edge":
+			game.hero.pos.x = game.station.enemy_right - 90
+			foe.pos.x = game.station.enemy_right - 20
+		var before := foe.pos.x
+		game.step(FRAME, Vector2.ZERO, false, true, scenario == "jump")
+		var spin: bool = scenario in ["heavy", "elite", "lethal", "edge"]
+		_expect(game.hero.pose == "kick" and game.hero.spin_kick == spin, "JJK branch after " + scenario)
+		_expect(game.hero.air_kick == (scenario == "jump"), "air kick only on jump after " + scenario)
+		if scenario == "lethal":
+			_expect(foe.pose == "defeated" and foe not in game.enemies and foe.pos.x == before, "one defeat without a second launch")
+		elif scenario == "edge":
+			_wait_frames(game, 30)
+			_expect(is_equal_approx(foe.pos.x, game.station.enemy_right), "flight stops at arena edge")
+		else:
+			_expect(foe.pose != "launched", "no launch after " + scenario)
+
+
+func _test_kick_intervals() -> void:
+	for outcome in ["hit", "miss", "block", "air"]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		var ticks := 51
+		match outcome:
+			"hit":
+				ticks = 45
+			"miss":
+				foe.pos.y = 670.0
+			"block":
+				foe = Combat.Fighter.new(foe.pos, 100, Station.PATROL_KIND, -1, "patrol")
+				game.enemies[0] = foe
+			"air":
+				ticks = 26
+		game.step(FRAME, Vector2.ZERO, false, true, outcome == "air")
+		_expect(game.hero.pose == "kick" and game.kick_connected == (outcome in ["hit", "air"]),
+			"kick contact matches %s" % outcome)
+		if outcome == "block":
+			_expect(foe.block_time > 0.0, "the patrol blocks the kick")
+			# Isolate kick recovery from the patrol's counterattack.
+			foe.pos.y = 670.0
+		_wait_frames(game, ticks - 2)
+		_tap_punch(game)
+		_expect(game.attack_count == 1, "%s kick still recovering before tick %d" % [outcome, ticks])
+		_tap_punch(game)
+		_expect(game.attack_count == 2, "%s kick permits a punch at tick %d" % [outcome, ticks])
+		_expect(game.hero.punch_step == (1 if outcome == "hit" else 0), "KJ requires a ground hit after " + outcome)
 
 
 func _test_tap_chain() -> void:
@@ -48,16 +408,16 @@ func _test_tap_chain() -> void:
 		_tap_punch(game)
 		_expect(game.hero.punch_step == step and foe.hp == hp - 15,
 			"separate J taps connect as combo step %d" % (step + 1))
-		_wait_frames(game, 18)
+		_wait_frames(game, 24)
 
 
 func _test_charged_punch() -> void:
 	var game := Combat.new()
 	var foe := _ready_target(game)
 	_tap_punch(game)
-	_wait_frames(game, 18)
+	_wait_frames(game, 20)
 	_tap_punch(game)
-	_wait_frames(game, 18)
+	_wait_frames(game, 23)
 
 	foe.pos = game.hero.pos + Vector2(85, 51)
 	var start_x := foe.pos.x
@@ -69,12 +429,12 @@ func _test_charged_punch() -> void:
 
 	_wait_frames(game, 18)
 	_tap_punch(game)
-	_expect(game.attack_count == 3, "the charged punch needs more recovery than a regular punch")
+	_expect(game.attack_count == 3, "the charged punch is still recovering after 19 ticks")
 	_wait_frames(game, 6)
 	foe.pos = game.hero.pos + Vector2(55, 0)
 	_tap_punch(game)
 	_expect(foe.hp == 10 and game.hero.punch_step == 0,
-		"the next regular punch starts on the left after kick-length recovery")
+		"the next regular punch starts on the left after charged punch recovery")
 
 
 func _test_charged_dash() -> void:
@@ -129,17 +489,28 @@ func _test_charged_dash_miss() -> void:
 		"the dash travels 210 pixels when the foe is outside its lane and finishes with one whiff")
 
 
-func _test_charged_dash_at_gate() -> void:
+func _test_charged_dash_at_edges() -> void:
+	for direction: int in [-1, 1]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		var edge := game.station.hero_left() if direction < 0 else game.station.forward_limit()
+		game.hero.pos.x = edge - direction * 50.0
+		game.hero.facing = direction
+		foe.pos = game.hero.pos - Vector2(direction * 170, 0)
+		foe._pose_time = 10.0
+		game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
+		_wait_frames(game, 12)
+		_expect(is_equal_approx(game.hero.pos.x, edge) and not game.dashing and game.attack_count == 1 and foe.hp == 100,
+			"the dash stops at either arena edge and resolves a single punch")
+
 	var game := Combat.new()
 	var foe := _ready_target(game)
-	var gate := game.station.forward_limit()
-	game.hero.pos.x = gate - 50.0
-	foe.pos = game.hero.pos + Vector2(170, 0)
+	foe.pos = game.hero.pos + Vector2(330, 0)
 	foe._pose_time = 10.0
 	game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
 	_wait_frames(game, 12)
-	_expect(game.hero.pos.x == gate and not game.dashing and game.attack_count == 1 and foe.hp == 55,
-		"the dash finishes at the closed gate and strikes a foe within 125 pixels")
+	_expect(not game.dashing and game.attack_count == 1 and foe.hp == 55,
+		"the punch still hits within 125 pixels after a full dash")
 
 
 func _test_charged_dash_interruptions() -> void:
@@ -204,7 +575,7 @@ func _test_miss_and_block() -> void:
 		var game := Combat.new()
 		var foe := _ready_target(game)
 		_tap_punch(game)
-		_wait_frames(game, 18)
+		_wait_frames(game, 20)
 
 		var original_pos := foe.pos
 		if block:
@@ -223,29 +594,113 @@ func _test_miss_and_block() -> void:
 			_expect(foe.hp == hp and game.hero.punch_step == 1, "the right punch can miss")
 			foe.pos = original_pos
 
-		_wait_frames(game, 18)
+		_wait_frames(game, 22)
 		_tap_punch(game)
-		_expect(game.hero.punch_step == 0, "the next punch after a miss or a block starts on the left")
+		_expect(game.attack_count == 2, "a missed or blocked cross still requires all 24 ticks")
+		_tap_punch(game)
+		_expect(game.attack_count == 3 and game.hero.punch_step == 0, "the next punch after a miss or a block starts on the left")
+
+
+func _test_kick_opener() -> void:
+	for ticks in [45, 59, 60]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		var start := foe.pos.x
+		game.step(FRAME, Vector2.ZERO, false, true, false)
+		_expect(foe.hp == 76 and is_equal_approx(foe.pos.x - start, 62.0), "opening K keeps its knockback")
+		_wait_frames(game, ticks - 1)
+		_tap_punch(game)
+		_expect(foe.hp == 61 and game.hero.punch_step == (1 if ticks < 60 else 0),
+			"KJ cross window at tick %d" % ticks)
+		_wait_frames(game, 23)
+		_tap_punch(game)
+		_expect(game.hero.punch_step == (0 if ticks < 60 else 1), "KJ ends its chain at tick %d" % ticks)
+
+
+func _test_jump_breaks_kick() -> void:
+	var game := Combat.new()
+	_ready_target(game)
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_wait_frames(game, 13)
+	game.step(FRAME, Vector2.ZERO, false, false, true)
+	_expect(game.hero.height > 0.0, "jump starts during kick recovery")
+	_wait_frames(game, 43)
+	_tap_punch(game)
+	_expect(game.hero.ground_punch_facing != 0 and game.hero.punch_step == 0, "jump breaks KJ even after landing")
+
+
+func _test_knee_hook() -> void:
+	var game := Combat.new()
+	var foe := _ready_target(game)
+	_tap_punch(game)
+	_wait_frames(game, 20)
+	var start := foe.pos.x
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(foe.hp == 61 and is_equal_approx(foe.pos.x - start, 10.0), "JK deals 24 with short knockback")
+	_wait_frames(game, 43)
+	_tap_punch(game)
+	_expect(game.attack_count == 2, "knee recovery lasts 45 ticks")
+	_tap_punch(game)
+	_expect(game.hero.punch_step == 2 and foe.hp == 46, "JKJ ends with a hook")
+
+
+func _test_knee_knockback() -> void:
+	for kind in [1, 2, Station.LOADER_KIND]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		_tap_punch(game)
+		_wait_frames(game, 20)
+		foe.kind = kind
+		foe.elite = kind == 1
+		var start := foe.pos.x
+		game.step(FRAME, Vector2.ZERO, false, true, false)
+		_expect(game.hero.knee_kick and is_equal_approx(foe.pos.x - start, 62.0),
+			"knee keeps normal kick push against elites, heavy foes and machines (kind %d)" % kind)
+
+
+func _test_knee_spin() -> void:
+	for opener in ["J", "K"]:
+		for outcome in ["hit", "miss", "block", "hurt", "timeout", "repeat", "air"]:
+			var game := Combat.new()
+			var foe := _ready_target(game)
+			game.step(FRAME, Vector2.ZERO, opener == "J", opener == "K", false)
+			_wait_frames(game, 20 if opener == "J" else 44)
+			if outcome == "miss":
+				foe.pos.y = 670.0
+			elif outcome == "block":
+				foe._style = "patrol"
+				foe.pose = "idle"
+				foe._recovery = 0.0
+			var hp := foe.hp
+			game.step(FRAME, Vector2.ZERO, false, true, false, -1.0, false, false, outcome == "repeat")
+			_expect(game.hero.knee_kick == (outcome != "repeat"), opener + "K knee after " + outcome)
+			var connected: bool = outcome not in ["miss", "block"]
+			_expect(foe.hp == hp - (24 if connected else 0), opener + "K damage after " + outcome)
+			if outcome == "block":
+				_expect(foe.block_time > 0.0, "patrol blocks knee")
+				foe._riposte_pending = false
+				foe._recovery = 10.0
+			elif outcome == "hurt":
+				game.station.projectiles.append({"pos": game.hero.pos, "direction": 1, "remaining": Station.BOX_RANGE})
+			_wait_frames(game, 59 if outcome == "timeout" else (44 if connected else 50))
+			foe.pos = game.hero.pos + Vector2(70, 0)
+			game.step(FRAME, Vector2.ZERO, false, true, outcome == "air")
+			_expect(game.attack_count == 3 and not game.hero.knee_kick and game.hero.spin_kick == (outcome == "hit"),
+				opener + "KK spin after " + outcome)
+			_expect((foe.pose == "launched") == (outcome == "hit"), opener + "KK launch after " + outcome)
 
 
 func _test_interruptions() -> void:
-	for interruption in ["kick", "hurt", "timeout"]:
+	for interruption in ["hurt", "timeout"]:
 		var game := Combat.new()
 		var foe := _ready_target(game)
 		_tap_punch(game)
 		match interruption:
-			"kick":
-				_wait_frames(game, 16)
-				game.step(FRAME, Vector2.ZERO, false, true, false)
-				_expect(game.hero.pose == "kick" and foe.hp == 61, "K still lands its usual damage")
-				_wait_frames(game, 26)
-				# Close the gap after the kick's knockback.
-				foe.pos = game.hero.pos + Vector2(55, 0)
 			"hurt":
 				game.station.projectiles.append({
 					"pos": game.hero.pos, "direction": 1, "remaining": Station.BOX_RANGE,
 				})
-				_wait_frames(game, 18)
+				_wait_frames(game, 20)
 				_expect(game.hero.hp < game.hero.max_hp, "a real hit interrupted the combo")
 			"timeout":
 				_wait_frames(game, 44)

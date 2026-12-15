@@ -34,6 +34,8 @@ func _run() -> void:
 	Input.action_press("kick")
 	for frame in 1200:
 		await physics_frame
+		if not game.enemies.is_empty() and game.enemies[0].pos.x - game.hero.pos.x <= 110.0:
+			Input.action_release("east")
 		if game.station.cleared > 0 or game.state != "fight":
 			break
 	Input.action_release("east")

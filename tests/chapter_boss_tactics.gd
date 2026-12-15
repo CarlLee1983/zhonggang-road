@@ -2,10 +2,11 @@ extends RefCounted
 
 
 static func inputs(game, range_limit := 157.0, lane_limit := 47.0) -> Array:
-	var battle = game.chapter_boss
+	var battle = game.market if game.market != null else game.chapter_boss
 	var feet: Vector2 = game.hero.pos
 	if battle.phase in ["warn", "active"]:
-		var safe := _safe_boss_position(feet, battle.danger_zones())
+		var zones: Array = [battle.zone] if game.market != null else battle.danger_zones()
+		var safe := _safe_boss_position(feet, zones)
 		var avoid := safe - feet
 		var move := Vector2(signf(avoid.x) if absf(avoid.x) > 3.0 else 0.0,
 			signf(avoid.y) if absf(avoid.y) > 3.0 else 0.0)

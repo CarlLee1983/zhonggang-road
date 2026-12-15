@@ -132,14 +132,11 @@ func _play(main: Node) -> bool:
 	await physics_frame
 	await physics_frame
 	_key(KEY_P, false)
-	_key(KEY_K, true)
+	# With a full-width arena, holding right can carry the hero past the target.
+	await _fight(game, false)
+	if not _expect(game.state == "clear" and game.station.cleared == 7, "fighting clears all seven station waves"):
+		return false
 	_key(KEY_RIGHT, true)
-	for i in 2600:
-		await physics_frame
-		if game.state in ["clear", "lost"]:
-			break
-	_expect(game.state == "clear" and game.station.cleared == 7, "held kick and right clear all seven station waves")
-	_key(KEY_K, false)
 	for i in 300:
 		await physics_frame
 		if game.stage == 1:
@@ -235,7 +232,7 @@ func _play(main: Node) -> bool:
 	_key(KEY_D, false)
 	for i in 3:
 		await physics_frame
-	main.impact = 0.16
+	main.hit_stop = 0.033
 	_key(KEY_SPACE, true)
 	await physics_frame
 	_key(KEY_SPACE, false)
@@ -245,7 +242,7 @@ func _play(main: Node) -> bool:
 	_key(KEY_K, true)
 	for i in 14:
 		await physics_frame
-	main.impact = 0.16
+	main.hit_stop = 0.033
 	_key(KEY_J, true)
 	await physics_frame
 	_key(KEY_J, false)
@@ -338,7 +335,7 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 			offset.y < -30, offset.y > 30,
 			not dodge and not approach and absf(offset.y) < 48, dodge,
 		]
-		if game.museum != null or game.executive != null or game.chapter_boss != null:
+		if game.market != null or game.museum != null or game.executive != null or game.chapter_boss != null:
 			var inputs: Array
 			if game.museum != null:
 				inputs = MuseumTactics.inputs(game)

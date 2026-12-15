@@ -102,6 +102,27 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		BossVfx.draw(canvas, HumanFx.SHEET, feet + socket * Vector2(foe.facing, 1), fx, foe.facing)
 
 
+static func spin_launch(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter) -> void:
+	var flight := foe.launch_progress
+	var age := Combat.SPIN_DOWN_TIME - foe._pose_time
+	var landed := age - Combat.SPIN_LAUNCH_DELAY - Combat.SPIN_FLIGHT_TIME
+	var peak := 156.0 if foe.thrown else 65.0
+	var lift := 4.0 * peak * flight * (1.0 - flight)
+	# One step on the input frame, then four ticks of hit-stop before the boot extends.
+	var contact := foe.thrown or age + 0.00001 >= 3.0 / 60.0
+	var frame := 13 if flight < 2.0 / 22.0 else 14
+	if not contact:
+		frame = 0
+	if landed >= -0.00001:
+		frame = 15
+		lift = 8.0 * sin(PI * clampf(landed * 60.0 / 7.0, 0.0, 1.0))
+		BossVfx.draw(canvas, CONTACT, feet, 4 + clampi(floori(landed * 20.0), 0, 3), -foe.facing)
+	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 49.0 - lift * 0.22, Color("15112699"))
+	var tint := Color("ffb9a2") if contact and age < Combat.SPIN_LAUNCH_DELAY else Color.WHITE
+	_body(canvas, feet - Vector2(0, lift), foe.facing, _sheet(foe.kind, foe._style), frame, tint)
+
+
 static func defeat(canvas: CanvasItem, feet: Vector2, kind: int, style: String, away: int, age: float) -> void:
 	var sheet := _sheet(kind, style)
 	var big := kind == 2

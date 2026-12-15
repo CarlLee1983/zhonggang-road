@@ -384,9 +384,11 @@ func _check_cargo_jump(scene: Node2D, game: Combat, facing: int, forward_depth: 
 	game.hero.pos = hero_pos
 	game.hero.facing = -facing if pose == "kick" else facing
 	game.hero.pose = pose
-	game.hero._pose_time = Combat.KICK_POSE_TIME if pose == "kick" else 0.0
+	game.hero._pose_time = 0.0
 	# The lower jump still overlaps the box on screen in the next lane.
 	game.hero.height = 41.0 if forward_depth <= Station.BOX_LANE else 28.0
+	if pose == "kick":
+		game._hero_attack(true, false)
 	game.station.projectiles.assign([box])
 	var health := game.hero.hp
 	game._step_station_projectiles(DT)

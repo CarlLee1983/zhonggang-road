@@ -7,6 +7,8 @@ const MuseumBoss = preload("res://museum_boss.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const ChapterBoss = preload("res://chapter_boss.gd")
 
+enum GroundChain { NONE, JAB, CROSS, KICK, KNEE }
+
 const ENERGY_BAR := 8
 const TEAM_IMPACT := 1.65
 const TEAM_DURATION := 2.5
@@ -15,9 +17,22 @@ const BOSS_STUN_DURATION := 3.0
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
 const HERO_BASE_HP: int = 100
+const GROUND_PUNCH_INTERVALS := [0.35, 0.40, 0.65]
+const GROUND_KICK_HIT_INTERVAL := 0.75
+const GROUND_KICK_MISS_INTERVAL := 0.85
+const KICK_CHAIN_TIME := GROUND_KICK_HIT_INTERVAL + 0.25
 const PUNCH_CHAIN_TIME := 0.60
 const PUNCH_POSE_TIME := 0.17
 const KICK_POSE_TIME := 0.23
+const GRAB_TIME := 1.6
+const GUARD_FLASH_TIME := 0.15
+const DODGE_TIME := 0.25
+const THROW_TIME := 0.35
+const SPIN_LAUNCH_DISTANCE := 134.0
+const SPIN_DOWN_TIME := 0.60
+const SPIN_FLIGHT_TIME := 22.0 / 60.0
+# The hit freezes four ticks. The remaining wind-up and recoil precede flight.
+const SPIN_LAUNCH_DELAY := 6.0 / 60.0
 const PUNCH_CHARGE_SPEED_SCALE := 0.4
 const PUNCH_DASH_DISTANCE := 210.0
 const PUNCH_DASH_SPEED := 1400.0
@@ -26,6 +41,7 @@ const CHARGED_PUNCH_LANE := 51.0
 const WALK_CYCLE_DISTANCE := 172.5
 const WALK_BLEND_SPEED := 9.0
 const ARRIVAL_SPACING := 1.2
+const FRONT_CLEARANCE := 120.0
 const WAVE_CASH := 60
 const ELITE_CASH := 50
 const WAVE_HEAL := 5
@@ -63,7 +79,18 @@ const LOCAL_ROLES := {
 	"container": {"speed": 138.0, "trigger": 168.0, "lane": 42.0, "reach": 258.0, "warn": 0.9, "rest": 1.9, "damage": 16},
 }
 
+class Controls extends RefCounted:
+	var dash_direction: int = 0
+	var grab_pressed := false
+	var guard_held := false
+	var guard_pressed := false
+	var punch_pressed := false
+	var kick_pressed := false
+
+
 class Fighter extends RefCounted:
+	var dodge_direction := Vector2.ZERO
+	var grab_facing := 0
 	var pos: Vector2
 	var hp: int
 	var max_hp: int
@@ -71,7 +98,20 @@ class Fighter extends RefCounted:
 	var facing: int
 	var pose: String = "idle"
 	var punch_step := 0
+	var ground_punch_facing := 0
+	var air_punch_facing := 0
+	var kick_facing := 0
+	var air_kick := false
+	var spin_kick := false
+	var knee_kick := false
+	var launch_start := Vector2.ZERO
+	var launch_distance := SPIN_LAUNCH_DISTANCE
+	var thrown := false
+	var launch_progress: float:
+		get:
+			return clampf((SPIN_DOWN_TIME - _pose_time - SPIN_LAUNCH_DELAY) / SPIN_FLIGHT_TIME, 0.0, 1.0)
 	var walk_phase := 0.0
+	var walk_distance := 0.0
 	var walk_weight := 0.0
 	var pose_progress: float:
 		get:
@@ -79,6 +119,10 @@ class Fighter extends RefCounted:
 				return clampf(1.0 - _pose_time / PUNCH_POSE_TIME, 0.0, 1.0)
 			if pose == "kick":
 				return clampf(1.0 - _pose_time / KICK_POSE_TIME, 0.0, 1.0)
+			if pose == "dodge":
+				return clampf(1.0 - _pose_time / DODGE_TIME, 0.0, 1.0)
+			if pose == "throw":
+				return clampf(1.0 - _pose_time / THROW_TIME, 0.0, 1.0)
 			return 0.0
 	var height: float = 0.0
 	var invuln: float = 0.0
@@ -112,11 +156,22 @@ class Fighter extends RefCounted:
 	func has_armor() -> bool:
 		return (_style == "heavy" and pose == "punch") or pose == "quake"
 
+
+	func is_light() -> bool:
+		return kind == 1 and not elite and _style not in ["heavy", "kingpin"]
+
 var market: MarketBoss
 var museum: MuseumBoss
 var executive: ExecutiveBoss
 var chapter_boss: ChapterBoss
 var hero: Fighter
+var grabbed: Fighter
+var grab_remaining := 0.0
+var guard_flash := 0.0
+var perfect_guard := false
+var counter_time := 0.0
+var _perfect_time := 0.0
+var _dodge_cooldown := 0.0
 var enemies: Array[Fighter] = []
 var stage: int
 var station: Station
@@ -148,7 +203,9 @@ var boss_assisted := false
 var _meal_chapter := 0
 var _snack_chapter := 0
 var _jump_velocity: float
-var _punch_chain_time := 0.0
+# A damaging hit opens the window. Air punches can continue JJJ without enabling ground finishers.
+var _chain_time := 0.0
+var _ground_chain := GroundChain.NONE
 var _punch_dash_remaining := 0.0
 var dashing: bool:
 	get:
@@ -184,6 +241,7 @@ func reset() -> void:
 
 
 func _load_encounter(street_retry := false) -> void:
+	_clear_specials()
 	var stop: Dictionary = Route.STOPS[stage]
 	state = "rest" if stop.type == "rest" else "fight"
 	enemies.clear()
@@ -202,9 +260,16 @@ func _load_encounter(street_retry := false) -> void:
 	hero._pose_time = 0.0
 	hero._recovery = 0.0
 	hero.punch_step = 0
+	hero.ground_punch_facing = 0
+	hero.air_punch_facing = 0
+	hero.kick_facing = 0
+	hero.air_kick = false
+	hero.spin_kick = false
+	hero.knee_kick = false
 	hero.walk_phase = 0.0
+	hero.walk_distance = 0.0
 	hero.walk_weight = 0.0
-	_punch_chain_time = 0.0
+	_chain_time = 0.0
 	_punch_dash_remaining = 0.0
 	_jump_velocity = 0.0
 
@@ -230,11 +295,13 @@ func _load_encounter(street_retry := false) -> void:
 
 
 func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
-		visible_left: float = -1.0, charged: bool = false, charging: bool = false) -> void:
+		visible_left: float = -1.0, charged: bool = false, charging: bool = false,
+		repeat_kick: bool = false, controls: Controls = null) -> void:
 	if dt <= 0.0 or state == "lost" or state == "won":
 		return
 	if not started:
-		if move == Vector2.ZERO and not punch and not kick and not jump:
+		if move == Vector2.ZERO and not punch and not kick and not jump \
+				and (controls == null or not (controls.grab_pressed or controls.guard_held or controls.dash_direction != 0)):
 			return
 		started = true
 
@@ -249,16 +316,20 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		punch = false
 		kick = false
 		jump = false
+		controls = null
 	var before_x := hero.pos.x
 	var movement := move.limit_length()
 	if charging:
 		movement *= PUNCH_CHARGE_SPEED_SCALE
 	if dt > 0.0:
-		_step_hero(dt, movement, punch, kick, jump, charged)
+		_step_hero(dt, movement, punch, kick, jump, charged, repeat_kick, controls)
 	if station != null:
 		station.tick(dt, before_x, hero.pos.x)
-		var left := Station.camera_target(hero.pos.x, station.world_right) if visible_left < 0 else visible_left
-		_step_station(dt, left)
+		var fighting := station.active
+		_step_station(dt, visible_left)
+		# The final blow may land beyond the exit. Settle the wave before leaving.
+		if fighting:
+			return
 	if state == "clear" or state == "rest":
 		var exit_x := station.exit_x if station != null else EXIT_X
 		if hero.pos.x >= exit_x and move.x > 0.0:
@@ -283,7 +354,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 
 	if enemies.is_empty():
 		_end_team()
-		_punch_chain_time = 0.0
+		_chain_time = 0.0
 		if Route.STOPS[stage].type == "boss":
 			cash += 300
 			hero.hp = mini(hero.max_hp, hero.hp + 30)
@@ -428,6 +499,8 @@ func call_team() -> bool:
 	if not can_call_team():
 		return false
 	energy -= ENERGY_BAR
+	_clear_specials()
+	_chain_time = 0.0
 	_punch_dash_remaining = 0.0
 	boss_stun = 0.0
 	team_time = 0.0
@@ -490,21 +563,58 @@ func _team_impact() -> void:
 		_remove_defeated(index)
 
 
+# Ground attack intervals include the ticks when hit-stop freezes the fighters.
+func tick_ground_attack_interval(dt: float) -> void:
+	hero._recovery = maxf(0.0, hero._recovery - dt)
+
+
 func can_attack() -> bool:
-	return team_time < 0.0 and state != "rest" and hero._pose_time == 0 and hero._recovery == 0
+	return grabbed == null and team_time < 0.0 and state != "rest" and hero._pose_time == 0 and is_zero_approx(hero._recovery)
 
 
 func can_jump() -> bool:
-	return team_time < 0.0 and hero.height == 0 and hero._pose_time == 0
+	return grabbed == null and team_time < 0.0 and hero.height == 0 and hero._pose_time == 0
 
 
-func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, charged: bool = false) -> void:
+func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
+		charged: bool = false, repeat_kick: bool = false, controls: Controls = null) -> void:
 	_tick_fighter(hero, dt)
-	_punch_chain_time = maxf(0.0, _punch_chain_time - dt)
+	_chain_time = maxf(0.0, _chain_time - dt)
+	guard_flash = maxf(0.0, guard_flash - dt)
+	if is_zero_approx(guard_flash):
+		perfect_guard = false
+	counter_time = maxf(0.0, counter_time - dt)
+	_perfect_time = maxf(0.0, _perfect_time - dt)
+	_dodge_cooldown = maxf(0.0, _dodge_cooldown - dt)
+	if grabbed != null:
+		grab_remaining -= dt
+		if grab_remaining <= 1e-9 or grabbed.hp <= 0 or not enemies.has(grabbed):
+			_release_grab()
+		elif controls != null and (controls.grab_pressed or controls.punch_pressed or controls.kick_pressed):
+			_finish_grab(move, controls)
+		return
+	if hero.pose == "throw" and hero._pose_time > 0.0:
+		return
+	hero.grab_facing = 0
+	if hero.pose == "dodge" and hero._pose_time > 1e-9:
+		_step_dodge(minf(dt, hero._pose_time))
+		return
+	if controls != null and hero.height == 0.0 and can_attack() and not dashing:
+		if counter_time > 0.0 and (controls.punch_pressed or controls.kick_pressed):
+			counter_time = 0.0
+			_hero_attack(controls.kick_pressed, false)
+			return
+		if controls.grab_pressed and _try_grab():
+			counter_time = 0.0
+			return
+		if _defend(controls, dt):
+			return
 	if hero.pose in ["hurt", "knocked_down"] and hero._pose_time > 0.0:
 		move = Vector2.ZERO
 
 	if jump and not dashing and can_jump():
+		if _ground_chain in [GroundChain.KICK, GroundChain.KNEE]:
+			_chain_time = 0.0
 		_jump_velocity = 475.0
 	if hero.height > 0.0 or _jump_velocity > 0.0:
 		hero.height = maxf(0.0, hero.height + _jump_velocity * dt)
@@ -513,7 +623,9 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, c
 	if not dashing and absf(move.x) > 0.01:
 		hero.facing = 1 if move.x > 0.0 else -1
 	if charged and punch and not kick and not dashing and can_attack():
-		_punch_chain_time = 0.0
+		_chain_time = 0.0
+		hero.ground_punch_facing = 0
+		hero.air_punch_facing = 0
 		_punch_dash_remaining = PUNCH_DASH_DISTANCE
 	if dashing:
 		_step_punch_dash(dt)
@@ -526,7 +638,10 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, c
 	hero.pos = next
 	var ground_moving := hero.height == 0.0 and distance > 0.0
 	hero.walk_weight = move_toward(hero.walk_weight, 1.0 if ground_moving else 0.0, WALK_BLEND_SPEED * dt)
+	if hero.walk_weight == 0.0:
+		hero.walk_distance = 0.0
 	if ground_moving:
+		hero.walk_distance += distance
 		hero.walk_phase = fposmod(hero.walk_phase + distance * TAU / WALK_CYCLE_DISTANCE, TAU)
 
 	if hero._pose_time == 0.0:
@@ -534,7 +649,114 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool, c
 		if hero.height > 0.0:
 			hero.pose = "jump"
 		if can_attack() and (punch or kick):
-			_hero_attack(kick, false)
+			_hero_attack(kick, false, repeat_kick)
+
+
+func _clear_specials() -> void:
+	_release_grab()
+	guard_flash = 0.0
+	perfect_guard = false
+	counter_time = 0.0
+	_perfect_time = 0.0
+	_dodge_cooldown = 0.0
+	hero.dodge_direction = Vector2.ZERO
+	hero.grab_facing = 0
+	if hero.pose == "dodge":
+		hero.invuln = 0.0
+	if hero.pose in ["guard", "dodge", "throw"]:
+		hero.pose = "idle"
+		hero._pose_time = 0.0
+
+
+func _defend(controls: Controls, dt: float) -> bool:
+	if controls.guard_held or controls.guard_pressed:
+		if hero.pose != "guard":
+			_perfect_time = 0.15 if controls.guard_pressed else 0.0
+		hero.pose = "guard"
+	elif controls.dash_direction != 0 and _dodge_cooldown <= 1e-9:
+		hero.pose = "dodge"
+		hero._pose_time = DODGE_TIME
+		hero.invuln = maxf(hero.invuln, DODGE_TIME)
+		hero.dodge_direction = Vector2(signi(controls.dash_direction), 0)
+		_dodge_cooldown = 0.55
+		_step_dodge(minf(dt, DODGE_TIME))
+	else:
+		return false
+	_chain_time = 0.0
+	hero.walk_weight = 0.0
+	return true
+
+
+func _step_dodge(dt: float) -> void:
+	hero.pos = _hero_destination(hero.pos + hero.dodge_direction * 680.0 * dt)
+
+
+func _try_grab() -> bool:
+	var nearest := INF
+	for enemy: Fighter in enemies:
+		if not enemy.is_light() or enemy.hp <= 0 or enemy.pose in ["launched", "knocked_down"]:
+			continue
+		var offset := enemy.pos - hero.pos
+		var forward := offset.x * hero.facing
+		if forward < 0.0 or forward > 95.0 or absf(offset.y) > 42.0:
+			continue
+		if offset.length_squared() < nearest:
+			nearest = offset.length_squared()
+			grabbed = enemy
+	if grabbed == null:
+		return false
+	_chain_time = 0.0
+	grab_remaining = GRAB_TIME
+	hero.pose = "grab"
+	hero.grab_facing = hero.facing
+	hero.walk_weight = 0.0
+	grabbed.pose = "hurt"
+	grabbed.facing = -hero.facing
+	grabbed._pose_time = 0.0
+	grabbed.rush_return = false
+	grabbed._riposte_pending = false
+	grabbed.block_time = 0.0
+	var feet := hero.pos + Vector2(hero.facing * 65.0, 0)
+	grabbed.pos = _enemy_bounds(feet) if station != null else _bounds(feet)
+	return true
+
+
+func _finish_grab(move: Vector2, controls: Controls) -> void:
+	var target := grabbed
+	var throwing := controls.grab_pressed
+	_release_grab(throwing)
+	var knee := not throwing and controls.punch_pressed
+	if throwing and move.x * hero.grab_facing < 0.0:
+		hero.facing = -hero.grab_facing
+	attack_count += 1
+	kick_connected = not throwing
+	hero.kick_facing = hero.facing if not throwing else 0
+	hero.spin_kick = false
+	hero.air_kick = false
+	hero.knee_kick = knee
+	hero.pose = "throw" if throwing else "kick"
+	hero._pose_time = THROW_TIME if throwing else KICK_POSE_TIME
+	hero._recovery = THROW_TIME if throwing else GROUND_KICK_HIT_INTERVAL
+	var base_damage := 30 if throwing else (15 if knee else 24)
+	var damage := roundi((base_damage + attack_bonus) * supply_attack_scale)
+	_receive_hit(target, damage, 10.0 if knee else 0.0, hero.facing, 0.0)
+	if not knee:
+		_launch(target, throwing)
+	energy = mini(2 * ENERGY_BAR, energy + 1)
+	_remove_defeated(enemies.find(target))
+
+
+func _release_grab(throwing := false) -> void:
+	if grabbed == null:
+		return
+	if not throwing:
+		hero.grab_facing = 0
+	if grabbed.hp > 0:
+		grabbed.pose = "idle"
+	grabbed = null
+	grab_remaining = 0.0
+	if hero.pose == "grab":
+		hero.pose = "idle"
 
 
 func _hero_destination(feet: Vector2) -> Vector2:
@@ -546,7 +768,6 @@ func _hero_destination(feet: Vector2) -> Vector2:
 			var barrier := enemy.pos.x + enemy.facing * 42.0
 			if (hero.pos.x - barrier) * enemy.facing >= 0.0 and (next.x - barrier) * enemy.facing < 0.0:
 				next.x = barrier
-		next.x = minf(next.x, station.forward_limit())
 	return next
 
 
@@ -570,22 +791,41 @@ func _step_punch_dash(dt: float) -> void:
 	hero._pose_time = PUNCH_POSE_TIME
 
 
-func _hero_attack(kick: bool, charged: bool) -> void:
+func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false) -> void:
 	attack_count += 1
 	kick_connected = false
+	hero.kick_facing = hero.facing if kick else 0
+	hero.air_kick = kick and hero.height > 0.0
+	var chain := _ground_chain if hero.height == 0.0 and not is_zero_approx(_chain_time) else GroundChain.NONE
+	hero.spin_kick = kick and not repeat_kick and chain in [GroundChain.CROSS, GroundChain.KNEE]
+	hero.knee_kick = kick and not repeat_kick and chain in [GroundChain.JAB, GroundChain.KICK]
 	hero.pose = "kick" if kick else "punch"
 	hero._pose_time = KICK_POSE_TIME if kick else PUNCH_POSE_TIME
 	var heavy_attack := kick or charged
-	hero._recovery = 0.42 if heavy_attack else 0.26
 	var attack_range := 125.0 if charged else (165.0 if kick else 145.0)
 	var lane := CHARGED_PUNCH_LANE if heavy_attack else 42.0
 	var base_damage := 45 if charged else (24 if kick else 15)
 	var damage := roundi((base_damage + attack_bonus) * supply_attack_scale)
-	if charged:
+	if charged or (not kick and chain == GroundChain.KICK):
 		hero.punch_step = 1
+	elif chain == GroundChain.KNEE and not kick:
+		hero.punch_step = 2
 	elif not kick:
-		hero.punch_step = (hero.punch_step + 1) % 3 if _punch_chain_time > 0.0 else 0
-	_punch_chain_time = 0.0
+		hero.punch_step = (hero.punch_step + 1) % 3 if _chain_time > 0.0 else 0
+	# Keep the drawing aimed through hit-stop, even if movement reverses on contact.
+	hero.ground_punch_facing = hero.facing if not heavy_attack and hero.height == 0.0 else 0
+	hero.air_punch_facing = hero.facing if not heavy_attack and hero.height > 0.0 else 0
+	_ground_chain = GroundChain.NONE
+	if hero.knee_kick:
+		_ground_chain = GroundChain.KNEE
+	elif kick and not hero.air_kick and not repeat_kick and not hero.spin_kick:
+		_ground_chain = GroundChain.KICK
+	elif hero.ground_punch_facing != 0:
+		if hero.punch_step == 0:
+			_ground_chain = GroundChain.JAB
+		elif chain == GroundChain.JAB:
+			_ground_chain = GroundChain.CROSS
+	_chain_time = 0.0
 
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Fighter = enemies[index]
@@ -606,15 +846,42 @@ func _hero_attack(kick: bool, charged: bool) -> void:
 			if enemy.has_armor():
 				enemy.hp = maxi(0, enemy.hp - damage)
 			else:
-				_receive_hit(enemy, damage, 62.0 if heavy_attack else 10.0, hero.facing, 0.0)
+				var light := enemy.is_light()
+				var launch := hero.spin_kick and light
+				var push := 62.0 if heavy_attack and not (hero.knee_kick and light) else 10.0
+				_receive_hit(enemy, damage, 0.0 if launch else push, hero.facing, 0.0)
+				if launch:
+					_launch(enemy)
 				enemy.rush_return = false
 				enemy._riposte_pending = false
 		if enemy.hp < hp_before:
 			kick_connected = kick
 			energy = mini(2 * ENERGY_BAR, energy + 1)
-			if not heavy_attack:
-				_punch_chain_time = PUNCH_CHAIN_TIME
+			if _ground_chain in [GroundChain.KICK, GroundChain.KNEE]:
+				_chain_time = KICK_CHAIN_TIME
+			elif not heavy_attack and chain not in [GroundChain.KICK, GroundChain.KNEE]:
+				_chain_time = PUNCH_CHAIN_TIME
 		_remove_defeated(index)
+
+	if kick and hero.height == 0.0:
+		hero._recovery = GROUND_KICK_HIT_INTERVAL if kick_connected else GROUND_KICK_MISS_INTERVAL
+	elif not heavy_attack and hero.height == 0.0:
+		hero._recovery = GROUND_PUNCH_INTERVALS[hero.punch_step]
+	else:
+		hero._recovery = 0.42 if heavy_attack else 0.26
+
+
+func _launch(enemy: Fighter, throwing := false) -> void:
+	# Lethal hits already have a separate defeat flight.
+	if enemy.hp > 0:
+		enemy.pose = "launched"
+		enemy.facing = -hero.facing
+		enemy.launch_start = enemy.pos
+		enemy.thrown = throwing
+		# A back throw crosses the hero before covering the normal flight distance.
+		var crossover := (hero.pos.x - enemy.pos.x) * hero.facing
+		enemy.launch_distance = SPIN_LAUNCH_DISTANCE + (maxf(0.0, crossover) if throwing else 0.0)
+		enemy._pose_time = SPIN_DOWN_TIME
 
 
 func _damage_boss(enemy: Fighter, damage: int) -> void:
@@ -644,16 +911,18 @@ func _remove_defeated(index: int) -> void:
 
 
 func _step_station(dt: float, visible_left: float) -> void:
-	if station.arrive(hero.pos.x):
+	if station.arrive(hero.pos.x, visible_left):
 		var first: Array = station.waves[station.cleared].foes[0]
-		_spawn_station_enemy(first, first[0], -1)
+		_spawn_front(first)
 		_next_front_foe = 1
 		return
 	if not station.active:
 		return
+	if visible_left < 0.0:
+		visible_left = station.arena_left
 	var wave: Dictionary = station.waves[station.cleared]
 	if enemies.is_empty() and _next_front_foe == wave.foes.size() and not station.rear_pending:
-		_punch_chain_time = 0.0
+		_chain_time = 0.0
 		station.clear_wave()
 		var last_wave := station.cleared == station.waves.size()
 		# Keep the opening streets at three full payouts across seven waves.
@@ -689,6 +958,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 		if enemy.pose in ["warn", "punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast", "retreat"]:
 			attack_slots -= 1
 	for enemy: Fighter in enemies:
+		if enemy == grabbed:
+			continue
 		if _step_station_enemy(enemy, dt, visible_left, attack_slots > 0):
 			attack_slots -= 1
 		if hero.hp == 0:
@@ -700,16 +971,27 @@ func _step_station(dt: float, visible_left: float) -> void:
 	station.rear_notice = maxf(0.0, station.rear_notice - dt)
 	if _arrival_delay > 0.0 or enemies.size() >= station.enemy_limit:
 		return
-	# Use a distant world position when the camera has not scrolled far enough.
-	var rear_x := maxf(station.enemy_left, visible_left - 60.0)
-	if station.rear_pending and station.rear_notice == 0.0 and hero.pos.x - rear_x >= 215.0:
+	if station.rear_pending and station.rear_notice == 0.0:
 		var rear: Array = wave.rear
-		_spawn_station_enemy(rear, Vector2(rear_x, rear[0].y), 1)
+		# Camping at the left edge must not keep the wave open indefinitely.
+		var room_behind := station.rear_from_left(hero.pos.x)
+		var rear_x := station.enemy_left if room_behind else station.enemy_right
+		_spawn_station_enemy(rear, Vector2(rear_x, rear[0].y), 1 if room_behind else -1)
 		station.rear_pending = false
 	elif _next_front_foe < wave.foes.size():
 		var front: Array = wave.foes[_next_front_foe]
-		_spawn_station_enemy(front, front[0], -1)
+		_spawn_front(front)
 		_next_front_foe += 1
+
+
+func _spawn_front(spawn: Array) -> void:
+	# The hero can pass a later spawn while the preceding wave is still active.
+	var feet := _enemy_bounds(spawn[0])
+	if absf(feet.x - hero.pos.x) < FRONT_CLEARANCE:
+		feet.x = hero.pos.x + FRONT_CLEARANCE
+		if feet.x > station.enemy_right:
+			feet.x = hero.pos.x - FRONT_CLEARANCE
+	_spawn_station_enemy(spawn, feet, -1 if feet.x > hero.pos.x else 1)
 
 
 func _spawn_station_enemy(spawn: Array, feet: Vector2, facing: int) -> void:
@@ -739,9 +1021,7 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		return false
 	if enemy.pose == "retreat":
 		if enemy._pose_time > 0.0:
-			var retreat := enemy.pos - Vector2(enemy.facing * 385.0 * dt, 0)
-			retreat.x = minf(retreat.x, station.forward_limit() + 138.0)
-			enemy.pos = _enemy_bounds(retreat)
+			enemy.pos = _enemy_bounds(enemy.pos - Vector2(enemy.facing * 385.0 * dt, 0))
 			return false
 		enemy.pose = "idle"
 		enemy._recovery = LOCAL_ROLES.courier.rest
@@ -825,16 +1105,10 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	var trigger_x := 195.0 if cart else float(strike.get("trigger", 80.0))
 	var vendor := enemy.kind == Station.STALL_KIND
 	var trigger_y := Station.CART_LANE if cart else (28.0 if vendor else float(strike.get("lane", 29.0)))
-	var canopy_margin := station.forward_limit() - 62.0
-	var can_deploy := not vendor or enemy.pos.x <= canopy_margin
-	var pearl_limit := station.forward_limit() + 72.0
-	if enemy._style == "pearl":
-		can_deploy = enemy.pos.x <= pearl_limit
-	if enemy._style == "container":
-		can_deploy = enemy.pos.x <= station.forward_limit() + 154.0
-	if loader:
-		# The gate must always leave room to close in and interrupt a throw.
-		can_deploy = enemy.pos.x <= station.forward_limit() + (98.0 if enemy.kind == Station.ELITE_KIND else 135.0)
+	# Leave enough space to slip behind the stall at either edge.
+	var canopy_left := ceilf(station.enemy_left + 62.0)
+	var canopy_right := floorf(station.enemy_right - 62.0)
+	var can_deploy := not vendor or (enemy.pos.x >= canopy_left and enemy.pos.x <= canopy_right)
 	if can_deploy and absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
 		enemy.pose = "idle"
 		if may_attack and enemy._visible_time >= Station.ENTRY_PROTECTION and enemy._recovery == 0.0 \
@@ -848,18 +1122,13 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		return false
 
 	var distance := 152.0 if cart else (minf(trigger_x - 12.0, 108.0) if not strike.is_empty() else 61.0)
-	# The pearl machine approaches the gate and holds its ground at close range.
+	# The pearl machine holds its ground at close range.
 	if enemy._style == "pearl":
 		distance = minf(distance, absf(offset.x))
 	var target := Vector2(hero.pos.x - enemy.facing * distance, hero.pos.y)
 	if vendor:
-		target.x = minf(target.x, canopy_margin)
-	if loader:
-		target.x = minf(target.x, station.forward_limit() + (84.0 if enemy.kind == Station.ELITE_KIND else 126.0))
-	elif enemy._style == "container":
-		target.x = minf(target.x, station.forward_limit() + 153.0)
+		target.x = clampf(target.x, canopy_left, canopy_right)
 	elif enemy._style == "pearl":
-		target.x = minf(target.x, pearl_limit)
 		target.y += 22.0
 	var speed := 206.0 if cart else float(strike.get("speed", 154.0 if enemy.kind == 1 else 169.0))
 	if enemy._offscreen_time >= 3.0:
@@ -888,7 +1157,8 @@ func _station_strike(enemy: Fighter, strike: Dictionary) -> void:
 	if within and hero.invuln == 0.0 and (pulse or hero.height < 28.0):
 		var direction := (1 if offset.x >= 0 else -1) if pulse else enemy.facing
 		var damage := int(strike.get("damage", 8 if enemy.kind == 1 else 11))
-		_station_hit(damage + (3 if enemy.boost_time > 0.0 else 0), direction, false, 92.0 if pulse else 26.0)
+		_station_hit(damage + (3 if enemy.boost_time > 0.0 else 0), direction, false,
+			92.0 if pulse else 26.0, enemy.street_move == "heavy")
 		enemy._charge_dodged = false
 	else:
 		enemy._charge_dodged = not within
@@ -995,10 +1265,11 @@ func _broadcast(enemy: Fighter, strike: Dictionary) -> void:
 	if (offset / Station.BROADCAST_RADII).length_squared() <= 1.0 and hero.invuln == 0.0:
 		_station_hit(strike.damage, int(signf(offset.x)), false, 48.0)
 
-func _station_hit(damage: int, direction: int, heavy: bool, push: float = 26.0) -> void:
-	_receive_hit(hero, damage, 48.0 if heavy else push, direction, 1.68 if heavy else 0.75)
-	hero.pos.x = minf(hero.pos.x, station.forward_limit())
-	if heavy:
+
+func _station_hit(damage: int, direction: int, knockdown: bool, push: float = 26.0, breaks_guard := false) -> void:
+	var hit := _receive_hit(hero, damage, 48.0 if knockdown else push, direction,
+		1.68 if knockdown else 0.75, knockdown or breaks_guard)
+	if knockdown and hit:
 		hero.pose = "knocked_down"
 		hero._pose_time = 0.48
 
@@ -1033,10 +1304,9 @@ func _step_enemy(enemy: Fighter, dt: float) -> void:
 			var damage := chapter_boss.step(enemy, hero, dt)
 			if damage > 0:
 				var push := 66.0 if chapter_boss.move in ["gust", "hook"] else 24.0
-				if chapter_boss.move == "anchor":
+				var anchor := chapter_boss.move == "anchor"
+				if _receive_hit(hero, damage, 0.0 if anchor else push, chapter_boss.direction, 0.75) and anchor:
 					hero.pos = hero.pos.move_toward(enemy.pos, 66.0)
-					push = 0.0
-				_receive_hit(hero, damage, push, chapter_boss.direction, 0.75)
 		return
 
 
@@ -1044,6 +1314,13 @@ func _tick_fighter(fighter: Fighter, dt: float) -> void:
 	fighter.invuln = maxf(0.0, fighter.invuln - dt)
 	fighter._pose_time = maxf(0.0, fighter._pose_time - dt)
 	fighter._recovery = maxf(0.0, fighter._recovery - dt)
+	if fighter.pose == "launched":
+		var offset := Vector2(-fighter.facing * fighter.launch_distance * fighter.launch_progress, 0)
+		var next := fighter.launch_start + offset
+		fighter.pos = _enemy_bounds(next) if station != null else _bounds(next)
+		if fighter._pose_time == 0.0:
+			fighter.pose = "idle"
+			fighter.thrown = false
 
 
 func _in_reach(attacker: Fighter, target: Fighter, distance: float, lane: float) -> bool:
@@ -1052,9 +1329,28 @@ func _in_reach(attacker: Fighter, target: Fighter, distance: float, lane: float)
 	return forward >= -20.0 and forward <= distance and absf(offset.y) <= lane
 
 
-func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int, immunity: float) -> void:
+# Only unblocked hits can apply follow-up effects like a knockdown or anchor pull.
+func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int, immunity: float,
+		heavy := false) -> bool:
+	var blocked := false
 	if target == hero:
-		_punch_chain_time = 0.0
+		if hero.invuln > 0.0:
+			return false
+		if hero.pose == "guard" and direction == -hero.facing and (not heavy or _perfect_time > 1e-9):
+			guard_flash = GUARD_FLASH_TIME
+			perfect_guard = _perfect_time > 1e-9
+			if perfect_guard:
+				counter_time = 0.30
+				hero.invuln = counter_time
+				return false
+			blocked = true
+			damage = ceili(damage * 0.5)
+		else:
+			guard_flash = 0.0
+			perfect_guard = false
+		counter_time = 0.0
+		_release_grab()
+		_chain_time = 0.0
 		_punch_dash_remaining = 0.0
 		var scale := supply_damage_scale
 		if is_assisted():
@@ -1063,16 +1359,20 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 		if hero.hp > 0 and damage >= hero.hp:
 			deaths += 1
 	target.hp = maxi(0, target.hp - damage)
+	target.invuln = immunity
+	if blocked and target.hp > 0:
+		return false
 	var next := target.pos + Vector2(direction * knockback, 0.0)
 	target.pos = _enemy_bounds(next) if station != null and target != hero else _bounds(next)
 	target.pose = "hurt"
 	target._pose_time = 0.13 if target.elite else 0.21
-	target.invuln = immunity
+	return true
 
 
 func _bounds(feet: Vector2) -> Vector2:
 	if station != null:
-		return feet.clamp(Vector2(Station.START_X, 530.0), Vector2(station.enemy_right, 670.0))
+		var left := station.hero_left() if station.active else minf(hero.pos.x, Station.START_X)
+		return feet.clamp(Vector2(left, 530.0), Vector2(station.enemy_right, 670.0))
 	return feet.clamp(Vector2(70.0, 530.0), Vector2(1280.0, 670.0))
 
 

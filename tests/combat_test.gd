@@ -16,14 +16,15 @@ var failed: int = 0
 
 func _initialize() -> void:
 	var tests: Array[Callable] = [
-		_test_station_first_wave, _test_staggered_wave, _test_arrival_capacity, _test_riposte_waits_for_crates,
+		_test_station_first_wave, _test_arena_edges, _test_rear_at_left_edge, _test_front_at_right_edge,
+		_test_staggered_wave, _test_arrival_capacity, _test_riposte_waits_for_crates,
 		_test_station_exploration, _test_station_retry_health,
 		_test_station_reward_health, _test_cart_charge, _test_station_reentry,
 		_test_movement, _test_attacks, _test_jump_dodge, _test_loss_and_reset,
 		_test_plaza_pulse, _test_plaza_retry, _test_plaza_kingpin, _test_kingpin_strikes, _test_heavy_punch_armor, _test_night_street, _test_sogo_opening, _test_sogo_volley, _test_sogo_retry,
 		_test_campaign, _test_river_purchases, _test_market_boss, _test_market_retry,
 		_test_boss_rewards, _test_museum_boss, _test_executive_boss, _test_checkpoint_retry, _test_museum_assistance_scope, _test_later_upgrades_and_fight_retry, _test_late_local_enemies, _test_pearl_wave, _test_pearl_volley,
-		_test_pearl_interrupt, _test_pearl_gate, _test_pearl_reentry, _test_local_human_strikes, _test_skater_charge, _test_full_campaign,
+		_test_pearl_interrupt, _test_pearl_edge, _test_pearl_reentry, _test_local_human_strikes, _test_skater_charge, _test_full_campaign,
 	]
 	for test: Callable in tests:
 		if test.call() != true:
@@ -46,23 +47,73 @@ func _test_station_first_wave() -> bool:
 	return true
 
 
+func _test_arena_edges() -> bool:
+	for direction in [Vector2.LEFT, Vector2.RIGHT]:
+		var game := Combat.new()
+		game.hero.pos.x = 755.0
+		game.step(FRAME, Vector2.RIGHT, false, false, false, 120.0)
+		var edge := 190.0 if direction == Vector2.LEFT else 1330.0
+		for frame in 120:
+			game.step(FRAME, direction, false, false, false)
+		_expect(game.hero.pos.x == edge and game.station.active,
+			"the full view captured on arrival is walkable up to x=%d" % edge)
+		var hp := game.hero.hp
+		for frame in 360:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			if game.hero.hp < hp:
+				break
+		_expect(game.hero.hp < hp and game.hero.pos.x == edge,
+			"enemies reach the hero at x=%d without pushing them out of view" % edge)
+		game.enemies.clear()
+		for frame in 2:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+		_expect(game.station.cleared == 1 and game.hero.pos.x == edge,
+			"clearing at x=%d does not snap the hero back" % edge)
+	return true
+
+
+func _test_rear_at_left_edge() -> bool:
+	var game := Combat.new()
+	game.station.waves[0].rear = [Vector2(0, 600), 58, 1, "melee"]
+	_enter_station_wave(game)
+	game.hero.pos.x = game.station.hero_left()
+	_wait_for_station_foes(game, 2)
+	_expect(not game.station.rear_pending and game.enemies.size() == 2
+		and game.enemies[1].pos.x >= game.hero.pos.x + 215.0
+		and game.enemies[1].pos.x <= game.station.forward_limit() and game.enemies[1].facing == -1,
+		"camping at the left edge lets the delayed reinforcement enter safely from the right")
+	return true
+
+
+func _test_front_at_right_edge() -> bool:
+	var game := Combat.new()
+	game.station.waves[0].foes.append([Vector2(1390, 600), 58, 1, "melee"])
+	_enter_station_wave(game)
+	game.hero.pos.x = game.station.forward_limit()
+	_wait_for_station_foes(game, 2)
+	_expect(game.enemies.size() == 2 and game.enemies[1].pos.x <= game.hero.pos.x - 120.0
+		and game.enemies[1].pos.x >= game.station.hero_left() and game.enemies[1].facing == 1,
+		"an occupied spawn at the right edge shifts into the arena and faces the hero")
+	return true
+
+
 func _test_staggered_wave() -> bool:
 	var game := Combat.new()
-	game.station.waves[0].foes = [[Vector2(800, 600), 1, 1], [Vector2(1000, 600), 40, 2]]
+	game.station.waves[0].foes = [[Vector2(890, 600), 1, 1], [Vector2(1000, 600), 40, 2]]
 	game.hero.hp = 1
 	for attempt in [1, 2]:
 		_enter_station_wave(game)
-		_expect(game.enemies.size() == 1 and game.enemies[0].pos == Vector2(800, 600),
+		_expect(game.enemies.size() == 1 and game.enemies[0].pos == Vector2(890, 600),
 			"attempt %d opens with just the first assigned opponent" % attempt)
 		game.step(FRAME, Vector2.ZERO, true, false, false)
 		var waits_for_second := true
-		var gate: float = game.station.forward_limit()
+		var edge := game.station.forward_limit()
 		for frame in 64:
 			waits_for_second = waits_for_second and game.enemies.is_empty() and game.station.active \
-				and game.station.cleared == 0 and game.cash == 0 and game.station.forward_limit() == gate
+				and game.station.cleared == 0 and game.cash == 0 and game.station.forward_limit() == edge
 			game.step(FRAME, Vector2.RIGHT, false, false, false)
-		_expect(waits_for_second and is_equal_approx(game.hero.pos.x, gate),
-			"attempt %d keeps the gate and payout locked after an immediate kill while a foe is queued" % attempt)
+		_expect(waits_for_second and game.hero.pos.x > 850.0 and game.hero.pos.x < edge,
+			"attempt %d keeps the arena and payout locked after an immediate kill while a foe is queued" % attempt)
 		var delay := 65.0 * FRAME
 		while game.enemies.is_empty() and delay < 1.4:
 			game.step(FRAME, Vector2.ZERO, false, false, false)
@@ -145,20 +196,20 @@ func _test_station_exploration() -> bool:
 	var original_lineup := []
 	for enemy: Combat.Fighter in game.enemies:
 		original_lineup.append([enemy.pos, enemy.kind, enemy.max_hp])
-	var stopped := true
+	var edge := game.station.forward_limit()
 	for frame in range(60):
 		game.step(FRAME, Vector2.RIGHT, false, true, false)
 		if game.station.cleared == 1:
 			break
-		stopped = stopped and game.hero.pos.x <= 850.0
-	_expect(stopped and game.hero.pos.x >= 849.0, "the first front gate limits advance during combat")
+	_expect(game.hero.pos.x > 850.0 and game.hero.pos.x < edge, "the hero can pass the old gate while fighting")
 	var hp_before_clear := game.hero.hp
 	for frame in range(400):
 		if game.station.cleared == 1:
 			break
 		hp_before_clear = game.hero.hp
-		game.step(FRAME, Vector2.RIGHT, false, true, false)
-	_expect(game.station.cleared == 1 and game.state == "fight", "the last hit opens the first gate immediately")
+		var move := Vector2.ZERO if game.enemies.is_empty() else (game.enemies[0].pos - game.hero.pos).sign()
+		game.step(FRAME, move, false, true, false)
+	_expect(game.station.cleared == 1 and game.state == "fight", "the last hit releases the first arena immediately")
 	_expect(game.cash == 60 and game.hero.hp == mini(hp_before_clear + 5, 100),
 		"the first clear immediately pays $60 and heals up to 5 HP")
 	if game.station.cleared != 1:
@@ -213,10 +264,7 @@ func _test_station_retry_health() -> bool:
 		game.supply_attack_scale = 1.2
 		game.supply_damage_scale = 0.8
 		_enter_station_wave(game)
-		for frame in 900:
-			if game.state != "fight" or game.station.cleared == 1:
-				break
-			game.step(FRAME, Vector2.RIGHT, false, true, false)
+		_fight_encounter(game, false, false, 1)
 		_expect(game.station.cleared == 1 and game.cash == 135, "street earnings are added to existing cash")
 		_enter_station_wave(game)
 		game.hero.max_hp = 160
@@ -251,7 +299,11 @@ func _test_station_reward_health() -> bool:
 	for wave in 7:
 		for frame in 1800:
 			game.hero.hp = health_before[wave]
-			game.step(FRAME, Vector2.RIGHT, false, true, false)
+			var move := Vector2.RIGHT
+			if not game.enemies.is_empty():
+				var offset := game.enemies[0].pos - game.hero.pos
+				move = Vector2(signf(offset.x), signf(offset.y))
+			game.step(FRAME, move, false, true, false)
 			if game.station.cleared == wave + 1 or game.state != "fight":
 				break
 		_expect(game.station.cleared == wave + 1 and game.cash == wallet_after[wave]
@@ -265,10 +317,8 @@ func _test_station_reward_health() -> bool:
 func _test_cart_charge() -> bool:
 	for dodge: bool in [false, true]:
 		var game := Combat.new()
-		for frame in range(420):
-			game.step(FRAME, Vector2.RIGHT, false, game.station.cleared == 0, false)
-			if game.station.cleared == 1 and not game.enemies.is_empty():
-				break
+		_fight_encounter(game, false, false, 1)
+		_enter_station_wave(game)
 		if game.enemies.size() != 1 or game.station.cleared != 1:
 			return false
 		var cart: Combat.Fighter = game.enemies[0]
@@ -351,7 +401,7 @@ func _test_attacks() -> bool:
 
 	for frame in range(80):
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
-		if frame >= 18 and enemy.pos.x - game.hero.pos.x < 120.0:
+		if game.can_attack() and enemy.pos.x - game.hero.pos.x < 120.0:
 			break
 	var after_punch: int = enemy.hp
 	game.step(FRAME, Vector2.ZERO, false, true, false)
@@ -497,7 +547,7 @@ func _test_plaza_kingpin() -> bool:
 	_expect(game.call_team(), "the team can attack the bridge pair")
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_expect(game.enemies.size() == 1 and kingpin.hp == 30 and kingpin.pose == "knocked_down"
-		and game.state == "fight" and game.cash == 460, "team damage leaves the miniboss alive and the gate closed")
+		and game.state == "fight" and game.cash == 460, "team damage leaves the miniboss alive and the arena locked")
 	_expect(game.call_team(), "a second team attack can finish the miniboss")
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_expect(game.state == "clear" and game.cash == 600 and game.hero.hp == 82,
@@ -550,7 +600,7 @@ func _test_heavy_punch_armor() -> bool:
 		if heavy.pose == "warn":
 			break
 		var toward := heavy.pos - game.hero.pos
-		var move := Vector2(1.0, signf(toward.y) if absf(toward.y) > 8.0 else 0.0)
+		var move := Vector2(1.0 if toward.x > 70.0 else 0.0, signf(toward.y) if absf(toward.y) > 8.0 else 0.0)
 		game.step(FRAME, move, false, false, false)
 	_expect(heavy.pose == "warn" and not heavy.has_armor(), "winding up does not grant armor")
 	for frame in 60:
@@ -658,6 +708,10 @@ func _test_campaign() -> bool:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 	_expect(game.stage == 0 and game.cash == 300 and game.hero.hp == hp_on_clear,
 		"waiting after the final wave does not pay or heal again")
+	for frame in 60:
+		if game.hero.pos.x <= 2200.0:
+			break
+		game.step(FRAME, Vector2.LEFT, false, false, false)
 	var x_before_exit := 0.0
 	for frame in range(300):
 		x_before_exit = game.hero.pos.x
@@ -867,6 +921,8 @@ func _enter_executive() -> Combat:
 			break
 		_fight_encounter(game, false, true)
 		_walk_to_exit(game)
+	# Compare executive attacks at the same shop-entry HP across random street lineups.
+	game.hero.hp = 70
 	_walk_to_exit(game)
 	return game
 
@@ -1059,7 +1115,8 @@ func _test_sogo_retry() -> bool:
 	var companion := game.enemies[1]
 	var lineup := [companion.kind, companion.pos]
 	for frame in 240:
-		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		var dx := elite.pos.x - game.hero.pos.x
+		game.step(FRAME, Vector2(signf(dx) if absf(dx) > 75.0 else 0.0, 0), false, false, false)
 		if elite.pose == "warn" and elite.street_move == "forks":
 			break
 	_expect(elite.pose == "warn" and elite.street_move == "forks",
@@ -1157,13 +1214,13 @@ func _test_late_local_enemies() -> bool:
 	var slots := patrol.station.attack_limit
 	patrol.station.attack_limit = 0
 	for frame in range(140):
-		patrol.step(FRAME, Vector2.RIGHT, true, true, false)
+		patrol.step(FRAME, Vector2.RIGHT, false, shield.pos.x - patrol.hero.pos.x <= 155.0, false)
 		if shield.block_time > 0.0:
 			break
 	_expect(shield.block_time > 0.0 and shield.hp == shield.max_hp, "the patrol shield stops a frontal strike")
 	_expect(shield.pose != "warn" and patrol.hero.hp == 100, "the riposte waits when there is no attack slot")
 	patrol.station.attack_limit = slots
-	for frame in 10:
+	for frame in 30:
 		if shield.pose == "warn":
 			break
 		patrol.step(FRAME, Vector2.ZERO, false, false, false)
@@ -1179,7 +1236,7 @@ func _test_late_local_enemies() -> bool:
 	var tow := towing.enemies[0]
 	var outbound := 0
 	for frame in 270:
-		towing.step(FRAME, Vector2.RIGHT, false, false, false)
+		towing.step(FRAME, Vector2.RIGHT if towing.hero.pos.x < 792.0 else Vector2.ZERO, false, false, false)
 		if tow.pose == "warn" and not tow.rush_return:
 			towing.hero.pos.y = 651.0
 		if tow.pose == "charge" and not tow.rush_return:
@@ -1188,7 +1245,7 @@ func _test_late_local_enemies() -> bool:
 			break
 	_expect(outbound != 0 and tow.rush_return and tow.facing == -outbound and tow._pose_time >= 0.59,
 		"the tow truck brakes, signals the reversal, and locks the returning direction")
-	_expect(towing.hero.pos.is_equal_approx(Vector2(792, 651)) and towing.hero.hp == 100,
+	_expect(towing.hero.pos.x >= 792.0 and towing.hero.pos.x < 798.0 and towing.hero.pos.y == 651.0 and towing.hero.hp == 100,
 		"the hero reaches the safe edge outside the return warning")
 	for frame in 70:
 		towing.step(FRAME, Vector2.ZERO, false, false, false)
@@ -1233,7 +1290,7 @@ func _test_late_local_enemies() -> bool:
 		var port := _late_street(25)
 		var container := port.enemies[0]
 		for frame in 220:
-			port.step(FRAME, Vector2.RIGHT, false, false, false)
+			port.step(FRAME, Vector2.ZERO if container.pose == "warn" else Vector2.RIGHT, false, false, false)
 			if container.pose == "warn" and container._pose_time < 0.16:
 				break
 		var spawned := false
@@ -1324,19 +1381,20 @@ func _test_pearl_interrupt() -> bool:
 	return true
 
 
-func _test_pearl_gate() -> bool:
+func _test_pearl_edge() -> bool:
 	var game := _restaurant_wave()
 	var machine := game.enemies[0]
-	game.hero.pos.y = machine.pos.y
+	machine.pos.x = game.station.forward_limit()
+	game.hero.pos = machine.pos - Vector2(160, 0)
 	for frame in 180:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 	var gap := machine.pos.x - game.hero.pos.x
-	_expect(game.hero.pos.x == game.station.forward_limit() and gap >= 0.0 and gap < 76.0
+	_expect(is_equal_approx(game.hero.pos.x, game.station.forward_limit()) and gap >= 0.0 and gap < 76.0
 		and machine.pose == "idle" and game.hero.hp == 100,
-		"the gate leaves room to enter the pearl machine's blind spot without a retreat loop")
+		"the arena leaves room to enter the pearl machine's blind spot without a retreat loop")
 	var hp_before := machine.hp
 	game.step(FRAME, Vector2.ZERO, true, false, false)
-	_expect(machine.hp == hp_before - 15, "the player can punch the pearl machine through the open range at the gate")
+	_expect(machine.hp == hp_before - 15, "the player can punch the pearl machine at the edge of the arena")
 	return true
 
 
@@ -1352,7 +1410,7 @@ func _test_pearl_reentry() -> bool:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 	_expect(machine.pose == "warn", "the pearl machine can warn once entry protection expires")
 	for frame in 55:
-		game.step(FRAME, Vector2.ZERO, false, false, false, 1400.0)
+		game.step(FRAME, Vector2.ZERO, false, false, false, 2500.0)
 	_expect(machine.pose != "punch" and game.hero.hp == 100, "the pearl volley cancels when the machine leaves the view")
 	for frame in 29:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
@@ -1533,7 +1591,8 @@ func _walk_to_exit(game: Combat) -> void:
 
 func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false, clear_limit: int = -1) -> void:
 	var frames := 1200
-	if game.chapter_boss != null:
+	var kicking := false
+	if game.market != null or game.chapter_boss != null:
 		frames = 12000
 	elif game.museum != null or game.executive != null or game.station != null:
 		frames = 6000
@@ -1541,21 +1600,25 @@ func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false
 		if game.state != "fight" or (game.station != null and clear_limit >= 0 and game.station.cleared == clear_limit):
 			return
 		if game.enemies.is_empty():
+			kicking = false
 			if game.station != null:
-				game.step(FRAME, Vector2.RIGHT, false, false, false)
+				game.step(FRAME, Vector2.ZERO if game.station.active else Vector2.RIGHT, false, false, false)
 				continue
 			return
-		if game.museum != null:
-			var inputs := MuseumTactics.inputs(game)
-			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
-			continue
-		if game.executive != null:
-			var inputs := ExecutiveTactics.inputs(game)
-			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
-			continue
-		if game.chapter_boss != null:
-			var inputs := ChapterTactics.inputs(game)
-			game.step(FRAME, inputs[0], false, inputs[1], inputs[2])
+		if game.museum != null or game.executive != null or game.market != null or game.chapter_boss != null:
+			var inputs: Array
+			if game.museum != null:
+				inputs = MuseumTactics.inputs(game)
+			elif game.executive != null:
+				inputs = ExecutiveTactics.inputs(game)
+			else:
+				inputs = ChapterTactics.inputs(game)
+			var kick: bool = hold_kick or inputs[1]
+			game.step(FRAME, inputs[0], false, kick, inputs[2], -1.0, false, false, kicking)
+			kicking = kick
+			if hold_kick and (game.hero.knee_kick or game.hero.spin_kick):
+				_expect(false, "holding K against the boss cannot trigger a tapped combo")
+				return
 			continue
 		var nearest: Combat.Fighter = game.enemies[0]
 		for enemy: Combat.Fighter in game.enemies:
@@ -1570,10 +1633,13 @@ func _fight_encounter(game: Combat, hold_kick: bool = false, dodge: bool = false
 		var can_reach: bool = absf(offset.x) <= 158.0 and absf(offset.y) <= 45.0
 		if game.station != null and nearest.kind == Combat.Station.CART_KIND:
 			if nearest.pose in ["warn", "charge"]:
+				kicking = false
 				game.step(FRAME, Vector2.DOWN if nearest.pos.y < 600.0 else Vector2.UP, false, false, false)
 				continue
-		var jump: bool = dodge and nearest.pose == "warn"
-		game.step(FRAME, move, false, not jump and (hold_kick or can_reach), jump)
+		var jump: bool = (dodge or game.stage >= 4) and nearest.pose == "warn"
+		# The street driver holds K while in reach, without tapping again each tick.
+		game.step(FRAME, move, false, can_reach, jump, -1.0, false, false, kicking)
+		kicking = can_reach
 
 
 func _expect(condition: bool, label: String) -> void:

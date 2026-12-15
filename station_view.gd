@@ -132,13 +132,6 @@ func _sign_lights(canvas: CanvasItem, at: Vector2, tint: Color, time: float) -> 
 		canvas.draw_rect(Rect2(at + Vector2(i * 13, 0), Vector2(4, 4)), Color(tint, flicker))
 
 
-func gate(canvas: CanvasItem, x: float, time: float) -> void:
-	var opacity := 0.36 + sin(time * 8) * 0.10
-	for y in range(523, 680, 17):
-		canvas.draw_rect(Rect2(x + 4, y, 9, 4), Color(INK, 0.45))
-		canvas.draw_rect(Rect2(x, y, 9, 4), Color(GOLD, opacity))
-
-
 func cargo(canvas: CanvasItem, feet: Vector2, direction: int, time: float, distance := 0.0,
 		jump: HeroView.Silhouette = null) -> void:
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 6.0 / Station.BOX_HALF_WIDTH))

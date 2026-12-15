@@ -120,6 +120,8 @@ func _phase_change() -> void:
 	var changed: Combat = _market_game.call()
 	var reference_boss: Combat.Fighter = reference.enemies[0]
 	var boss: Combat.Fighter = changed.enemies[0]
+	var reference_hp := reference.hero.hp
+	var changed_hp := changed.hero.hp
 	for game in [reference, changed]:
 		game.hero.pos = boss.pos - Vector2(130, 0)
 		_tick(game)
@@ -134,7 +136,7 @@ func _phase_change() -> void:
 	var windup := _until(reference, "active")
 	_expect.call(_until(changed, "active") == windup and changed.market.zone == saved_zone
 		and changed.market.direction == reference.market.direction and changed.market.move == "roundhouse"
-		and changed.hero.hp == reference.hero.hp, "crossing half preserves the strike direction, timing and damage")
+		and changed_hp - changed.hero.hp == reference_hp - reference.hero.hp, "crossing half preserves the strike direction, timing and damage")
 	_until(changed, "recover")
 	_expect.call(_until(changed, "enrage") == 86, "phase change preserves the full signature counter window")
 	_expect.call(changed.market.enraged and boss.pose == "enrage", "the rage animation announces the next phase")
