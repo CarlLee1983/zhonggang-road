@@ -10,7 +10,9 @@ func _initialize() -> void:
 	for test: Callable in [
 		_test_first_wave, _test_path, _test_settlement, _test_armor, _test_exclusions,
 		_test_timers, _test_landing, _test_landing_order, _test_wall, _test_crossover,
-		_test_interruption, _test_waves, _test_retry,
+		_test_interruption, _test_waves, _test_retry, _test_push, _test_push_path,
+		_test_push_input, _test_push_end, _test_cart_path, _test_cart_end, _test_pick, _test_toss, _test_miss,
+		_test_drop, _test_pick_input, _test_pick_after_guard, _test_parcel_end, _test_base,
 	]:
 		_expect(test.call() == true, "%s completed" % test.get_method())
 	print("Throw collisions: %d failed" % failed)
@@ -23,9 +25,10 @@ func _expect(condition: bool, label: String) -> void:
 		push_error(label)
 
 
-func _grab(game: Combat, move := Vector2.ZERO) -> void:
+func _grab(game: Combat, move := Vector2.ZERO, down := false) -> void:
 	var controls := Combat.Controls.new()
 	controls.grab_pressed = true
+	controls.grab_down = down
 	game.step(FRAME, move, false, false, false, -1, false, false, false, controls)
 
 
@@ -211,6 +214,14 @@ func _test_waves() -> bool:
 		for frame in 80:
 			game.step(FRAME, Vector2.RIGHT, false, false, false)
 		_expect((game.cargo_pos != Vector2.ZERO) == rear, "cargo requires a throwable foe including reinforcements")
+		_expect(game.cargo_is_cart == rear, "rear reinforcements count toward cart spawns")
+	for index in [0, 2]:
+		var game := Combat.new()
+		game.station.cleared = index
+		game.hero.pos.x = game.station.waves[index].at
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		_expect(game.cargo_has_top and game.cargo_is_cart == (index == 2),
+			"opening station offers a pile in wave one and a cart in wave three")
 	return true
 
 
@@ -259,4 +270,354 @@ func _test_landing_order() -> bool:
 			game.step(dt, Vector2.ZERO, false, false, false)
 		_expect(other.hp == 84 and game.enemies_defeated == 1 and game.rating.hits == 3,
 			"last flight contact precedes the lethal cargo hit at dt %.4f" % dt)
+	return true
+
+
+func _pile() -> Combat:
+	var game := Combat.new()
+	for frame in 80:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+	game.hero.pos = game.cargo_pos - Vector2(70, 0)
+	game.enemies[0].pos = game.cargo_pos + Vector2(240, 65)
+	game.enemies[0].pose = "hurt"
+	game.enemies[0]._pose_time = 2.0
+	return game
+
+
+func _test_push() -> bool:
+	var game := _pile()
+	game.hero.pos.x -= 200
+	game.cargo_pos.x -= 200
+	var start := game.cargo_pos
+	_grab(game)
+	_expect(game.hero.pose == "kick" and game.hero.kick_facing == 1 and game.cargo_pos.x > start.x
+		and game.attack_count == 0, "L pushes nearby cargo forward without a separate attack")
+	for frame in 29:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.cargo_pos == Vector2.ZERO and game.throw_impacts.size() == 1
+		and game.throw_impacts[0].pos == start + Vector2(340, -42), "cargo breaks at range")
+	_expect(game.rating.hits == 0 and game.energy == 0, "a missed push earns no hits or energy")
+	_expect(not game.can_attack(), "the shove keeps ground kick recovery")
+	game.step(0.3, Vector2.ZERO, false, false, false)
+	_expect(game.can_attack(), "the hero can attack again after recovery")
+	return true
+
+
+func _test_push_path() -> bool:
+	for direction: int in [1, -1]:
+		for dt in [FRAME, 0.6]:
+			var game := _pile()
+			var start := game.cargo_pos
+			game.hero.facing = direction
+			game.hero.pos.x = start.x - 70 * direction
+			var closest := _foe(game, 210 * direction)
+			var far := _foe(game, 315 * direction)
+			var behind := _foe(game, -35 * direction)
+			var adjacent := _foe(game, 145 * direction, 50)
+			_expect(game.can_push_cargo(), "a reachable pile offers a push")
+			_grab(game)
+			_expect(not game.can_push_cargo() and game.cargo_direction == direction, "sliding cargo is unavailable")
+			for frame in 30:
+				game.step(dt, Vector2.ZERO, false, false, false)
+				if not game.throw_impacts.is_empty():
+					break
+			_expect(closest.hp == 84 and closest.pose == "launched" and not closest.thrown
+				and far.hp == 100 and behind.hp == 100 and adjacent.hp == 100,
+				"cargo only launches the first foe in its lane, direction %d dt %.4f" % [direction, dt])
+			_expect(game.throw_impacts.size() == 1 and game.throw_impacts[0].target == closest
+				and game.throw_impacts[0].cargo and game.throw_impacts[0].direction == direction,
+				"a hit breaks the pile at first contact")
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			_expect(game.throw_impacts.is_empty() and game.rating.hits == 1 and game.energy == 0
+				and is_equal_approx(game.rating.progress(), 0.5), "one hit plus collision bonus without energy")
+	return true
+
+
+func _test_push_input() -> bool:
+	var game := _pile()
+	var close := _foe(game, 75)
+	_expect(not game.can_push_cargo(), "a grab target takes priority over the push prompt")
+	_grab(game)
+	_expect(game.grabbed == close and game.cargo_direction == 0, "L still grabs in front of the pile")
+	for reason in ["behind", "far", "lane", "air", "guard counter", "dodge counter"]:
+		game = _pile()
+		match reason:
+			"behind": game.hero.facing = -1
+			"far": game.hero.pos.x -= 20
+			"lane": game.hero.pos.y += 50
+			"air": game.hero.height = 25
+			"guard counter": game.counter_time = FRAME
+			"dodge counter": game.dodge_counter_time = FRAME
+		_expect(not game.can_push_cargo(), "%s suppresses the prompt" % reason)
+		_grab(game)
+		_expect(game.cargo_direction == 0, "%s prevents pushing" % reason)
+	return true
+
+
+func _test_push_end() -> bool:
+	var game := _pile()
+	game.cargo_pos.x = game.station.enemy_right - 30
+	game.hero.pos.x = game.cargo_pos.x - 60
+	_grab(game)
+	game.step(0.1, Vector2.ZERO, false, false, false)
+	_expect(game.throw_impacts.size() == 1 and game.throw_impacts[0].target == null
+		and game.throw_impacts[0].pos == Vector2(game.station.enemy_right, 558), "wall breaks cargo without a target")
+	game = _pile()
+	var foe := game.enemies[0]
+	foe.pos.y = game.cargo_pos.y
+	foe.hp = 16
+	_grab(game)
+	game.step(0.6, Vector2.ZERO, false, false, false)
+	_expect(game.enemies_defeated == 1 and game.station.cleared == 1 and game.cargo_direction == 0
+		and game.throw_impacts.size() == 1 and game.throw_impacts[0].target == foe, "lethal push settles the wave")
+	game = _pile()
+	_grab(game)
+	game.state = "lost"
+	game.retry_checkpoint()
+	_expect(game.cargo_pos == Vector2.ZERO and game.cargo_direction == 0, "retry cancels an unfinished push")
+	return true
+
+
+func _test_pick() -> bool:
+	var game := _pile()
+	_expect(game.can_pick_parcel() and game.cargo_has_top, "the idle pile offers a top parcel")
+	var base := game.cargo_pos
+	_grab(game, Vector2.DOWN, true)
+	_expect(game.carrying_parcel and not game.cargo_has_top and not game.can_push_cargo()
+		and game.cargo_pos == base and game.cargo_direction == 0, "down L lifts only the top")
+	game.step(0.25, Vector2.LEFT, false, false, false)
+	_expect(game.carrying_parcel and game.hero.facing == -1 and game.hero.pos.x < base.x - 90,
+		"the hero can walk and turn while carrying")
+	_grab(game, Vector2.DOWN, true)
+	_expect(not game.carrying_parcel and game.parcel_pos == game.hero.pos + Vector2.LEFT * 52 and game.can_pick_parcel(),
+		"down L drops the parcel in front")
+	_grab(game, Vector2.DOWN, true)
+	_expect(game.carrying_parcel and game.parcel_pos == Vector2.ZERO, "the dropped parcel can be retrieved")
+	return true
+
+
+func _test_toss() -> bool:
+	for direction: int in [1, -1]:
+		for dt in [FRAME, 0.6]:
+			var game := _pile()
+			_grab(game, Vector2.DOWN, true)
+			game.hero.facing = direction
+			var far := _foe(game, 260 * direction)
+			var near := _foe(game, 148 * direction)
+			var adjacent := _foe(game, 80 * direction, 45)
+			var behind := _foe(game, -29 * direction)
+			_grab(game)
+			_expect(game.hero.pose == "throw" and game.parcel_direction == direction
+				and game.parcel_height > 0 and not game.can_pick_parcel(), "L throws the held parcel")
+			for frame in 33:
+				game.step(dt, Vector2.ZERO, false, false, false)
+				if not game.throw_impacts.is_empty():
+					break
+			_expect(near.hp == 84 and far.hp == 100 and adjacent.hp == 100 and behind.hp == 100,
+				"only the nearest foe ahead in the lane is hit, direction %d dt %.4f" % [direction, dt])
+			_expect(game.throw_impacts.size() == 1 and game.throw_impacts[0].target == near
+				and game.throw_impacts[0].cargo and game.throw_impacts[0].parcel
+				and game.throw_impacts[0].height > 0, "one midair break on the struck foe")
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			_expect(game.parcel_pos == Vector2.ZERO and game.parcel_direction == 0 and game.parcel_height == 0
+				and not game.carrying_parcel and game.throw_impacts.is_empty() and game.rating.hits == 1
+				and is_equal_approx(game.rating.progress(), 0.5) and game.energy == 0, "one collision bonus and no energy")
+	return true
+
+
+func _test_miss() -> bool:
+	var game := _pile()
+	game.hero.pos.x = game.station.enemy_right - 500
+	game.cargo_pos = game.hero.pos + Vector2(50, 0)
+	_grab(game, Vector2.DOWN, true)
+	var start := game.hero.pos
+	_grab(game)
+	var release := game.parcel_height
+	game.step(0.20, Vector2.ZERO, false, false, false)
+	_expect(game.parcel_height > release, "the parcel rises after release")
+	game.step(0.32, Vector2.ZERO, false, false, false)
+	_expect(game.parcel_height > 0 and game.parcel_height < release, "the parcel descends before landing")
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	_expect(game.throw_impacts.size() == 1 and game.throw_impacts[0].parcel
+		and game.throw_impacts[0].target == null and is_equal_approx(game.throw_impacts[0].pos.x, start.x + 440)
+		and game.rating.hits == 0 and not game.can_pick_parcel(), "a miss breaks at 440px without a bonus or refill")
+	return true
+
+
+func _test_drop() -> bool:
+	for action in ["punch", "kick", "jump", "guard", "dodge", "hurt", "special", "charge"]:
+		var game := _pile()
+		_grab(game, Vector2.DOWN, true)
+		var start := game.hero.pos
+		if action == "special":
+			game.energy = 8
+			_expect(game.use_special(0.0, Vector2.ZERO, 1), "carrying allows specials")
+		else:
+			if action == "hurt":
+				game.station.projectiles.append({"pos": start, "direction": -1, "remaining": 250.0})
+			var controls := Combat.Controls.new()
+			controls.guard_held = action == "guard"
+			controls.dash_direction = -1 if action == "dodge" else 0
+			controls.grab_pressed = action not in ["hurt", "charge"]
+			game.step(FRAME, Vector2.ZERO, action == "punch", action == "kick", action == "jump",
+				-1, false, action == "charge", false, controls)
+			if action != "charge":
+				_expect(game.hero.pose == action, "%s is not interrupted by carrying or simultaneous L" % action)
+		_expect(not game.carrying_parcel and game.parcel_pos == start + Vector2(52, 0)
+			and game.parcel_direction == 0, "%s leaves the parcel on the ground" % action)
+	return true
+
+
+func _test_pick_input() -> bool:
+	var game := _pile()
+	var foe := _foe(game, 70)
+	_expect(not game.can_pick_parcel(), "a nearby enemy hides the pickup prompt")
+	_grab(game, Vector2.DOWN, true)
+	_expect(game.grabbed == foe and game.cargo_has_top, "down L still grabs first")
+	for reason in ["air", "guard counter", "dodge counter", "jump", "guard"]:
+		game = _pile()
+		var controls := Combat.Controls.new()
+		controls.grab_pressed = true
+		controls.grab_down = true
+		match reason:
+			"air": game.hero.height = 25
+			"guard counter": game.counter_time = FRAME
+			"dodge counter": game.dodge_counter_time = FRAME
+			"guard": controls.guard_held = true
+		game.step(FRAME, Vector2.DOWN, false, false, reason == "jump", -1, false, false, false, controls)
+		_expect(not game.carrying_parcel and game.cargo_has_top and game.cargo_direction == 0,
+			"%s prevents picking up the top parcel" % reason)
+	return true
+
+
+func _test_parcel_end() -> bool:
+	for mode in ["held", "loose", "airborne", "clear"]:
+		var game := _pile()
+		_grab(game, Vector2.DOWN, true)
+		if mode == "clear":
+			var foe := game.enemies[0]
+			foe.pos = game.hero.pos + Vector2(30, 0)
+			foe.hp = 16
+			_grab(game)
+			_expect(game.station.cleared == 1 and game.rating.hits == 1 and game.throw_impacts.size() == 1
+				and game.throw_impacts[0].target == foe, "a point-blank throw can defeat the final foe")
+		else:
+			if mode != "held":
+				_grab(game, Vector2.ZERO, mode == "loose")
+			game.state = "lost"
+			game.retry_checkpoint()
+		_expect(not game.cargo_has_top and not game.carrying_parcel and game.parcel_pos == Vector2.ZERO
+			and game.parcel_direction == 0 and game.parcel_height == 0, "%s clears parcel state" % mode)
+	return true
+
+
+func _test_base() -> bool:
+	var game := _pile()
+	_grab(game, Vector2.DOWN, true)
+	_grab(game)
+	game.step(0.6, Vector2.ZERO, false, false, false)
+	_grab(game, Vector2.DOWN, true)
+	_expect(game.can_push_cargo() and not game.can_pick_parcel() and not game.carrying_parcel,
+		"down L cannot kick the base or take a second parcel")
+	game = _pile()
+	_grab(game, Vector2.DOWN, true)
+	_grab(game, Vector2.DOWN, true)
+	var loose := game.parcel_pos
+	_grab(game)
+	game.step(0.9, Vector2.ZERO, false, false, false)
+	_expect(game.cargo_pos == Vector2.ZERO and game.parcel_pos == loose and game.can_pick_parcel(),
+		"the loose parcel survives a push that breaks the base")
+	return true
+
+
+func _test_pick_after_guard() -> bool:
+	for frames in [1, 12]:
+		var game := _pile()
+		var controls := Combat.Controls.new()
+		controls.guard_held = true
+		for frame in frames:
+			controls.guard_pressed = frame == 0
+			game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		var start := game.hero.pos
+		game.station.projectiles.append({"pos": start, "direction": -1, "remaining": 250.0})
+		_grab(game, Vector2.DOWN, true)
+		_expect(game.hero.hp == 90 and game.hero.pose == "hurt" and not game.perfect_guard
+			and game.counter_time == 0 and not game.carrying_parcel and not game.cargo_has_top
+			and game.parcel_pos == start + Vector2(52, 0),
+			"releasing a %d-frame guard to pick up allows full damage and drops the parcel" % frames)
+	return true
+
+
+func _test_cart_path() -> bool:
+	for direction: int in [1, -1]:
+		for dt in [FRAME, 0.8]:
+			var game := _pile()
+			game.cargo_is_cart = true
+			var start := Vector2(game.station.arena_left + 640, 600)
+			game.cargo_pos = start
+			game.hero.pos = start - Vector2(70 * direction, 0)
+			game.hero.facing = direction
+			var far := _foe(game, 520 * direction)
+			var near := _foe(game, 190 * direction)
+			var behind := _foe(game, -40 * direction)
+			var adjacent := _foe(game, 210 * direction, 41)
+			var beyond := _foe(game, 595 * direction)
+			var impacts: Array[Dictionary] = []
+			_grab(game)
+			for frame in 42:
+				game.step(dt, Vector2.ZERO, false, false, false)
+				impacts.append_array(game.throw_impacts)
+				if game.cargo_direction == 0:
+					break
+			_expect(near.hp == 84 and far.hp == 84 and behind.hp == 100 and adjacent.hp == 100 and beyond.hp == 100,
+				"cart hits each aligned foe once, direction %d dt %.4f" % [direction, dt])
+			_expect(game.rating.hits == 2 and is_equal_approx(game.rating.progress(), 0.875) and game.energy == 0,
+				"two cart contacts award two collision bonuses without energy")
+			_expect(impacts.size() == 3 and impacts[0].target == near and not impacts[0].cargo
+				and impacts[0].cart_hit == 1 and impacts[0].pos == start + Vector2(120 * direction, -90)
+				and impacts[1].target == far and impacts[1].cart_hit == 2 and impacts[1].direction == direction
+				and impacts[2].cargo and impacts[2].target == null and impacts[2].pos == start + Vector2(480 * direction, -42),
+				"cart reports contacts in travel order then breaks at range")
+	return true
+
+
+func _test_cart_end() -> bool:
+	for mode in ["wall", "retry", "clear", "throw"]:
+		var game := _pile()
+		game.cargo_is_cart = true
+		var foe := game.enemies[0]
+		match mode:
+			"wall":
+				game.cargo_pos.x = game.station.enemy_right - 30
+				game.hero.pos.x = game.cargo_pos.x - 60
+				_grab(game, Vector2.DOWN, true)
+				_expect(game.carrying_parcel and game.cargo_is_cart, "the cart has a removable parcel")
+				_grab(game, Vector2.DOWN, true)
+				_grab(game)
+				game.step(0.1, Vector2.ZERO, false, false, false)
+				_expect(game.throw_impacts.size() == 1 and game.throw_impacts[0].cargo
+					and game.throw_impacts[0].pos == Vector2(game.station.enemy_right, 558)
+					and game.rating.hits == 0, "the empty cart breaks at the wall without scoring")
+			"retry":
+				_grab(game)
+				game.state = "lost"
+				game.retry_checkpoint()
+			"clear":
+				foe.pos = game.cargo_pos + Vector2(60, 0)
+				foe.hp = 16
+				_grab(game)
+				game.step(FRAME, Vector2.ZERO, false, false, false)
+				_expect(game.station.cleared == 1 and game.throw_impacts.size() == 1
+					and game.throw_impacts[0].cart_hit == 1, "lethal cart contact survives wave settlement")
+			"throw":
+				foe.pos = game.hero.pos + Vector2(55, 0)
+				_grab(game)
+				_expect(game.grabbed == foe, "grabbing has priority over a cart")
+				game.cargo_pos = game.hero.pos + Vector2(198, 0)
+				_grab(game)
+				game.step(0.48, Vector2.ZERO, false, false, false)
+				_expect(game.rating.hits == 2 and game.throw_impacts.size() == 1
+					and game.throw_impacts[0].cargo, "a thrown enemy breaks the cart on landing")
+		_expect(not game.cargo_is_cart and game.cargo_pos == Vector2.ZERO and game.cargo_direction == 0,
+			"%s clears the cart" % mode)
 	return true

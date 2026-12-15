@@ -39,6 +39,13 @@ const DODGE_COUNTER_TIME := 0.45
 const THROW_TIME := 0.35
 const THROW_LANDING := 1.0 - 1e-9
 const THROW_LANE := 40.0
+const CARGO_REACH := 44.0
+const CARGO_RANGE := 340.0
+const CART_RANGE := 480.0
+const CARGO_SPEED := CARGO_RANGE / 0.5
+const PARCEL_RANGE := 440.0
+const PARCEL_RELEASE := 31.0
+const PARCEL_SPEED := (PARCEL_RANGE - PARCEL_RELEASE) / 0.55
 const SPIN_LAUNCH_DISTANCE := 134.0
 const SPIN_DOWN_TIME := 0.60
 const SPIN_FLIGHT_TIME := 22.0 / 60.0
@@ -93,6 +100,7 @@ const LOCAL_ROLES := {
 class Controls extends RefCounted:
 	var dash_direction: int = 0
 	var grab_pressed := false
+	var grab_down := false
 	var guard_held := false
 	var guard_pressed := false
 	var punch_pressed := false
@@ -189,6 +197,17 @@ var executive: ExecutiveBoss
 var chapter_boss: ChapterBoss
 var hero: Fighter
 var cargo_pos := Vector2.ZERO
+var cargo_direction := 0
+var cargo_pushed := false
+var cargo_has_top := false
+var cargo_is_cart := false
+var carrying_parcel := false
+var parcel_pos := Vector2.ZERO
+var parcel_height := 0.0
+var parcel_direction := 0
+var _parcel_start_x := 0.0
+var _cart_hits: Array[Fighter] = []
+var _cargo_end_x := 0.0
 var throw_impacts: Array[Dictionary] = []
 var grabbed: Fighter
 var grab_remaining := 0.0
@@ -281,7 +300,9 @@ func _load_encounter(street_retry := false) -> void:
 	var stop: Dictionary = Route.STOPS[stage]
 	state = "rest" if stop.type == "rest" else "fight"
 	enemies.clear()
-	cargo_pos = Vector2.ZERO
+	_clear_cargo()
+	_clear_parcel()
+	cargo_pushed = false
 	throw_impacts.clear()
 	_end_super()
 	_end_team()
@@ -322,6 +343,7 @@ func _load_encounter(street_retry := false) -> void:
 func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		visible_left: float = -1.0, charged: bool = false, charging: bool = false,
 		repeat_kick: bool = false, controls: Controls = null) -> void:
+	cargo_pushed = false
 	throw_impacts.clear()
 	if dt <= 0.0 or state == "lost" or state == "won":
 		return
@@ -351,7 +373,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	if charging:
 		movement *= PUNCH_CHARGE_SPEED_SCALE
 	if dt > 0.0:
-		_step_hero(dt, movement, punch, kick, jump, charged, repeat_kick, controls)
+		_step_hero(dt, movement, punch, kick, jump, charged, repeat_kick, controls, charging)
 	if station != null:
 		station.tick(dt, before_x, hero.pos.x)
 		var fighting := station.active
@@ -560,6 +582,7 @@ func special_kind(tier: int, move: Vector2, facing: int) -> String:
 
 
 func _reset_hero_action() -> void:
+	_drop_parcel()
 	_clear_specials()
 	_chain_time = 0.0
 	_ground_chain = GroundChain.NONE
@@ -781,12 +804,13 @@ func can_jump() -> bool:
 
 
 func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
-		charged: bool = false, repeat_kick: bool = false, controls: Controls = null) -> void:
+		charged := false, repeat_kick := false, controls: Controls = null, charging := false) -> void:
 	_tick_fighter(hero, dt)
 	_chain_time = maxf(0.0, _chain_time - dt)
 	guard_flash = maxf(0.0, guard_flash - dt)
 	if is_zero_approx(guard_flash):
 		perfect_guard = false
+	var guard_counter := counter_time > 0.0
 	counter_time = maxf(0.0, counter_time - dt)
 	_perfect_time = maxf(0.0, _perfect_time - dt)
 	_dodge_cooldown = maxf(0.0, _dodge_cooldown - dt)
@@ -818,13 +842,19 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	if hero.pose == "dodge" and hero._pose_time > 1e-9:
 		_step_dodge(minf(dt, hero._pose_time))
 		return
+	var other_action := punch or kick or jump or charging
+	if controls != null:
+		other_action = other_action or controls.guard_held or controls.guard_pressed \
+			or (controls.dash_direction != 0 and _dodge_cooldown <= 1e-9)
+	var dropping := carrying_parcel and other_action
+	if dropping:
+		_drop_parcel()
 	if controls != null and hero.height == 0.0 and can_attack() and not dashing:
 		if counter_time > 0.0 and (controls.punch_pressed or controls.kick_pressed):
 			counter_time = 0.0
 			_hero_attack(controls.kick_pressed, false)
 			return
-		if controls.grab_pressed and _try_grab():
-			counter_time = 0.0
+		if controls.grab_pressed and not dropping and _grab_or_cargo(controls.grab_down, guard_counter, other_action):
 			return
 		if _defend(controls, dt):
 			return
@@ -924,7 +954,80 @@ func _step_dodge(dt: float) -> void:
 	hero.pos = _hero_destination(hero.pos + hero.dodge_direction * 680.0 * dt)
 
 
-func _try_grab(turn_around := false) -> bool:
+func _grab_or_cargo(down: bool, guard_counter: bool, other_action: bool) -> bool:
+	if carrying_parcel:
+		if down:
+			_drop_parcel()
+		else:
+			hero.pose = "throw"
+			hero._pose_time = THROW_TIME
+			hero._recovery = THROW_TIME
+			carrying_parcel = false
+			parcel_pos = hero.pos
+			parcel_direction = hero.facing
+			_parcel_start_x = parcel_pos.x
+		return true
+	if _try_grab():
+		counter_time = 0.0
+		return true
+	if guard_counter:
+		return false
+	if down:
+		if other_action or not can_pick_parcel():
+			return false
+		hero.pose = "idle"
+		_perfect_time = 0.0
+		carrying_parcel = true
+		cargo_has_top = false
+		parcel_pos = Vector2.ZERO
+		_chain_time = 0.0
+		return true
+	if not can_push_cargo():
+		return false
+	_chain_time = 0.0
+	hero.pose = "kick"
+	hero.kick_facing = hero.facing
+	hero.air_kick = false
+	hero.spin_kick = false
+	hero.knee_kick = false
+	# The pile moves immediately, so start with the leg extending.
+	hero._pose_time = KICK_POSE_TIME - 4.0 / 60.0
+	hero._recovery = GROUND_KICK_HIT_INTERVAL
+	kick_connected = false
+	cargo_pushed = true
+	cargo_direction = hero.facing
+	var distance := CART_RANGE if cargo_is_cart else CARGO_RANGE
+	_cargo_end_x = _enemy_bounds(cargo_pos + Vector2(distance * cargo_direction, 0)).x
+	return true
+
+
+func _drop_parcel() -> void:
+	if carrying_parcel:
+		carrying_parcel = false
+		parcel_pos = _bounds(hero.pos + Vector2(hero.facing * 52.0, 0))
+
+
+func can_pick_parcel() -> bool:
+	if cargo_has_top:
+		return can_push_cargo()
+	return parcel_direction == 0 and _can_reach_cargo(parcel_pos)
+
+
+func can_push_cargo() -> bool:
+	return cargo_direction == 0 and _can_reach_cargo(cargo_pos)
+
+
+func _can_reach_cargo(pos: Vector2) -> bool:
+	if carrying_parcel or pos == Vector2.ZERO or state != "fight" or not can_attack() \
+			or hero.height > 0.0 or dashing or counter_time > 0.0 or dodge_counter_time > 0.0:
+		return false
+	var offset := pos - hero.pos
+	var forward := offset.x * hero.facing
+	return forward >= -20.0 and forward <= 80.0 and absf(offset.y) <= THROW_LANE and _grab_target() == null
+
+
+func _grab_target(turn_around := false) -> Fighter:
+	var target: Fighter
 	var nearest := INF
 	for enemy: Fighter in enemies:
 		if not enemy.is_light() or enemy.hp <= 0 or enemy.pose in ["launched", "knocked_down"]:
@@ -935,7 +1038,12 @@ func _try_grab(turn_around := false) -> bool:
 			continue
 		if offset.length_squared() < nearest:
 			nearest = offset.length_squared()
-			grabbed = enemy
+			target = enemy
+	return target
+
+
+func _try_grab(turn_around := false) -> bool:
+	grabbed = _grab_target(turn_around)
 	if grabbed == null:
 		return false
 	if turn_around and grabbed.pos.x != hero.pos.x:
@@ -1192,11 +1300,10 @@ func _step_throw(body: Fighter, dt: float, stepped: Array[Fighter]) -> void:
 	# Sample the same clamped destination regardless of which tick crosses landing.
 	var landing := _enemy_bounds(body.launch_start + Vector2(direction * body.launch_distance, 0))
 	if was_airborne and body.launch_progress >= THROW_LANDING and cargo_pos != Vector2.ZERO \
-			and absf(cargo_pos.x - landing.x) <= 44.0 and absf(cargo_pos.y - landing.y) <= THROW_LANE:
+			and absf(cargo_pos.x - landing.x) <= CARGO_REACH and absf(cargo_pos.y - landing.y) <= THROW_LANE:
 		body.hp = maxi(0, body.hp - 10)
 		rating.throw_collision()
-		throw_impacts.append({"target": body, "pos": cargo_pos - Vector2(0, 42), "direction": direction, "cargo": true})
-		cargo_pos = Vector2.ZERO
+		_break_cargo(direction, body)
 		_remove_defeated(enemies.find(body))
 	if body.launch_progress >= 1.0:
 		body.throw_hits.clear()
@@ -1211,20 +1318,102 @@ func _throw_through_enemies(body: Fighter, direction: int, travel: float, dt: fl
 		if gap < -travel or gap > 36.0 or absf(other.pos.y - body.pos.y) > THROW_LANE:
 			continue
 		body.throw_hits.append(other)
-		if other.has_armor():
-			other.hp = maxi(0, other.hp - 16)
-		else:
-			_tick_cooldowns(other, dt)
-			_receive_hit(other, 16, 0.0, direction, 0.0)
-			other.rush_return = false
-			other._riposte_pending = false
-			if other.is_light():
-				_launch(other, false, direction)
-			# Keep the new hit pose at its first frame.
-			stepped.append(other)
-		rating.throw_collision()
+		_collision_hit(other, direction, dt, stepped)
 		throw_impacts.append({"target": other, "pos": other.pos - Vector2(0, 90), "direction": direction, "cargo": false})
 		_remove_defeated(index)
+
+
+func _collision_hit(other: Fighter, direction: int, dt: float, stepped: Array[Fighter]) -> void:
+	if other.has_armor():
+		other.hp = maxi(0, other.hp - 16)
+	else:
+		_tick_cooldowns(other, dt)
+		_receive_hit(other, 16, 0.0, direction, 0.0)
+		other.rush_return = false
+		other._riposte_pending = false
+		if other.is_light():
+			_launch(other, false, direction)
+		# Keep the new hit pose at its first frame.
+		stepped.append(other)
+	rating.throw_collision()
+
+
+func _clear_cargo() -> void:
+	cargo_is_cart = false
+	_cart_hits.clear()
+	cargo_has_top = false
+	cargo_pos = Vector2.ZERO
+	cargo_direction = 0
+
+
+func _break_cargo(direction: int, target: Fighter) -> void:
+	throw_impacts.append({"target": target, "pos": cargo_pos - Vector2(0, 42), "direction": direction, "cargo": true})
+	_clear_cargo()
+
+
+func _cargo_target(pos: Vector2, end_x: float, direction: int, stepped: Array[Fighter],
+		previous_hits: Array[Fighter] = []) -> Fighter:
+	var reach := absf(end_x - pos.x) + CARGO_REACH
+	var nearest := INF
+	var target: Fighter
+	for enemy in enemies:
+		if enemy == grabbed or enemy.thrown or enemy in stepped or enemy in previous_hits \
+				or absf(enemy.pos.y - pos.y) > THROW_LANE:
+			continue
+		var gap := (enemy.pos.x - pos.x) * direction
+		if gap >= 0.0 and gap <= reach and gap < nearest:
+			nearest = gap
+			target = enemy
+	return target
+
+
+func _cargo_contact(x: float, target: Fighter, direction: int, dt: float, stepped: Array[Fighter]) -> float:
+	var travel := maxf(0.0, absf(target.pos.x - x) - CARGO_REACH)
+	_collision_hit(target, direction, dt, stepped)
+	_remove_defeated(enemies.find(target))
+	return x + direction * travel
+
+
+func _step_cargo(dt: float, stepped: Array[Fighter]) -> void:
+	var end_x := move_toward(cargo_pos.x, _cargo_end_x, CARGO_SPEED * dt)
+	while true:
+		var target := _cargo_target(cargo_pos, end_x, cargo_direction, stepped, _cart_hits)
+		if target == null:
+			break
+		cargo_pos.x = _cargo_contact(cargo_pos.x, target, cargo_direction, dt, stepped)
+		if not cargo_is_cart:
+			_break_cargo(cargo_direction, target)
+			return
+		_cart_hits.append(target)
+		throw_impacts.append({"target": target, "pos": target.pos - Vector2(0, 90),
+			"direction": cargo_direction, "cargo": false, "cart_hit": _cart_hits.size()})
+	cargo_pos.x = end_x
+	if is_equal_approx(end_x, _cargo_end_x):
+		_break_cargo(cargo_direction, null)
+
+
+func _clear_parcel() -> void:
+	carrying_parcel = false
+	parcel_pos = Vector2.ZERO
+	parcel_direction = 0
+	parcel_height = 0.0
+
+
+func _step_parcel(dt: float, stepped: Array[Fighter]) -> void:
+	var landing := _enemy_bounds(Vector2(_parcel_start_x + PARCEL_RANGE * parcel_direction, parcel_pos.y))
+	# Sweep from the hero through the hand on release so close targets also count.
+	var release := PARCEL_RELEASE if parcel_pos.x == _parcel_start_x else 0.0
+	var end_x := move_toward(parcel_pos.x, landing.x, release + PARCEL_SPEED * dt)
+	var target := _cargo_target(parcel_pos, end_x, parcel_direction, stepped)
+	if target != null:
+		end_x = _cargo_contact(parcel_pos.x, target, parcel_direction, dt, stepped)
+	parcel_pos.x = end_x
+	var progress := clampf(absf(end_x - _parcel_start_x) / PARCEL_RANGE, 0.0, 1.0)
+	parcel_height = (1.0 - progress) * (64.0 + 180.0 * progress)
+	if target != null or is_equal_approx(end_x, landing.x):
+		throw_impacts.append({"target": target, "pos": parcel_pos - Vector2(0, parcel_height + 18),
+			"direction": parcel_direction, "cargo": true, "parcel": true, "height": parcel_height})
+		_clear_parcel()
 
 
 func _step_station(dt: float, visible_left: float) -> void:
@@ -1235,6 +1424,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 			spawns.append(arriving.rear)
 		for spawn: Array in spawns:
 			if _station_fighter(spawn, spawn[0], -1).is_light():
+				cargo_has_top = true
+				cargo_is_cart = spawns.size() >= 2
 				cargo_pos = _enemy_bounds(Vector2(arriving.at + 345.0, 600.0))
 				break
 		_spawn_front(arriving.foes[0])
@@ -1252,9 +1443,14 @@ func _step_station(dt: float, visible_left: float) -> void:
 			stepped.append(enemy)
 	for index in stepped.size():
 		_step_throw(stepped[index], dt, stepped)
+	if cargo_direction != 0:
+		_step_cargo(dt, stepped)
+	if parcel_direction != 0:
+		_step_parcel(dt, stepped)
 	if enemies.is_empty() and _next_front_foe == wave.foes.size() and not station.rear_pending:
 		_chain_time = 0.0
-		cargo_pos = Vector2.ZERO
+		_clear_cargo()
+		_clear_parcel()
 		station.clear_wave()
 		var last_wave := station.cleared == station.waves.size()
 		# Keep the opening streets at three full payouts across seven waves.
@@ -1695,6 +1891,7 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 			guard_flash = 0.0
 			perfect_guard = false
 		counter_time = 0.0
+		_drop_parcel()
 		_release_grab()
 		_chain_time = 0.0
 		_punch_dash_remaining = 0.0

@@ -282,9 +282,12 @@ func _input(event: InputEvent) -> void:
 		_guard_pressed = true
 		_guard_held = true
 	if event.is_action_pressed("grab"):
+		# While carrying, an attack drops the parcel regardless of key order.
+		if game.carrying_parcel and _attack_tap in ["punch", "kick"]:
+			return
 		_attack_tap = "grab"
 		_throw_move = Input.get_vector("west", "east", "north", "south")
-	if _attack_tap == "grab":
+	if _attack_tap == "grab" and not game.carrying_parcel:
 		return
 	if event.is_action_pressed("punch"):
 		_attack_tap = "punch"
@@ -471,6 +474,7 @@ func _physics_process(dt: float) -> void:
 	var follow_up := grappling or (counter and attack_tap != "")
 	if attack_tap != "special" and (follow_up or attack_tap == "grab" or controls.guard_held):
 		controls.grab_pressed = attack_tap == "grab"
+		controls.grab_down = controls.grab_pressed and _throw_move.y > 0.0
 		controls.punch_pressed = follow_up and attack_tap == "punch"
 		controls.kick_pressed = follow_up and attack_tap == "kick"
 		_cancel_pending_attack()
@@ -580,11 +584,20 @@ func _physics_process(dt: float) -> void:
 	var dodge_window := game.dodge_counter_time
 	var guard_flash := game.guard_flash
 	var dodging := game.hero.pose == "dodge"
+	var was_carrying := game.carrying_parcel
 	game.step(dt, move, punch, kick, jump, camera_x, charged, holding and _punch_hold > 0.0, repeat_kick, controls)
+	if game.carrying_parcel and not was_carrying:
+		sound.cue("station_dodge")
+	elif was_carrying and game.hero.pose == "throw":
+		sound.cue("station_whoosh")
+	if game.cargo_pushed:
+		_kick_landed = false
+		sound.cue("station_whoosh")
 	var collision_directions := {}
 	for event in game.throw_impacts:
 		_throw_fx.add(event)
-		collision_directions[event.target] = event.direction
+		if event.target != null:
+			collision_directions[event.target] = event.direction
 		sound.cue("team_impact" if event.cargo else "museum_impact")
 	if game.dodge_counter_time > dodge_window:
 		# An attack queued before contact must not start recovery over the counter prompt.
@@ -1276,7 +1289,9 @@ func _draw() -> void:
 	var offset := Vector2(roundf(camera_x) - shake, 0)
 	if game.station != null:
 		if game.cargo_pos != Vector2.ZERO:
-			ThrowFx.pile(self, game.cargo_pos - offset)
+			ThrowFx.pile(self, game.cargo_pos - offset, game.cargo_has_top, game.cargo_is_cart, game.cargo_direction)
+		if game.parcel_pos != Vector2.ZERO and game.parcel_direction == 0:
+			ThrowFx.parcel(self, game.parcel_pos - offset)
 		station_view.draw_effects(self, offset.x)
 		for projectile: Dictionary in game.station.projectiles:
 			if projectile.get("quake", false):
@@ -1348,6 +1363,9 @@ func _draw() -> void:
 			if fighter.height >= 40.0 and game.station != null and not game.station.projectiles.is_empty():
 				airborne = HeroView.Silhouette.new()
 			_draw_hero(self, fighter.pos.round() - offset, airborne)
+			if game.carrying_parcel:
+				var hand := Vector2(fighter.facing * Combat.PARCEL_RELEASE, -77)
+				draw_texture(StationView.PARCEL, fighter.pos.round() - offset + hand - StationView.PARCEL_HALF)
 		elif fighter.kind in [1, 2]:
 			var feet := fighter.pos - offset
 			var night := StationView.PlazaNightView.variant(game.stage, fighter.kind, fighter._style, game._street_roll)
@@ -1379,6 +1397,8 @@ func _draw() -> void:
 			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, offset)
 		elif game.chapter_boss != null:
 			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, offset)
+	if game.parcel_direction != 0:
+		ThrowFx.parcel(self, game.parcel_pos - offset, game.parcel_height, game.parcel_direction)
 	if game.super_time >= 0.0:
 		_draw_special_hits(offset)
 	elif game.team_time >= 0.0:
@@ -1426,6 +1446,22 @@ func _draw() -> void:
 			var ray := Vector2.RIGHT.rotated(i * TAU / 9.0)
 			var color := Color(GOLD if i % 2 else Color.WHITE, sqrt(strength))
 			draw_line(center + ray * inner_radius, center + ray * outer_radius, color, width, true)
+	var push := game.can_push_cargo()
+	var pickup := game.can_pick_parcel()
+	if push or pickup:
+		var prompt := ""
+		var anchor := game.cargo_pos
+		if push:
+			var action := "連撞" if game.cargo_is_cart else "貨箱"
+			prompt = ("L  %s →" if game.hero.facing > 0 else "L  ← %s") % action
+		if pickup:
+			if game.parcel_pos != Vector2.ZERO:
+				anchor = game.parcel_pos
+			prompt += ("    " if not prompt.is_empty() else "") + "↓ L  拿起"
+		var width := font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 18
+		var corner := Vector2(clampf(anchor.x - offset.x - width / 2, 8, 1272 - width), anchor.y + 17).round()
+		draw_rect(Rect2(corner, Vector2(width, 32)), INK)
+		_label(prompt, corner + Vector2(9, 23), 20, GOLD)
 	_throw_fx.draw(self, font, offset)
 	if finish != null:
 		finish.draw(self, font, spark - Vector2(roundf(camera_x) - shake, 0))
@@ -1686,6 +1722,9 @@ func _hud() -> void:
 		_center(street_reward, 119, 19, MINT)
 	if not game.started:
 		_center("WASD / 方向鍵  移動    AA / DD  衝刺    J  拳 / 長按蓄力    K  踢    L  抓取    空白鍵  跳躍    Shift  防禦    I  必殺 / 長按選招    P  暫停    M  靜音", 696, 20)
+	elif game.carrying_parcel:
+		draw_rect(Rect2(505, 661, 270, 44), INK)
+		_center("L  投出      ↓ L  放下", 691, 22, GOLD)
 	elif game.grabbed != null:
 		draw_rect(Rect2(391, 654, 498, 52), INK)
 		_center("J  膝撞      K  踹飛      L  摔投      反方向 + L  背摔", 686, 21)

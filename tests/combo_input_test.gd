@@ -176,6 +176,7 @@ func _run() -> void:
 	await _grab_keys(game, KEY_L, true)
 	await _grab_keys(game, KEY_L, true, true)
 	await _kick_after_guard_cancel(game)
+	await _parcel_keys(game)
 
 	# Let the audio mixer finish releasing the freed scene's voices.
 	main.queue_free()
@@ -442,6 +443,50 @@ func _kick_after_guard_cancel(game: Combat) -> void:
 			and foe.hp == 81 and game.energy == 24,
 		"after Shift cancels charge, a fresh K kicks normally while J stays held")
 	_key(KEY_J, false)
+
+
+func _parcel_keys(game: Combat) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	game.hero.pos = game.cargo_pos - Vector2(65, 0)
+	foe.pos = game.cargo_pos + Vector2(215, 0)
+	var start := game.cargo_pos
+	# Releasing down before the next tick must not turn pickup into a push.
+	_key(KEY_S, true)
+	_key(KEY_L, true)
+	_key(KEY_S, false)
+	for frame in 6:
+		await physics_frame
+	_key(KEY_L, false)
+	_expect(game.carrying_parcel and game.cargo_pos == start and not game.cargo_has_top, "down + L takes the top without kicking the pile")
+	await _tap_key(KEY_L)
+	for frame in 35:
+		await physics_frame
+	_expect(foe.hp == 104 and game.cargo_pos == start, "a fresh L throws only the loose parcel")
+
+	for attack: Key in [KEY_J, KEY_K]:
+		for grab_first in [false, true]:
+			foe = await _fresh_encounter(game)
+			if foe == null:
+				return
+			game.hero.pos = game.cargo_pos - Vector2(65, 0)
+			foe.pos = game.cargo_pos + Vector2(215, 0)
+			_key(KEY_S, true)
+			await _tap_key(KEY_L)
+			_key(KEY_S, false)
+			await physics_frame
+			_expect(game.carrying_parcel, "a parcel is ready before simultaneous input")
+			_key(KEY_L if grab_first else attack, true)
+			_key(attack if grab_first else KEY_L, true)
+			await physics_frame
+			_key(attack, false)
+			_key(KEY_L, false)
+			await physics_frame
+			await physics_frame
+			var pose := "kick" if attack == KEY_K else "punch"
+			_expect(game.hero.pose == pose and game.parcel_direction == 0 and game.parcel_pos != Vector2.ZERO,
+				"%s drops the parcel even with L, grab first %s" % [pose, grab_first])
 
 
 func _grab_keys(game: Combat, follow_up: Key, reverse := false, release_early := false) -> void:
