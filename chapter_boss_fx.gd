@@ -1,5 +1,6 @@
 extends RefCounted
 
+const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const ChaomaView = preload("res://chaoma_view.gd")
 const SeventhView = preload("res://seventh_view.gd")
@@ -36,6 +37,8 @@ static func draw_floor(canvas: CanvasItem, battle: Battle, _offset: Vector2) -> 
 
 
 static func _pose(battle: Battle, boss, elapsed: float) -> Vector4:
+	if battle.chapter == 6:
+		return _wind_pose(battle, boss, elapsed)
 	var shift := Vector2.ZERO
 	var frame := BossView.IDLE_A
 	var tilt := 0.0
@@ -61,6 +64,34 @@ static func _pose(battle: Battle, boss, elapsed: float) -> Vector4:
 			shift.y -= sin(weight * PI) * 19.0
 			tilt = -0.14 * sin(weight * PI)
 	return Vector4(shift.x, shift.y, frame, tilt)
+
+
+static func _wind_pose(battle: Battle, boss, elapsed: float) -> Vector4:
+	var progress := _progress(battle)
+	var frame := 0
+	var reach := 0.0
+	match battle.phase:
+		"approach":
+			if elapsed > 0 and boss.pose == "walk":
+				frame = int(elapsed * 5.0) % 2
+		"warn":
+			frame = 1 if battle.move == "gust" else 2
+			reach = -12.0 * progress
+		"active":
+			match battle.move:
+				"wind_blade":
+					frame = 3
+					reach = 18.0 * sin(progress * PI)
+				"gust":
+					frame = 5
+					reach = 42.0 * sin(progress * PI)
+				_:
+					frame = 6
+		"recover":
+			frame = 4 if progress < 0.75 else 0
+		"enrage":
+			frame = 2 if progress < 0.35 else 6
+	return Vector4(reach * boss.facing, 0, frame, 0)
 
 
 static func draw_jam_intro(canvas: CanvasItem, feet: Vector2, facing: int, time: float) -> void:
@@ -208,6 +239,9 @@ static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2
 		tint = Color.WHITE.lerp(face, 0.20 if battle.tier == 2 else 0.36)
 	if hit:
 		tint = Color(1.4, 0.69, 0.61)
+	if battle.chapter == 6:
+		DaduView.draw(canvas, DaduView.WIND, 7 if hit else frame, feet, boss.facing, tint)
+		return
 	BossView.draw(canvas, (battle.chapter + 1) * 3, feet, frame, boss.facing, tilt, tint)
 	_draw_equipment(canvas, battle, feet, frame, boss.facing, tilt, weight, offset)
 
@@ -367,6 +401,9 @@ static func _boom_pose(battle: Battle, weight: float) -> Vector3:
 
 static func _strike_socket(battle: Battle, feet: Vector2, frame: int, facing: int,
 		tilt: float, weight: float) -> PackedVector2Array:
+	if battle.chapter == 6:
+		var fan := feet + Vector2(facing * (50 if frame == 1 else 86), -146)
+		return PackedVector2Array([fan, fan])
 	var grip := BossView.socket((battle.chapter + 1) * 3, frame, feet, facing, tilt)
 	var tip := grip
 	match battle.chapter:
@@ -388,11 +425,6 @@ static func _draw_equipment(canvas: CanvasItem, battle: Battle, feet: Vector2, f
 	var striking := battle.phase == "active"
 	var sockets := _strike_socket(battle, feet, frame, facing, tilt, weight)
 	match battle.chapter:
-		6:
-			if winding:
-				var angle := (tilt - 0.52) * facing
-				var feather := sockets[0] + Vector2(20 * facing, 0).rotated(angle)
-				Props.item(canvas, Props.Gear.FEATHER, feather, Vector2(58, 23), angle, facing)
 		7:
 			var grip := sockets[0]
 			if battle.move == "anchor" and (winding or striking):
@@ -496,10 +528,12 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, sockets: PackedVec
 				if battle.is_ultimate():
 					_lane_strikes(canvas, battle, live, offset, sheet, travel, frame)
 				elif part.damage == 0:
-					BossVfx.draw(canvas, sheet, center - Vector2(0, 72), 4 + loop, travel)
+					DaduView.draw(canvas, DaduView.EXTRAS, 6, center - Vector2(0, 110), travel, Color(Color.WHITE, 0.58))
 				else:
-					BossVfx.draw(canvas, sheet, center - Vector2(0, 56), 4 + loop, -travel,
-						0.0, Vector2(0.48, 0.64), Color("ffad61"))
+					# Only the live damage part adds the bright, narrower eye.
+					var scale := live.size.x / 218.0
+					DaduView.draw(canvas, DaduView.EXTRAS, 7, center - Vector2(0, 112 * scale),
+						travel, Color.WHITE, scale)
 			"fist", "counter":
 				BossVfx.draw(canvas, sheet, grip + forward * 18, frame, facing)
 				if part.effect == "counter":
@@ -525,6 +559,8 @@ static func _lane_height(battle: Battle, live: Rect2, offset: Vector2) -> float:
 static func _lane_strikes(canvas: CanvasItem, battle: Battle, live: Rect2, offset: Vector2,
 		sheet: Texture2D, facing: int, frame: int) -> void:
 	var count := 9 if battle.chapter == 5 else 7
+	if battle.chapter == 6:
+		count = 12
 	for index in count:
 		var x := live.position.x + live.size.x * (index + 0.5) / count
 		var point := Vector2(x, live.get_center().y)
@@ -538,8 +574,9 @@ static func _lane_strikes(canvas: CanvasItem, battle: Battle, live: Rect2, offse
 				point.y -= 16 + index % 3 * 5
 				BossVfx.draw(canvas, sheet, point, beat, facing, 0.0, Vector2.ONE * 0.46)
 			6:
-				var height := _lane_height(battle, live, offset)
-				BossVfx.draw(canvas, sheet, point - Vector2(0, 72 * height), 4 + beat, facing, 0.0, Vector2(0.7, height))
+				# Keep both funnel silhouettes inside the live band, clear of either refuge.
+				var scale := (live.size.y - 4.0) / 225.0
+				DaduView.draw(canvas, DaduView.EXTRAS, 6 + beat % 2, point, facing, Color.WHITE, scale)
 
 
 static func _falling_cargo(canvas: CanvasItem, mark: Rect2, many: bool, due: float) -> void:

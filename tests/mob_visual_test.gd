@@ -109,6 +109,7 @@ func _run() -> void:
 	await _check_patrol_guard()
 	await _check_machine_facing()
 	await _check_tunghai_poses()
+	await _check_jelly_jump()
 	await _check_human_walk_cycles()
 	await _check_human_combat_poses()
 	await _check_human_defeat_spin()
@@ -535,7 +536,7 @@ func _check_machine_movement(idle: Image) -> void:
 	_check_machine_surfaces(image, "movement")
 	for i in _keys.size():
 		var foe: Combat.Fighter = _cases[_keys[i]]
-		if foe.kind >= Station.LOADER_KIND:
+		if foe.kind >= Station.LOADER_KIND and foe.kind not in [Station.JELLY_KIND, Station.MINI_KIND]:
 			_expect(hash(image.get_region(_portrait(i)).get_data()) != hash(idle.get_region(_portrait(i)).get_data()),
 				"%s moves visibly while driving" % _keys[i])
 	var wheel_changes := {}
@@ -549,7 +550,7 @@ func _check_machine_movement(idle: Image) -> void:
 		for i in _keys.size():
 			var key: String = _keys[i]
 			var foe: Combat.Fighter = _cases[key]
-			if foe.kind < Station.CART_KIND or foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
+			if foe.kind < Station.CART_KIND or foe.kind > Station.PEARL_KIND:
 				continue
 			var feet := _cell(i) + CELL_FEET
 			var changed := _wheel_changes(first, later, feet)
@@ -566,6 +567,28 @@ func _check_machine_movement(idle: Image) -> void:
 			"%s moves rolling parts independently of its chassis (%d changed pixels)" % [key, wheel_changes[key]])
 		_expect(not wheel_offsets.has(key), "%s stays grounded while moving (wheel offset %d px)" % [key, wheel_offsets.get(key, 0)])
 		_expect(not blocked_bars.has(key), "%s leaves space for its health bar while moving" % key)
+
+
+func _check_jelly_jump() -> void:
+	var original_size := _viewport.size
+	_viewport.size = Vector2i(400, 400)
+	var feet := Vector2(200, 320)
+	for kind in [Station.JELLY_KIND, Station.MINI_KIND]:
+		_human_foe = Combat.Fighter.new(feet, 100, kind, -1, "jelly_jump")
+		_human_foe.elite = kind == Station.JELLY_KIND
+		_human_foe.street_move = "jelly_jump"
+		var standing := (await _image()).get_used_rect()
+		_human_foe.pose = "warn"
+		var crouch := (await _image()).get_used_rect()
+		_expect(crouch.position.y > standing.position.y + 15, "jelly %d crouches before jumping" % kind)
+		_human_foe.pose = "charge"
+		_human_foe._pose_time = Combat.charge_time(_human_foe) * 0.5
+		var bottom := _shoe_row(await _image())
+		_expect(absf(feet.y - bottom - (105 if _human_foe.elite else 64)) < 10, "jelly %d rises above its shadow" % kind)
+		_human_foe.pose = "land"
+		_expect(absf(feet.y - _shoe_row(await _image())) < 6, "jelly %d lands back on the road" % kind)
+	_human_foe = null
+	_viewport.size = original_size
 
 
 func _check_tunghai_poses() -> void:

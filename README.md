@@ -154,6 +154,10 @@
 
 東海商圈第二波會遇到珍奶封膜機。看到封膜機壓板下降、噴口閃光時，可以往前貼近機身、上下換線，或在珍珠噴出前跳起。
 
+商圈出口的雞腳凍王壓低身體時，上下換線躲開落地重壓。牠收掌時先退開。生命降至一半時，牠會亮出「買十送一」招牌，分裂出兩隻小雞腳凍。即使一擊打倒王，也要清掉小怪才能過關。走近掉落的雞腳凍可回復最多 20 HP，一盒只能吃一次。
+
+都會公園補給後，上山挑戰大肚山風神。看芭蕉扇起手閃避風刃，龍捲風會先把人吸向中心，趁風眼亮起前離開。風神敗退後，月光下會出現船影。這條線索只在本輪保留。
+
 頭目戰留意起手動作和音效，等攻擊落空再上前。遇到移動的震波，留意亮起的前緣。大招期間若出現換線箭頭，順著箭頭移動，直到顯示「安全區」。失控吊櫃機有三個階段，後期加入雙貨櫃夾擊和失控輸送帶。
 
 補給可跳過，抵達補給點時生命不足七成即回復至七成。擊敗頭目立即得 $300、回復最多 30 HP。立即再戰會回到頭目進場時的生命、金錢、能力與補給效果。返回補給點會回滿生命，還原購物前的現金、能力、購買紀錄與消耗品，可重新選購。同一場連敗三次後可接受援助，滿血再戰且當場減傷 15%。
@@ -196,7 +200,7 @@
 | 七期暗潮 | 新光三越、大遠百、秋紅谷 | 黑天鵝王 |
 | 朝馬暴走 | 朝馬第零月台、朝馬路口、台中交流道 | 中港路大塞獸 |
 | 東海夜行 | 澄清醫院、台中榮總、女鬼橋、東海大學 | 東海乳牛學長 |
-| 大肚山之巔 | 東海商圈、都會公園、大肚山 | 山風之靈 |
+| 大肚山之巔 | 東海商圈、都會公園、大肚山 | 大肚山風神 |
 | 海線狂潮 | 靜宜大學、沙鹿老街、梧棲 | 梧棲船長 |
 | 港口決戰 | 三井Outlet、台中港入口、海港倉庫、貨櫃碼頭 | 失控吊櫃機 |
 
@@ -222,6 +226,10 @@ godot --headless --script tests/chaoma_street_test.gd
 godot --headless --script tests/chaoma_traffic_test.gd
 godot --headless --script tests/tunghai_test.gd
 godot --headless --fixed-fps 60 --script tests/bridge_input_test.gd
+godot --headless --script tests/dadu_street_test.gd
+godot --headless --script tests/jelly_pose_test.gd
+godot --headless --script tests/dadu_wind_test.gd
+godot --headless --script tests/dadu_clue_test.gd
 godot --headless --script tests/telegraph_test.gd
 godot --mute-audio --script tests/old_city_visual_test.gd
 godot --headless --script tests/baseball_test.gd

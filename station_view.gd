@@ -67,8 +67,9 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 		bursts.append({"old_city": old_city, "feet": feet, "direction": direction,
 			"duration": OldCityView.DEFEAT_TIME, "age": 0.0})
 		return
-	if kind == Station.KIOSK_KIND:
-		bursts.append({"kind": kind, "feet": feet, "direction": direction, "duration": 1.25, "age": 0.0})
+	if kind in [Station.KIOSK_KIND, Station.JELLY_KIND, Station.MINI_KIND]:
+		bursts.append({"kind": kind, "feet": feet, "direction": direction,
+			"duration": 1.25 if kind == Station.KIOSK_KIND else 0.44, "age": 0.0})
 		return
 	var station_human := StationHumansView.applies(stop, kind)
 	var station_cart := StationCartView.applies(stop, kind)
@@ -371,6 +372,10 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	if foe.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
+		var frame := StreetEnemiesView.jelly_frame(foe.kind, foe.pose)
+		StreetEnemiesView.draw_jelly(canvas, feet, foe.kind, foe.facing, frame, 96 * sin(PI * flight))
+		return
 	if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
 		StreetEnemiesView.draw_enemy(canvas, feet - Vector2(0, 96 * sin(PI * flight)), foe, 0.0)
 		return
@@ -464,6 +469,12 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.get("kind") in [Station.JELLY_KIND, Station.MINI_KIND]:
+			var recoil := smoothstep(0.0, burst.duration, burst.age)
+			var frame := StreetEnemiesView.jelly_frame(burst.kind, "defeated")
+			StreetEnemiesView.draw_jelly(canvas, feet + Vector2(direction * 54 * recoil - left, 0),
+				burst.kind, -direction, frame, 0, Color(Color.WHITE, 1.0 - recoil))
+			continue
 		if burst.get("kind") == Station.KIOSK_KIND:
 			var tint := Color(Color.WHITE, 1.0 - smoothstep(0.95, burst.duration, burst.age))
 			TunghaiView.draw(canvas, TunghaiView.KIOSK, 7 if burst.age < 0.2 else 8, feet - Vector2(left, 0), -direction, tint)

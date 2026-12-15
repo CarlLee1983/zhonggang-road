@@ -1,5 +1,6 @@
 extends Node2D
 
+const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
 const ChaomaView = preload("res://chaoma_view.gd")
@@ -766,14 +767,15 @@ func _physics_process(dt: float) -> void:
 				else:
 					_hit(targets[i], "kick" if _kick_landed else "punch", dt, contacts[i])
 				hit_shown = true
-			if targets[i].pose == "defeated":
-				var away: int = collision_directions.get(targets[i], game.hero.facing)
-				if team_before >= 0.0 or super_before >= 0.0:
-					var origin := game.super_origin if super_before >= 0.0 else game.team_origin
-					away = 1 if targets[i].pos.x >= origin.x else -1
-				else:
-					sound.cue("station_defeat")
-				station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll, targets[i].old_city)
+		# A lethal hit can leave the king splitting at zero HP until both minis appear.
+		if targets[i].pose == "defeated" and (targets[i].hp < health[i] or targets[i].kind == Station.JELLY_KIND):
+			var away: int = collision_directions.get(targets[i], game.hero.facing)
+			if team_before >= 0.0 or super_before >= 0.0:
+				var origin := game.super_origin if super_before >= 0.0 else game.team_origin
+				away = 1 if targets[i].pos.x >= origin.x else -1
+			else:
+				sound.cue("station_defeat")
+			station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll, targets[i].old_city)
 	if game.hero.hp < hp:
 		_kick_landed = false
 		buffered.punch = maxf(0.0, buffered.punch - _follow_up_extension)
@@ -1238,6 +1240,9 @@ func _draw_scenery() -> void:
 		return
 	if game.stage >= 8:
 		DistrictView.draw(scenery, game.stage, roundf(camera_x) - _shake(), elapsed)
+		if game.stage == Route.DADU_PEAK and game.state == "clear" and game.has_ship_shadow:
+			var reveal := smoothstep(BossFinish.LAND, BossFinish.DURATION, finish.time) if finish != null else 1.0
+			DaduView.draw(scenery, DaduView.EXTRAS, 8, Vector2(1140 - 60 * reveal, 259), -1, Color(1, 1, 1, reveal))
 	elif game.stage < 4:
 		var rect := Rect2(-6 - camera_x * 0.35 + _shake(), -12, 1318, 742)
 		scenery.draw_texture_rect(RIVER if game.stage == RIVER_STOP else MARKET, rect, false)
@@ -1413,6 +1418,18 @@ func _draw() -> void:
 		if game.parcel_pos != Vector2.ZERO and game.parcel_direction == 0:
 			ThrowFx.parcel(self, game.parcel_pos - offset)
 		station_view.draw_effects(self, offset.x, game.station.phone_phase != "")
+		if game.station.jelly_box != Vector2.ZERO:
+			var box := game.station.jelly_box - offset
+			var age := game.station.jelly_age
+			var t := minf(1.0, age / Station.JELLY_DROP_TIME)
+			var lift := (1.0 - t) * (106.0 + 380.0 * t)
+			var frame := 4 if t < 1.0 else 5 - (int((age - Station.JELLY_DROP_TIME) / 0.36) % 2)
+			draw_set_transform(box, 0.0, Vector2(1, 0.14))
+			draw_circle(Vector2.ZERO, 36.0, Color("15112688"))
+			draw_set_transform(Vector2.ZERO)
+			DaduView.draw(self, DaduView.EXTRAS, frame, box - Vector2(0, 37 + lift), -1)
+			if t >= 1.0:
+				_label("雞腳凍 +20", box - Vector2(49, 83), 18, MINT)
 		for projectile: Dictionary in game.station.projectiles:
 			if projectile.get("quake", false):
 				StreetEnemiesView.quake(self, projectile.pos - offset, projectile.direction, elapsed)
@@ -1484,6 +1501,8 @@ func _draw() -> void:
 			var bar := feet + Vector2(-39, -192 if tall else -159)
 			if fighter.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
 				bar.y = feet.y - 230
+			elif fighter.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
+				bar.y = feet.y - fighter.height - (171 if fighter.kind == Station.JELLY_KIND else 100)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
 			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
 			if fighter.boost_time > 0.0:
@@ -2011,6 +2030,8 @@ func _hud() -> void:
 	elif game.hero.pose == "guard":
 		_center("按住 Shift 防禦      放開後按 AA / DD 左右衝刺", 696, 20, MINT)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
+		if game.stage == Route.DADU_PEAK and game.has_ship_shadow:
+			_center("風神：看見船影了嗎？循著汽笛聲下山。", 164, 23, MINT)
 		_right("往%s  →" % Route.STOPS[Route.next_stage(game.stage)].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
 		var rest_hint := "靠近單車按 E 買小吃，或直接往右前進"
@@ -2050,6 +2071,8 @@ func _old_city_notice() -> String:
 		return ""
 	if not game.station.active:
 		return ""
+	if game.stage == Station.DADU_STOP:
+		return StreetEnemiesView.jelly_notice(game.enemies)
 	var names := PackedStringArray()
 	for foe in game.enemies:
 		if foe.kind == Station.KIOSK_KIND:

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Station := preload("res://station.gd")
 const Route := preload("res://route.gd")
@@ -37,6 +38,10 @@ const CLOCK := [Rect2(33, 430, 361, 398), Rect2(441, 430, 363, 398), Rect2(830, 
 static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnight := false, midnight_age := 0.0) -> void:
 	var backdrop: Texture2D
 	match stage:
+		Route.DADU_PEAK:
+			canvas.draw_texture_rect(DaduView.NIGHT, Rect2(-8, -4, 1296, 729), false)
+			_breeze(canvas, Rect2(350, 170, 910, 306), Color("dce7dd"), elapsed * 2.1)
+			return
 		7:
 			backdrop = SOGO
 		8:
@@ -143,8 +148,6 @@ static func _draw_landmark(canvas: Node2D, stage: int, left: float, elapsed: flo
 			_breeze(canvas, Rect2(140, 455, 1140, 79), Color("ffde96"), elapsed)
 		20: # Breeze along the Metropolitan Park path
 			_breeze(canvas, Rect2(45, 432, 1260, 101), Color("e7d98d"), elapsed)
-		21: # Coastal wind at Dadu Mountain
-			_breeze(canvas, Rect2(350, 170, 960, 306), Color("dce7dd"), elapsed * 2.1)
 		23: # Shalu shopfront lanterns
 			for x in [356, 505, 662, 814]:
 				_lamp(canvas, Vector2(x, 444), Color("ffe0a5"), elapsed + x * 0.01, 0.7)

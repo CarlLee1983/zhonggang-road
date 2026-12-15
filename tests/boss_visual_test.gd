@@ -22,7 +22,7 @@ const MOVES := {
 const Props = preload("res://boss_props.gd")
 const Gear = Props.Gear
 const PROPS := {
-	21: Gear.FEATHER, 24: Gear.OAR, 27: Gear.BOOM,
+	24: Gear.OAR, 27: Gear.BOOM,
 }
 const PREVIEW := {
 	3: "roundhouse", 6: "tail", 9: "briefcase", 12: Chapter.MOVES[3][0], 15: "heavy_slam",
@@ -100,6 +100,8 @@ func _run() -> void:
 			await _check_beast()
 		elif stage == 18:
 			await _check_cow()
+		elif stage == 21:
+			await _check_wind()
 		else:
 			_expect(BossView.has_sheet(stage), "stage %d has a dedicated boss sheet" % stage)
 			await _check_boss_sheet_motion(stage)
@@ -130,7 +132,11 @@ func _check_floor(move: String) -> void:
 	_canvas.visible = true
 	if _stage == 21 and move == "tornado":
 		var eye := Rect2i(Vector2i(_hero.pos) - Vector2i(48, 105), Vector2i(96, 100))
-		# The same outer swirl frame straddles both ends of the damage window.
+		_battle.time = 0.20
+		var funnel := (await _capture()).get_used_rect()
+		_expect(funnel.size.y >= 210 and abs(funnel.end.y - _hero.pos.y) <= 5,
+			"the full wind column touches the targeted lane")
+		# Compare the same pull column just inside and outside the damage window.
 		for pair in [[0.42, 0.43], [1.16, 1.14]]:
 			_battle.time = pair[0]
 			var pull := _mean_opacity(await _capture(), eye)
@@ -204,6 +210,37 @@ func _mean_opacity(image: Image, area: Rect2i) -> float:
 		for x in range(area.position.x, area.end.x):
 			total += image.get_pixel(x, y).a
 	return total / float(area.get_area())
+
+
+func _check_wind() -> void:
+	_with_effects = false
+	for facing: int in [1, -1]:
+		_prepare("wind_blade", facing)
+		_pose("approach", 0.0)
+		_boss.pose = "walk"
+		_elapsed = -0.05
+		var guard := await _capture()
+		var standing := guard.get_used_rect()
+		_expect(standing.size.y >= 225 and abs(standing.end.y - 600) <= 4,
+			"the wind god enters at full height with grounded feet")
+		_elapsed = 0.30
+		var stride := await _capture()
+		_expect(hash(guard.get_data()) != hash(stride.get_data()), "the wind god lifts a leg on approach")
+		_pose("warn", 0.75)
+		var raised := (await _capture()).get_used_rect()
+		_pose("active", 0.40)
+		var sweep := (await _capture()).get_used_rect()
+		var reach := sweep.end.x - raised.end.x if facing > 0 else raised.position.x - sweep.position.x
+		_expect(reach >= 48, "the fan sweeps forward from its raised position")
+		_prepare("gust", facing)
+		_pose("active", 0.50)
+		var rush := (await _capture()).get_used_rect()
+		_prepare("tornado", facing)
+		_pose("active", 0.50)
+		var summon := (await _capture()).get_used_rect()
+		_expect(summon.size.y > rush.size.y + 15, "the raised fan clearly differs from the dash")
+	_elapsed = 0.85
+	_with_effects = true
 
 
 func _check_cow() -> void:
@@ -364,8 +401,6 @@ func _draw_effects() -> void:
 func _check_grip(stage: int) -> void:
 	_with_effects = false
 	for pose in [["warn", 0.72], ["active", 0.32], ["recover", 0.43]]:
-		if stage == 21 and pose[0] != "warn":
-			continue
 		var grips: Array[Vector2] = []
 		for facing in [1, -1]:
 			_prepare(PREVIEW[stage], facing)
@@ -567,8 +602,8 @@ func _save_preview(directory: String, stage: int, moves: Array) -> void:
 	var idle_frame := await _capture()
 	_expect(idle_frame.save_png(directory.path_join("%02d-idle.png" % stage)) == OK,
 		"stage %d idle preview saved" % stage)
-	var fps := 5.0 if stage in [9, 12, 15, 18] else float(BossView.WALK_FPS[stage])
-	for i in ([0, 1] if stage in [9, 12, 15, 18] else [0, 2, 4, 6]):
+	var fps := 5.0 if stage in [9, 12, 15, 18, 21] else float(BossView.WALK_FPS[stage])
+	for i in ([0, 1] if stage in [9, 12, 15, 18, 21] else [0, 2, 4, 6]):
 		_elapsed = (float(i) + 0.5) / fps
 		var walk_frame := await _capture()
 		_expect(walk_frame.save_png(directory.path_join("%02d-walk-%d.png" % [stage, i])) == OK,

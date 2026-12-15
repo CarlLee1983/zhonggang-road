@@ -26,6 +26,10 @@ const CONTAINER_KIND := 14
 const PEARL_KIND := 15
 const KIOSK_KIND := 16
 const GHOST_KIND := 17
+const JELLY_KIND := 18
+const JELLY_DROP_TIME := 0.35
+const MINI_KIND := 19
+const DADU_STOP := 19
 const BOOST_RADIUS := 245.0
 const BOOST_TIME := 3.4
 const BROADCAST_RADII := Vector2(145.0, 68.0)
@@ -195,6 +199,7 @@ const LOCAL_UNITS := {
 	"gurney": [94, GURNEY_KIND, "gurney"], "courier": [88, COURIER_KIND, "courier"],
 	"broadcast": [96, BROADCAST_KIND, "broadcast"], "container": [136, CONTAINER_KIND, "container"],
 	"pearl": [86, PEARL_KIND, "pearl"],
+	"jelly": [123, JELLY_KIND, "jelly_jump"],
 	"melee": [64, 1, "melee"], "dash": [68, 1, "dash"], "heavy": [86, 2, "heavy"],
 	"shopper": [74, 2, "shopper"], "skater": [62, 1, "skater"],
 	"loader": [85, LOADER_KIND, "loader"], "speaker": [104, SPEAKER_KIND, "pulse"],
@@ -227,7 +232,7 @@ const LONG_LAYOUTS := {
 			{"landmark": "醫院側門", "foes": ["heavy", "melee"], "roll_bit": 1, "alternates": ["patrol", "dash"]},
 			{"landmark": "零號診間", "foes": ["kiosk", "dash"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
 		]},
-	19: {"intro": "暴走外送機", "local": "courier", "landmark": "夜間食街",
+	DADU_STOP: {"intro": "暴走外送機", "local": "courier", "landmark": "夜間食街",
 		"groups": [
 			{"landmark": "餐館街", "foes": ["pearl", "melee"]},
 			{"landmark": "窄巷", "foes": ["courier"], "roll_bit": 0, "alternates": ["dash", "melee"], "rear": true},
@@ -235,7 +240,7 @@ const LONG_LAYOUTS := {
 			{"landmark": "取餐處", "foes": ["courier", "patrol"], "roll_bit": 1, "alternates": ["loader", "dash"]},
 			{"landmark": "夜間廣場", "foes": ["heavy"], "roll_bit": 2, "alternates": ["patrol", "dash"], "rear": true},
 			{"landmark": "外送亭", "foes": ["tow", "dash", "heavy"]},
-			{"landmark": "商圈出口", "foes": ["courier", "melee"], "roll_bit": 3, "alternates": ["stall", "heavy"]},
+			{"landmark": "商圈出口", "foes": ["jelly", "melee"], "roll_bit": 3, "alternates": ["stall", "heavy"]},
 		]},
 	22: {"intro": "校園廣播機", "local": "broadcast", "landmark": "校門",
 		"groups": [
@@ -289,6 +294,8 @@ var clear_advance := 0
 var coach_time := -1.0
 var coach_x := 0.0
 var ticket_time := 0.0
+var jelly_box := Vector2.ZERO
+var jelly_age := 0.0
 var phone_pos := Vector2.ZERO
 var phone_facing := 1
 var phone_phase := ""
@@ -480,6 +487,8 @@ func restart() -> void:
 	coach_time = -1.0
 	coach_x = 0.0
 	ticket_time = 0.0
+	jelly_box = Vector2.ZERO
+	jelly_age = 0.0
 	phone_pos = Vector2.ZERO
 	phone_facing = 1
 	phone_phase = ""

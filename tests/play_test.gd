@@ -21,7 +21,7 @@ const STREET_RESULTS := {
 	13: {"waves": 6, "foes": 14, "cash": 410},
 	16: {"waves": 6, "foes": 14, "cash": 410},
 	Route.BRIDGE_STAGE: {"waves": 1, "foes": 0, "cash": 0},
-	19: {"waves": 8, "foes": 21, "cash": 470},
+	19: {"waves": 8, "foes": 23, "cash": 470},
 	22: {"waves": 8, "foes": 20, "cash": 470},
 	OUTLET: {"waves": 8, "foes": 20, "cash": 420},
 	25: {"waves": 8, "foes": 21, "cash": 470},

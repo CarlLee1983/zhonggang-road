@@ -74,7 +74,12 @@ const MENU := [
 	{"name": "台中太陽餅", "price": 180, "description": "下場攻擊 +20%・本站一次"},
 ]
 
+const INFLATE_TIME := 0.65
+const SPLIT_TIME := 0.52
+const JELLY_SLAP := {"speed": 175.0, "trigger": 114.0, "lane": 39.0, "reach": 137.0, "warn": 0.72, "rest": 1.1, "damage": 12}
 const STATION_ROLES := {
+	"jelly_jump": {"speed": 175.0, "trigger": 235.0, "lane": 36.0, "warn": 0.65, "rest": 1.0, "duration": 0.5},
+	"slap_left": JELLY_SLAP, "slap_right": JELLY_SLAP,
 	"float_dash": {"speed": 190.0, "trigger": 260.0, "lane": Station.CART_LANE, "warn": 0.75, "rest": 1.4, "damage": 13, "rush": 635.0, "duration": 0.46},
 	"sweep": {"speed": 174.0, "trigger": 122.0, "lane": 45.0, "reach": 148.0, "warn": 0.9, "rest": 1.5, "damage": 16},
 	"paper": {"speed": 158.0, "trigger": 138.0, "lane": 37.0, "reach": 165.0, "warn": 0.85, "rest": 1.45, "damage": 14},
@@ -162,6 +167,9 @@ class Fighter extends RefCounted:
 			return 0.0
 	var height: float = 0.0:
 		get:
+			if street_move == "jelly_jump" and pose == "charge":
+				var t: float = _pose_time / STATION_ROLES.jelly_jump.duration
+				return 4.0 * (105.0 if elite else 64.0) * t * (1.0 - t)
 			if street_move == "pounce" and pose == "charge":
 				var t: float = _pose_time / STATION_ROLES.pounce.duration
 				return 4.0 * 95.0 * t * (1.0 - t)
@@ -194,6 +202,8 @@ class Fighter extends RefCounted:
 	var rush_return := false
 	var _rush_lane := 0.0
 	var _rush_origin := Vector2.ZERO
+	var jump_target := Vector2.ZERO
+	var split_age := -1.0
 
 	func _init(feet: Vector2, health: int, fighter_kind: int, direction: int, style: String = "") -> void:
 		pos = feet
@@ -275,6 +285,7 @@ var team_targets: Array[Fighter] = []
 var team_starts: Array[Vector2] = []
 var has_ticket := false
 var has_photo := false
+var has_ship_shadow := false
 var cash: int
 var state: String
 var started: bool
@@ -315,6 +326,7 @@ func reset() -> void:
 	cash = 0
 	has_ticket = false
 	has_photo = false
+	has_ship_shadow = false
 	started = false
 	attack_count = 0
 	kick_connected = false
@@ -443,8 +455,19 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	if station != null:
 		station.tick(dt, before_x, hero.pos.x)
 		var fighting := station.active
+		var hp_before := hero.hp
 		_step_station(dt, visible_left)
 		_collect_noodles()
+		if station.jelly_box != Vector2.ZERO and hero.hp > 0:
+			station.jelly_age += dt
+			# Keep the HP loss visible to hit-stop and charge cancellation for one frame.
+			if hero.hp >= hp_before and station.jelly_age >= Station.JELLY_DROP_TIME \
+					and hero.height < 28.0 and hero.pos.distance_to(station.jelly_box) <= 56.0:
+				hero.hp = mini(hero.max_hp, hero.hp + 20)
+				station.jelly_box = Vector2.ZERO
+			elif station.jelly_age < 1.25:
+				# Leave time to turn back if the final hit was beyond the exit.
+				return
 		# The final blow may land beyond the exit. Settle the wave before leaving.
 		if fighting:
 			return
@@ -476,6 +499,8 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		_end_team()
 		_chain_time = 0.0
 		if Route.STOPS[stage].type == "boss":
+			if stage == Route.DADU_PEAK:
+				has_ship_shadow = true
 			cash += 300
 			if is_chapter_end():
 				cash += rating.chapter_bonus()
@@ -569,7 +594,7 @@ func buy(index: int) -> String:
 func _progress_snapshot() -> Dictionary:
 	return {
 		"rating": rating.snapshot(),
-		"has_ticket": has_ticket, "has_photo": has_photo,
+		"has_ticket": has_ticket, "has_photo": has_photo, "has_ship_shadow": has_ship_shadow,
 		"energy": energy, "cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
 		"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
 		"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
@@ -580,6 +605,7 @@ func _restore_progress(progress: Dictionary) -> void:
 	rating.restore(progress.rating)
 	has_ticket = progress.has_ticket
 	has_photo = progress.has_photo
+	has_ship_shadow = progress.has_ship_shadow
 	energy = progress.energy
 	cash = progress.cash
 	hero.hp = progress.hp
@@ -776,13 +802,14 @@ func _super_impact() -> void:
 	var damage: int = SUPER_DAMAGE[super_kind]
 	if super_kind == "ultimate":
 		for enemy in enemies:
-			super_hits.append(enemy.pos)
+			if enemy.hp > 0:
+				super_hits.append(enemy.pos)
 		_sweep_impact(super_origin, damage)
 		return
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy := enemies[index]
 		var offset := enemy.pos - super_origin
-		if not _super_reaches(offset):
+		if enemy.hp == 0 or not _super_reaches(offset):
 			continue
 		if enemy.kind == 3:
 			var before := enemy.hp
@@ -823,7 +850,9 @@ func call_team() -> bool:
 	team_time = 0.0
 	team_origin = hero.pos
 	# Retain defeated targets and pre-impact positions for the entire cinematic.
-	team_targets.assign(enemies)
+	for enemy in enemies:
+		if enemy.hp > 0:
+			team_targets.append(enemy)
 	team_targets.sort_custom(func(a: Fighter, b: Fighter) -> bool: return a.pos.x < b.pos.x)
 	for target in team_targets:
 		team_starts.append(target.pos)
@@ -861,6 +890,8 @@ func _sweep_impact(origin: Vector2, damage: int) -> void:
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy := enemies[index]
 		var hp_before := enemy.hp
+		if hp_before == 0:
+			continue
 		var move := "team" if team_time >= 0.0 else "ultimate"
 		if enemy.kind == 3:
 			for controller in [market, museum, executive, chapter_boss]:
@@ -1445,6 +1476,11 @@ func _damage_boss(enemy: Fighter, damage: int, bypass_armor := false) -> void:
 func _remove_defeated(index: int) -> void:
 	var enemy := enemies[index]
 	# Every attack, including cinematic finishers, settles here before awarding a KO.
+	if enemy.kind == Station.JELLY_KIND and enemy.hp * 2 <= enemy.max_hp and enemy.split_age < INFLATE_TIME + SPLIT_TIME:
+		# Finish the one-time split even if another blow lands during the animation.
+		enemy.split_age = maxf(0.0, enemy.split_age)
+		enemy.pose = "inflate" if enemy.split_age < INFLATE_TIME else "split"
+		return
 	if enemy.kind == Station.GHOST_KIND and enemy.hp * 5 <= enemy.max_hp:
 		enemy.hp = roundi(enemy.max_hp * 0.2)
 		enemy.pose = "wait"
@@ -1458,6 +1494,9 @@ func _remove_defeated(index: int) -> void:
 		enemy.throw_hits.clear()
 		enemies_defeated += 1
 		if station != null:
+			if enemy.kind == Station.JELLY_KIND:
+				station.jelly_box = enemy.pos
+				station.jelly_age = 0.0
 			if enemy.old_city == "madam":
 				station.phone_pos = enemy.pos
 				station.phone_facing = enemy.facing
@@ -1503,7 +1542,7 @@ func _step_throw(body: Fighter, dt: float, stepped: Array[Fighter]) -> void:
 func _throw_through_enemies(body: Fighter, direction: int, travel: float, dt: float, stepped: Array[Fighter]) -> void:
 	for index in range(enemies.size() - 1, -1, -1):
 		var other := enemies[index]
-		if other == body or other == grabbed or other.thrown or other in body.throw_hits:
+		if other.hp == 0 or other == body or other == grabbed or other.thrown or other in body.throw_hits:
 			continue
 		var gap := (other.pos.x - body.pos.x) * direction
 		if gap < -travel or gap > 36.0 or absf(other.pos.y - body.pos.y) > THROW_LANE:
@@ -1563,7 +1602,7 @@ func _cargo_target(pos: Vector2, end_x: float, direction: int, stepped: Array[Fi
 	var nearest := INF
 	var target: Fighter
 	for enemy in enemies:
-		if enemy == grabbed or enemy.thrown or enemy in stepped or enemy in previous_hits \
+		if enemy.hp == 0 or enemy == grabbed or enemy.thrown or enemy in stepped or enemy in previous_hits \
 				or absf(enemy.pos.y - pos.y) > THROW_LANE:
 			continue
 		var gap := (enemy.pos.x - pos.x) * direction
@@ -1634,6 +1673,22 @@ func _step_parcel(dt: float, stepped: Array[Fighter]) -> void:
 		_clear_parcel()
 
 
+func _step_split(king: Fighter, dt: float) -> void:
+	king.split_age += dt
+	if king.split_age < INFLATE_TIME:
+		return
+	if king.split_age < INFLATE_TIME + SPLIT_TIME:
+		king.pose = "split"
+		return
+	for side in [-1, 1]:
+		var feet := _enemy_bounds(king.pos + Vector2(side * 83, side * 32))
+		enemies.append(Fighter.new(feet, 32, Station.MINI_KIND, 1 if feet.x < hero.pos.x else -1, "jelly_jump"))
+	king.pose = "idle"
+	king._pose_time = 0.0
+	king._recovery = 1.0
+	_remove_defeated(enemies.find(king))
+
+
 func _step_station(dt: float, visible_left: float) -> void:
 	if station.arrive(hero.pos.x, visible_left):
 		noodle_alley = Vector2.ZERO
@@ -1667,6 +1722,11 @@ func _step_station(dt: float, visible_left: float) -> void:
 		_step_cargo(dt, stepped)
 	if parcel_direction != 0:
 		_step_parcel(dt, stepped)
+	if stage == Station.DADU_STOP:
+		for enemy in enemies:
+			if enemy.pose in ["inflate", "split"]:
+				_step_split(enemy, dt)
+				break
 	var all_spawned: bool = _next_front_foe == wave.foes.size() and not station.rear_pending
 	if not enemies.is_empty() or not all_spawned:
 		_step_station_projectiles(dt)
@@ -1716,7 +1776,7 @@ func _step_station(dt: float, visible_left: float) -> void:
 	# A melee strike can remove its captive mid-turn.
 	var acting_enemies := enemies.duplicate() if grab_shield else enemies
 	for enemy: Fighter in acting_enemies:
-		if enemy.hp == 0 or enemy == grabbed:
+		if enemy.hp == 0 or enemy == grabbed or enemy.pose in ["inflate", "split"]:
 			continue
 		if _step_station_enemy(enemy, dt, visible_left, attack_slots > 0, enemy in stepped):
 			attack_slots -= 1
@@ -1830,7 +1890,7 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy.rush_return = false
 			return false
 		var announced := street_attack(enemy.street_move)
-		if cart or enemy.street_move == "dash" or announced.has("rush"):
+		if cart or enemy.street_move in ["dash", "jelly_jump"] or announced.has("rush"):
 			enemy.pose = "charge"
 			enemy._pose_time = charge_time(enemy)
 			enemy._charge_hit = false
@@ -1891,7 +1951,11 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	if absf(offset.x) > 4.0:
 		enemy.facing = 1 if offset.x > 0.0 else -1
 	var move := enemy._style
-	if enemy.old_city == "midnight" and enemy._last_street_move == "mummy":
+	if enemy.kind == Station.JELLY_KIND:
+		match enemy._last_street_move:
+			"jelly_jump": move = "slap_left"
+			"slap_left": move = "slap_right"
+	elif enemy.old_city == "midnight" and enemy._last_street_move == "mummy":
 		move = "dash"
 	elif enemy.old_city == "ghost_driver" and enemy._last_street_move == "dash":
 		move = "ticket"
@@ -1925,6 +1989,9 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy.pose = "warn"
 			enemy._pose_time = Station.CART_WARN if cart else float(strike.get("warn", Station.MELEE_WARN))
 			enemy._rush_lane = enemy.pos.y
+			if move == "jelly_jump":
+				enemy._rush_origin = enemy.pos
+				enemy.jump_target = _enemy_bounds(hero.pos)
 			if move == "mirror":
 				# Lock the reflection to the warned lane even if the hero moves.
 				enemy.mirror_facing = -enemy.facing
@@ -2031,6 +2098,16 @@ static func charge_speed(enemy: Fighter) -> float:
 
 
 func _step_station_charge(enemy: Fighter, dt: float) -> void:
+	if enemy.street_move == "jelly_jump":
+		enemy.pos = enemy._rush_origin.lerp(enemy.jump_target, 1.0 - enemy._pose_time / charge_time(enemy))
+		if enemy._pose_time == 0.0:
+			enemy.pose = "land"
+			enemy._pose_time = 0.24
+			enemy._recovery = STATION_ROLES.jelly_jump.rest
+			var offset := hero.pos - enemy.pos
+			if hero.height < 28.0 and absf(offset.x) <= (80.0 if enemy.elite else 48.0) and absf(offset.y) <= 38.0:
+				_station_hit(14 if enemy.elite else 7, enemy.facing, false)
+		return
 	var before := enemy.pos
 	var speed := charge_speed(enemy)
 	enemy.pos = _enemy_bounds(enemy.pos + Vector2(enemy.facing * speed * dt, 0))
@@ -2162,7 +2239,7 @@ func _tick_fighter(fighter: Fighter, dt: float) -> void:
 func _in_reach(attacker: Fighter, target: Fighter, distance: float, lane: float) -> bool:
 	var offset: Vector2 = target.pos - attacker.pos
 	var forward: float = offset.x * attacker.facing
-	return forward >= -20.0 and forward <= distance and absf(offset.y) <= lane
+	return target.hp > 0 and forward >= -20.0 and forward <= distance and absf(offset.y) <= lane
 
 
 # Only unblocked hits can apply follow-up effects like a knockdown or anchor pull.

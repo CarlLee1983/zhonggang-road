@@ -1,5 +1,6 @@
 extends RefCounted
 
+const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
@@ -29,7 +30,60 @@ static func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: f
 	BossVfx.draw(canvas, MachineFx.SHEET, center, frame, facing, 0.0, Vector2.ONE, Color("8cdfff"))
 
 
+static func jelly_notice(enemies: Array[Combat.Fighter]) -> String:
+	var title := ""
+	for foe in enemies:
+		if foe.kind == Station.MINI_KIND:
+			if foe.pose == "warn":
+				return "小雞腳凍　跳壓！上下閃開"
+			if title.is_empty():
+				title = "小雞腳凍"
+		elif foe.kind == Station.JELLY_KIND:
+			title = "雞腳凍王"
+			if foe.pose in ["inflate", "split"]:
+				return "買十送一！"
+			if foe.pose == "warn":
+				match foe.street_move:
+					"slap_left": return "雞腳凍王　左掌橫掃！退後"
+					"slap_right": return "雞腳凍王　右掌橫掃！退後"
+					_: return "雞腳凍王　跳壓！上下閃開"
+	return title
+
+
+static func jelly_frame(kind: int, pose: String, move := "") -> int:
+	var mini := kind == Station.MINI_KIND
+	match pose:
+		"warn": return 1 if mini or move == "jelly_jump" else 3
+		"charge": return 2
+		"land": return 1 if mini else 5
+		"punch": return 4
+		"inflate": return 6
+		"split": return 7
+		"hurt", "launched", "knocked_down", "defeated": return 1 if mini else 8
+	return 0
+
+
+static func draw_jelly(canvas: CanvasItem, feet: Vector2, kind: int, facing: int,
+		frame: int, height: float, tint := Color.WHITE) -> void:
+	var mini := kind == Station.MINI_KIND
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.14))
+	canvas.draw_circle(Vector2.ZERO, (37 if mini else 74) - height * 0.12, Color(INK, 0.55 * tint.a))
+	canvas.draw_set_transform(Vector2.ZERO)
+	feet.y -= height
+	if mini:
+		feet.y -= 28 if frame == 1 else 38
+		DaduView.draw(canvas, DaduView.EXTRAS, frame, feet, facing, tint)
+	else:
+		if frame in [6, 7]:
+			DaduView.draw(canvas, DaduView.EXTRAS, 3, feet - Vector2(0, 281), -1)
+		DaduView.draw(canvas, DaduView.KING, frame, feet, facing, tint)
+
+
 static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1, entry_age := 1.0) -> void:
+	if foe.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
+		var frame := jelly_frame(foe.kind, foe.pose, foe.street_move)
+		draw_jelly(canvas, feet, foe.kind, foe.facing, frame, foe.height)
+		return
 	if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
 		_draw_tunghai(canvas, feet, foe, time)
 		return
@@ -218,7 +272,7 @@ static func human_texture(canvas: CanvasItem, kind: int, style: String, age: flo
 
 
 static func draw_contact(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:
-	if foe.kind == Station.GHOST_KIND:
+	if foe.kind in [Station.GHOST_KIND, Station.JELLY_KIND, Station.MINI_KIND]:
 		return
 	var feet := (foe.pos - Vector2(left, 0)).round()
 	var frame: int

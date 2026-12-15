@@ -1,5 +1,6 @@
 extends RefCounted
 
+const DADU_PEAK := 21
 const FATHER_NAME := "七期建商大亨"
 
 const TITLES := [
@@ -48,7 +49,7 @@ const STOPS := [
 
 	{"name": "東海商圈", "chapter": 6, "number": 1, "type": "fight", "boss": "", "line": "巷裡散了一地紙箱，綁帶拖出一道車痕。"},
 	{"name": "都會公園", "chapter": 6, "number": 2, "type": "rest", "boss": "", "line": "阿豪在欄杆邊看見港口的吊臂亮了。"},
-	{"name": "大肚山", "chapter": 6, "number": 3, "type": "boss", "boss": "山風之靈", "line": "山風之靈：順我送來的汽笛聲下山。"},
+	{"name": "大肚山", "chapter": 6, "number": 3, "type": "boss", "boss": "大肚山風神", "line": "風神：想看清船影，先過我這關！"},
 
 	{"name": "靜宜大學", "chapter": 7, "number": 1, "type": "fight", "boss": "", "line": "學生把失控的搬貨機引離校門。"},
 	{"name": "沙鹿老街", "chapter": 7, "number": 2, "type": "rest", "boss": "", "line": "老闆：那輛車沒停，直直開往梧棲。"},
