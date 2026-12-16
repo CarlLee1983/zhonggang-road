@@ -1,5 +1,6 @@
 extends RefCounted
 
+const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const ChaomaView = preload("res://chaoma_view.gd")
@@ -215,6 +216,26 @@ static func _cow_frame(battle: Battle, boss, elapsed: float) -> int:
 	return 0
 
 
+static func _aunt_frame(battle: Battle, boss, elapsed: float) -> int:
+	match battle.phase:
+		"approach":
+			return int(elapsed * 5.0) % 2 if boss.pose == "walk" and elapsed > 0 else 0
+		"warn":
+			match battle.move:
+				"oar_sweep": return 2
+				"anchor": return 5
+				"geyser": return 4
+				"tidal_wave": return 4 if battle.time < 0.91 else 5
+		"active":
+			match battle.move:
+				"oar_sweep": return 3
+				"geyser": return 4
+				_: return 6
+		"enrage":
+			return 5 if _progress(battle) < 0.6 else 6
+	return 0
+
+
 static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2, elapsed: float, hit: bool) -> void:
 	if battle.chapter == 3:
 		var swan_tint := Color(1.4, 0.69, 0.61) if hit else Color.WHITE
@@ -227,6 +248,10 @@ static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2
 	if battle.chapter == 5:
 		var cow_frame := 7 if hit else _cow_frame(battle, boss, elapsed)
 		TunghaiView.draw(canvas, TunghaiView.COW, cow_frame, boss.pos - offset, boss.facing)
+		return
+	if battle.chapter == 7:
+		var aunt_frame := 7 if hit else _aunt_frame(battle, boss, elapsed)
+		CoastView.draw(canvas, CoastView.AUNT, aunt_frame, boss.pos - offset, boss.facing)
 		return
 	var pose := _pose(battle, boss, elapsed)
 	var feet: Vector2 = boss.pos - offset + Vector2(pose.x, pose.y)
@@ -258,6 +283,10 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 		return
 	if battle.chapter == 5:
 		_cow_effects(canvas, battle, boss, offset)
+		_feedback(canvas, battle, hero, offset)
+		return
+	if battle.chapter == 7:
+		_coast_effects(canvas, battle, boss, offset)
 		_feedback(canvas, battle, hero, offset)
 		return
 	var pose := _pose(battle, boss, 0.0)
@@ -375,16 +404,50 @@ static func _swan_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vect
 			BossVfx.draw(canvas, sheet, feet - Vector2(0, 80), 12 + tick % 4, boss.facing)
 
 
-static func _tool_angle(battle: Battle, weight: float) -> float:
-	match battle.phase:
-		"warn":
-			return lerpf(1.03, -1.32, weight)
-		"active":
-			return lerpf(-0.44, 0.72, weight)
-		"recover":
-			# The exhausted pose lowers the wrist almost to the floor.
-			return lerpf(0.04, 1.03, smoothstep(0.72, 1.0, weight))
-	return 1.03
+static func _coast_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vector2) -> void:
+	var feet: Vector2 = boss.pos - offset
+	var facing: int = boss.facing
+	if battle.phase == "recover":
+		for index in 3:
+			var angle := battle.time * 6.0 + index * TAU / 3.0
+			var star := feet + Vector2(cos(angle) * 35, -239 + sin(angle) * 9)
+			BossVfx.draw(canvas, EFFECTS[7], star, 10, facing)
+	if battle.phase == "warn" and battle.move == "anchor":
+		CoastView.draw(canvas, CoastView.EXTRAS, 6, feet + Vector2(67 * facing, -95), facing, Color.WHITE, 0.5)
+	if battle.phase != "active":
+		return
+	var parts := battle.strike_tells()
+	for part in parts:
+		var live := battle.strike_area(part)
+		var age: float = battle.time - part.at
+		if not live.has_area():
+			# Keep the basket at the turnaround point between the two passes.
+			if part.effect == "anchor" and part.group == 0 and age >= part.length and battle.time < parts.back().at:
+				CoastView.draw(canvas, CoastView.EXTRAS, 8, part.to - offset - Vector2(0, 42), facing, Color.WHITE, 0.46)
+			continue
+		var center := live.get_center() - offset
+		var progress: float = age / part.length
+		match part.effect:
+			"anchor":
+				var lift := 43.0 + 52.0 * sin(progress * PI)
+				CoastView.draw(canvas, CoastView.EXTRAS, 7, center - Vector2(0, lift),
+					_travel_direction(part, facing), Color.WHITE, 0.5)
+			"wave":
+				# Both passes stay inside the dangerous band, leaving the refuge visible.
+				var frame := 7 if progress < 0.75 else 8
+				var bounds: Rect2 = CoastView.FRAMES[CoastView.EXTRAS][frame][1]
+				var scale := (live.size.y - 4.0) / bounds.size.y
+				var shift := maxf(0, live.size.x - bounds.size.x * scale) * 0.5
+				CoastView.draw(canvas, CoastView.EXTRAS, frame, center + Vector2(shift, 0), facing, Color.WHITE, scale)
+				if shift > 10.0:
+					CoastView.draw(canvas, CoastView.EXTRAS, frame, center - Vector2(shift, 0), facing, Color.WHITE, scale)
+			"geyser":
+				var scale := 0.65 + progress * 0.4
+				BossVfx.draw(canvas, BossVfx.MUSEUM, center - Vector2(0, 92),
+					8 if progress < 0.45 else 9, facing, 0, Vector2.ONE * scale)
+			"oar":
+				BossVfx.draw(canvas, BossVfx.MUSEUM, feet + Vector2(114 * facing, -62),
+					int(progress * 4), facing, 0, Vector2.ONE * 0.54)
 
 
 static func _boom_pose(battle: Battle, weight: float) -> Vector3:
@@ -405,42 +468,20 @@ static func _strike_socket(battle: Battle, feet: Vector2, frame: int, facing: in
 		var fan := feet + Vector2(facing * (50 if frame == 1 else 86), -146)
 		return PackedVector2Array([fan, fan])
 	var grip := BossView.socket((battle.chapter + 1) * 3, frame, feet, facing, tilt)
-	var tip := grip
-	match battle.chapter:
-		7:
-			if battle.move == "anchor":
-				tip += Vector2(0, 24).rotated((-0.15 - 0.95 * weight) * facing)
-			else:
-				var reach := 111.0
-				tip = grip.round() + Vector2(reach * facing, 0).rotated((tilt + _tool_angle(battle, weight)) * facing)
-		8:
-			var boom := _boom_pose(battle, weight)
-			tip = grip.round() + Vector2(boom.y * facing, 0).rotated(boom.x * facing) + Vector2(0, boom.z)
+	var boom := _boom_pose(battle, weight)
+	var tip := grip.round() + Vector2(boom.y * facing, 0).rotated(boom.x * facing) + Vector2(0, boom.z)
 	return PackedVector2Array([grip, tip])
 
 
 static func _draw_equipment(canvas: CanvasItem, battle: Battle, feet: Vector2, frame: int, facing: int,
 		tilt: float, weight: float, offset: Vector2) -> void:
-	var winding := battle.phase == "warn"
-	var striking := battle.phase == "active"
-	var sockets := _strike_socket(battle, feet, frame, facing, tilt, weight)
-	match battle.chapter:
-		7:
-			var grip := sockets[0]
-			if battle.move == "anchor" and (winding or striking):
-				if not striking or not _released(battle, "anchor"):
-					Props.anchor(canvas, grip, (-0.15 - 0.95 * weight if winding else 0.0) * facing, facing, false)
-				else:
-					_draw_tether(canvas, battle, grip, offset, "anchor")
-				return
-			Props.oar(canvas, grip, (tilt + _tool_angle(battle, weight)) * facing, facing, 0.95)
-		8:
-			var boom := _boom_pose(battle, weight)
-			var eye := Props.boom(canvas, sockets[0], boom.x * facing, facing, boom.y, boom.z)
-			if battle.move != "hook" or not striking or not _released(battle, "hook"):
-				Props.anchor(canvas, eye, sin(weight * PI) * -0.28 * facing, facing, true)
-			else:
-				_draw_tether(canvas, battle, eye, offset, "hook")
+	var grip := BossView.socket(27, frame, feet, facing, tilt)
+	var boom := _boom_pose(battle, weight)
+	var eye := Props.boom(canvas, grip, boom.x * facing, facing, boom.y, boom.z)
+	if battle.move != "hook" or battle.phase != "active" or not _released(battle, "hook"):
+		Props.hook(canvas, eye, sin(weight * PI) * -0.28 * facing, facing)
+	else:
+		_draw_tether(canvas, battle, eye, offset, "hook")
 
 
 static func _released(battle: Battle, effect: String) -> bool:
@@ -467,7 +508,7 @@ static func _draw_tether(canvas: CanvasItem, battle: Battle, socket: Vector2, of
 			rest = part.to - offset - Vector2(0, 52)
 	if rest != socket:
 		_chain(canvas, socket, rest, color)
-		Props.anchor(canvas, rest, -0.5 * battle.direction, battle.direction, effect == "hook")
+		Props.hook(canvas, rest, -0.5 * battle.direction, battle.direction)
 
 
 static func _travel_direction(part: Dictionary, fallback: int) -> int:
@@ -477,7 +518,7 @@ static func _travel_direction(part: Dictionary, fallback: int) -> int:
 
 
 static func contact_direction(battle: Battle, facing: int) -> int:
-	# A returning anchor and the swan's second pass travel against the initial tell.
+	# A returning basket and the swan's second pass travel against the initial tell.
 	for part: Dictionary in battle.strike_tells():
 		if part.damage > 0 and battle.strike_area(part).has_point(battle.result_pos):
 			return _travel_direction(part, facing)
@@ -509,15 +550,10 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, sockets: PackedVec
 		var frame := mini(3, int(progress * 4))
 		var loop := int(maxf(0.0, due) * 12.0) % 4
 		match part.effect:
-			"anchor", "hook":
+			"hook":
 				var head := front - Vector2(0, 24)
 				BossVfx.draw(canvas, sheet, front - forward * 42, loop, travel, 0.0, Vector2.ONE * 0.66)
-				Props.anchor(canvas, head, -0.5 * travel, travel, part.effect == "hook")
-			"geyser", "wave":
-				var scale := Vector2(0.64, 0.54 + 0.46 * sin(progress * PI))
-				if part.effect == "wave":
-					scale = Vector2(1.0, _lane_height(battle, live, offset))
-				BossVfx.draw(canvas, sheet, center - Vector2(0, 73 * scale.y), 4 + loop, travel, 0.0, scale)
+				Props.hook(canvas, head, -0.5 * travel, travel)
 			"belt":
 				BossVfx.draw(canvas, sheet, front - forward * 38, loop, travel, 0.0, Vector2.ONE * 0.55)
 				Props.item(canvas, Props.Gear.CRATE, front, Vector2(69, 53), 0.0, travel)
@@ -542,18 +578,6 @@ static func _draw_strikes(canvas: CanvasItem, battle: Battle, sockets: PackedVec
 					_lane_strikes(canvas, battle, live, offset, sheet, travel, frame)
 			"steel":
 				BossVfx.draw(canvas, sheet, tip + Vector2(14 * facing, 28), frame, facing)
-			"oar":
-				var angle := (tip - grip).angle()
-				if facing < 0:
-					angle = PI - angle
-				BossVfx.draw(canvas, sheet, grip.lerp(tip, 0.55), frame, facing, angle)
-
-
-static func _lane_height(battle: Battle, live: Rect2, offset: Vector2) -> float:
-	# Keep the top edge of a tall attack below a refuge on the far side.
-	if battle.safe_lane.end.y <= live.position.y + offset.y + 0.02:
-		return (live.get_center().y + offset.y - battle.safe_lane.end.y - 2.0) / 168.0
-	return 1.0
 
 
 static func _lane_strikes(canvas: CanvasItem, battle: Battle, live: Rect2, offset: Vector2,

@@ -22,7 +22,7 @@ const MOVES := {
 const Props = preload("res://boss_props.gd")
 const Gear = Props.Gear
 const PROPS := {
-	24: Gear.OAR, 27: Gear.BOOM,
+	27: Gear.BOOM,
 }
 const PREVIEW := {
 	3: "roundhouse", 6: "tail", 9: "briefcase", 12: Chapter.MOVES[3][0], 15: "heavy_slam",
@@ -102,13 +102,15 @@ func _run() -> void:
 			await _check_cow()
 		elif stage == 21:
 			await _check_wind()
+		elif stage == 24:
+			await _check_aunt()
 		else:
 			_expect(BossView.has_sheet(stage), "stage %d has a dedicated boss sheet" % stage)
 			await _check_boss_sheet_motion(stage)
 		if PROPS.has(stage):
 			await _check_grip(stage)
-		if stage in [24, 27]:
-			await _check_release(stage)
+		if stage == 27:
+			await _check_release()
 		if not preview_dir.is_empty():
 			await _save_preview(preview_dir, stage, moves)
 	print("Boss visuals: %d poses across 9 bosses, %d failures" % [_poses, _failures])
@@ -212,6 +214,39 @@ func _mean_opacity(image: Image, area: Rect2i) -> float:
 	return total / float(area.get_area())
 
 
+func _check_aunt() -> void:
+	for facing: int in [1, -1]:
+		_with_effects = false
+		_prepare("oar_sweep", facing)
+		_pose("approach", 0.0)
+		_boss.pose = "walk"
+		_elapsed = 0.0
+		var idle := await _capture()
+		var body := idle.get_used_rect()
+		_expect(body.size.y >= 210 and abs(body.end.y - 600) <= 4, "the vendor stands on the dock")
+		_elapsed = 0.3
+		var stride := await _capture()
+		_expect(hash(idle.get_data()) != hash(stride.get_data()), "the vendor steps forward")
+		_pose("warn", 0.75)
+		var raised := (await _capture()).get_used_rect()
+		_pose("active", 0.34)
+		var sweep := (await _capture()).get_used_rect()
+		var reach := sweep.end.x - raised.end.x if facing > 0 else raised.position.x - sweep.position.x
+		_expect(reach > 60 and sweep.size.y < raised.size.y, "tuna swings down and forward")
+		_prepare("anchor", facing)
+		_with_effects = true
+		_chief.visible = false
+		for fraction in [0.24, 0.68]:
+			_pose("active", fraction)
+			var basket := (await _capture()).get_used_rect()
+			_expect(basket.size.x >= 65 and basket.size.y >= 60, "basket visible on both passes")
+		_pose("recover", 0.45)
+		var stars := (await _capture()).get_used_rect()
+		_expect(stars.has_area() and stars.end.y < 430, "vendor recovery stars appear above her head")
+		_chief.visible = true
+	_elapsed = 0.85
+
+
 func _check_wind() -> void:
 	_with_effects = false
 	for facing: int in [1, -1]:
@@ -275,10 +310,10 @@ func _check_cow() -> void:
 	_with_effects = true
 
 
-func _check_release(stage: int) -> void:
+func _check_release() -> void:
 	_with_effects = false
-	var move: String = {24: "anchor", 27: "hook"}[stage]
-	var prop: int = {24: Gear.ANCHOR, 27: Gear.HOOK}[stage]
+	var move: String = "hook"
+	var prop: int = Gear.HOOK
 	for facing in [1, -1]:
 		_prepare(move, facing)
 		_pose("warn", 0.75)
@@ -298,7 +333,7 @@ func _check_release(stage: int) -> void:
 func _load_palettes() -> void:
 	# Match the rendered prop to opaque colors from its own artwork.
 	var gear := Props.ATLAS.get_image()
-	for index in PROPS.values() + [Gear.ANCHOR, Gear.HOOK]:
+	for index in PROPS.values() + [Gear.HOOK]:
 		var tile := gear.get_region(Rect2i(Props.FRAMES[index]))
 		var palette := {}
 		for y in tile.get_height():
@@ -602,8 +637,8 @@ func _save_preview(directory: String, stage: int, moves: Array) -> void:
 	var idle_frame := await _capture()
 	_expect(idle_frame.save_png(directory.path_join("%02d-idle.png" % stage)) == OK,
 		"stage %d idle preview saved" % stage)
-	var fps := 5.0 if stage in [9, 12, 15, 18, 21] else float(BossView.WALK_FPS[stage])
-	for i in ([0, 1] if stage in [9, 12, 15, 18, 21] else [0, 2, 4, 6]):
+	var fps := 5.0 if stage in [9, 12, 15, 18, 21, 24] else float(BossView.WALK_FPS[stage])
+	for i in ([0, 1] if stage in [9, 12, 15, 18, 21, 24] else [0, 2, 4, 6]):
 		_elapsed = (float(i) + 0.5) / fps
 		var walk_frame := await _capture()
 		_expect(walk_frame.save_png(directory.path_join("%02d-walk-%d.png" % [stage, i])) == OK,

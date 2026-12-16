@@ -85,6 +85,16 @@ func is_ultimate() -> bool:
 	return move == MOVES[chapter][3]
 
 
+func coast_call() -> String:
+	if chapter == 7 and phase in ["warn", "active"]:
+		match move:
+			"oar_sweep": return "鮪魚橫掃"
+			"anchor": return "海鮮籃"
+			"geyser": return "擴音器叫賣"
+			"tidal_wave": return "全部一百！"
+	return ""
+
+
 func duration() -> float:
 	match phase:
 		"warn": return ATTACKS[move][0]

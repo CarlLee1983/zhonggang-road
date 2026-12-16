@@ -11,7 +11,6 @@ const MOVEMENT := {
 	15: Vector4(9.5, 0.92, 1.15, 1.05),
 	18: Vector4(13.5, 0.87, 0.79, 1.35),
 	21: Vector4(11.5, 1.02, 0.75, 1.25),
-	24: Vector4(8.5, 1.10, 1.28, 1.02),
 	27: Vector4(6.5, 0.72, 1.52, 1.20),
 }
 # Fixed sockets share the sprite's local coordinates with the equipment draw.
@@ -19,7 +18,6 @@ const SOCKETS := {
 	9: [Vector2(42, -112), Vector2(41, -111), Vector2(88, -122), Vector2(56, -135)],
 	15: [Vector2(53, -120), Vector2(47, -132), Vector2(93, -141), Vector2(57, -154)],
 	21: [Vector2(53, -117), Vector2(50, -111), Vector2(97, -124), Vector2(62, -141)],
-	24: [Vector2(54, -123), Vector2(51, -116), Vector2(92, -135), Vector2(59, -153)],
 	27: [Vector2(-60, -187), Vector2(-42, -184), Vector2(-48, -186), Vector2(-31, -194)],
 }
 static var _triangles := _grid_triangles()
@@ -94,7 +92,7 @@ static func draw(canvas: CanvasItem, sheet: Texture2D, dest: Rect2, crop: Rect2,
 	# Follow the mesh at the sewn edge, preserving the cel's rigid pixel size.
 	var origin: Vector2 = Details.ORIGINS[stage][frame]
 	var front := stage in [3, 9, 15]
-	var edge := Vector2(8, 0) if front or stage == 24 else Vector2(30, 12)
+	var edge := Vector2(8, 0) if front else Vector2(30, 12)
 	var cell := ((origin + edge) / dest.size * GRID).round()
 	var anchor := points[int(cell.y) * (GRID + 1) + int(cell.x)]
 	origin += anchor - cell * dest.size / GRID

@@ -29,6 +29,8 @@ const GHOST_KIND := 17
 const JELLY_KIND := 18
 const JELLY_DROP_TIME := 0.35
 const MINI_KIND := 19
+const GUARDIAN_KIND := 20
+const NOISE_LIMIT := 3
 const DADU_STOP := 19
 const BOOST_RADIUS := 245.0
 const BOOST_TIME := 3.4
@@ -199,6 +201,7 @@ const LOCAL_UNITS := {
 	"gurney": [94, GURNEY_KIND, "gurney"], "courier": [88, COURIER_KIND, "courier"],
 	"broadcast": [96, BROADCAST_KIND, "broadcast"], "container": [136, CONTAINER_KIND, "container"],
 	"pearl": [86, PEARL_KIND, "pearl"],
+	"guardian": [123, GUARDIAN_KIND, "melee"],
 	"jelly": [123, JELLY_KIND, "jelly_jump"],
 	"melee": [64, 1, "melee"], "dash": [68, 1, "dash"], "heavy": [86, 2, "heavy"],
 	"shopper": [74, 2, "shopper"], "skater": [62, 1, "skater"],
@@ -250,7 +253,7 @@ const LONG_LAYOUTS := {
 			{"landmark": "教室走道", "foes": ["gurney", "heavy"], "roll_bit": 1, "alternates": ["dash", "loader"]},
 			{"landmark": "廣播廣場", "foes": ["broadcast", "speaker"], "roll_bit": 2, "alternates": ["dash", "melee"]},
 			{"landmark": "山路廣場", "foes": ["melee", "dash", "heavy"]},
-			{"landmark": "山路口", "foes": ["broadcast", "melee"], "roll_bit": 3, "alternates": ["tow", "courier"]},
+			{"landmark": "蓋夏圖書館", "foes": ["guardian", "melee"], "roll_bit": 3, "alternates": ["tow", "courier"]},
 		]},
 	25: {"intro": "重型貨櫃機", "local": "container", "landmark": "通行閘",
 		"groups": [
@@ -285,6 +288,7 @@ var enemy_right: float:
 		return (arena_left + VIEW_WIDTH if active else world_right) - EDGE_MARGIN
 var attack_limit := ATTACK_LIMIT
 var enemy_limit := ENEMY_LIMIT
+var noise := 0
 var projectiles: Array[Dictionary] = []
 var waves: Array
 var stage: int
@@ -482,6 +486,7 @@ func clear_wave() -> void:
 
 func restart() -> void:
 	_record("retry")
+	noise = 0
 	projectiles.clear()
 	clear_advance = 0
 	coach_time = -1.0

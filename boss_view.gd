@@ -18,24 +18,16 @@ const HURT := 15
 const SHEETS := {
 	3: preload("res://assets/bosses/market_boss.png"),
 	6: preload("res://assets/bosses/museum_boss.png"),
-	24: preload("res://assets/bosses/captain_boss.png"),
 	27: preload("res://assets/bosses/crane_boss.png"),
 }
 # Locomotion fps tuned to each boss's weight and approach speed.
 const WALK_FPS := {
 	3: 10.5,
 	6: 7.5,
-	24: 8.0,
 	27: 6.5,
 }
 # Equipment joints and strike origins relative to FEET in each right-facing frame.
 const SOCKETS := {
-	24: [
-		Vector2(56, -115), Vector2(64, -123), Vector2(59, -77), Vector2(59, -152),
-		Vector2(59, -107), Vector2(64, -99), Vector2(59, -107), Vector2(53, -104),
-		Vector2(59, -115), Vector2(59, -109), Vector2(67, -107), Vector2(48, -109),
-		Vector2(88, -96), Vector2(117, -125), Vector2(45, -56), Vector2(43, -133),
-	],
 	27: [
 		Vector2(-40, -173), Vector2(-40, -176), Vector2(-37, -139), Vector2(-48, -141),
 		Vector2(-37, -157), Vector2(-27, -165), Vector2(-32, -163), Vector2(-5, -168),

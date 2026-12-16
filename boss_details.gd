@@ -35,10 +35,6 @@ const LOCK := [
 	"....000........", "..001120.......", ".01233210000000", "013322233321222",
 	"0130.0122223133", ".00...000123222", ".........000000",
 ]
-const ROPE := [
-	"..000000", ".0123321", "01321122", "0120.011", "0120.012",
-	".0130022", ".0123320", "..00210.", "...0120.", "....00..",
-]
 const VENTS := [
 	"...000000000", "..0132312122", ".01123112112", "012322322320",
 	"010010010010", "012322322320", "010010010010", "012322322320",
@@ -54,7 +50,6 @@ const ORIGINS := {
 	15: [Vector2(38, 166), Vector2(55, 137), Vector2(29, 169), Vector2(59, 170)],
 	18: [Vector2(21, 74), Vector2(16, 59), Vector2(22, 66), Vector2(21, 66)],
 	21: [Vector2(3, 92), Vector2(19, 53), Vector2(5, 86), Vector2(3, 72)],
-	24: [Vector2(16, 101), Vector2(13, 87), Vector2(2, 92), Vector2(8, 101)],
 	27: [Vector2(28, 61), Vector2(37, 58), Vector2(12, 65), Vector2(17, 66)],
 }
 
@@ -79,10 +74,6 @@ static func draw(canvas: CanvasItem, origin: Vector2, stage: int, frame: int,
 			_piece(canvas, origin, LOCK,
 				[Color("322937"), Color("79718c"), Color("cfc4d7"), Color("fbf2e9")],
 				swing * 16.0, true, tint)
-		24:
-			_piece(canvas, origin, ROPE,
-				[Color("271e2b"), Color("78604a"), Color("ba9770"), Color("e4c295")],
-				swing * 7.0, false, tint)
 		27:
 			_piece(canvas, origin, VENTS,
 				[Color("211a26"), Color("554c56"), Color("8e7e78"),

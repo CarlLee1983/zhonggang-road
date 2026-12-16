@@ -78,6 +78,7 @@ const INFLATE_TIME := 0.65
 const SPLIT_TIME := 0.52
 const JELLY_SLAP := {"speed": 175.0, "trigger": 114.0, "lane": 39.0, "reach": 137.0, "warn": 0.72, "rest": 1.1, "damage": 12}
 const STATION_ROLES := {
+	"hush": {"speed": 160.0, "trigger": 320.0, "lane": Station.BOX_LANE, "warn": 0.8},
 	"jelly_jump": {"speed": 175.0, "trigger": 235.0, "lane": 36.0, "warn": 0.65, "rest": 1.0, "duration": 0.5},
 	"slap_left": JELLY_SLAP, "slap_right": JELLY_SLAP,
 	"float_dash": {"speed": 190.0, "trigger": 260.0, "lane": Station.CART_LANE, "warn": 0.75, "rest": 1.4, "damage": 13, "rush": 635.0, "duration": 0.46},
@@ -286,6 +287,7 @@ var team_starts: Array[Vector2] = []
 var has_ticket := false
 var has_photo := false
 var has_ship_shadow := false
+var has_wuqi_warning := false
 var cash: int
 var state: String
 var started: bool
@@ -327,6 +329,7 @@ func reset() -> void:
 	has_ticket = false
 	has_photo = false
 	has_ship_shadow = false
+	has_wuqi_warning = false
 	started = false
 	attack_count = 0
 	kick_connected = false
@@ -501,6 +504,8 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		if Route.STOPS[stage].type == "boss":
 			if stage == Route.DADU_PEAK:
 				has_ship_shadow = true
+			elif stage == Route.WUQI:
+				has_wuqi_warning = true
 			cash += 300
 			if is_chapter_end():
 				cash += rating.chapter_bonus()
@@ -595,6 +600,7 @@ func _progress_snapshot() -> Dictionary:
 	return {
 		"rating": rating.snapshot(),
 		"has_ticket": has_ticket, "has_photo": has_photo, "has_ship_shadow": has_ship_shadow,
+		"has_wuqi_warning": has_wuqi_warning,
 		"energy": energy, "cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
 		"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
 		"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
@@ -606,6 +612,7 @@ func _restore_progress(progress: Dictionary) -> void:
 	has_ticket = progress.has_ticket
 	has_photo = progress.has_photo
 	has_ship_shadow = progress.has_ship_shadow
+	has_wuqi_warning = progress.has_wuqi_warning
 	energy = progress.energy
 	cash = progress.cash
 	hero.hp = progress.hp
@@ -728,6 +735,7 @@ func use_special(held: float, move: Vector2, facing: int) -> bool:
 	var tier := special_tier(held)
 	if tier == 2:
 		return call_team()
+	_add_noise()
 	energy -= tier * ENERGY_BAR
 	super_kind = special_kind(tier, move, facing)
 	_reset_hero_action()
@@ -843,6 +851,7 @@ func can_call_team() -> bool:
 func call_team() -> bool:
 	if not can_call_team():
 		return false
+	_add_noise()
 	energy -= TEAM_COST
 	_reset_hero_action()
 	hero.height = 0.0
@@ -1170,6 +1179,7 @@ func _grab_or_cargo(down: bool, guard_counter: bool, other_action: bool) -> bool
 
 func _attack_with_parcel(kick: bool) -> void:
 	attack_count += 1
+	_add_noise()
 	kick_connected = false
 	_chain_time = 0.0
 	hero.pose = "kick" if kick else "punch"
@@ -1269,6 +1279,7 @@ func _finish_grab(move: Vector2, controls: Controls) -> void:
 	if throwing and move.x * hero.grab_facing < 0.0:
 		hero.facing = -hero.grab_facing
 	attack_count += 1
+	_add_noise()
 	kick_connected = not throwing
 	hero.kick_facing = hero.facing if not throwing else 0
 	hero.spin_kick = false
@@ -1347,8 +1358,18 @@ func _face_counter_target(reach: float, lane: float) -> void:
 				hero.facing = int(signf(offset.x))
 
 
+func _add_noise() -> void:
+	if station == null or station.noise >= Station.NOISE_LIMIT:
+		return
+	for enemy in enemies:
+		if enemy.kind == Station.GUARDIAN_KIND:
+			station.noise += 1
+			return
+
+
 func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_counter := false) -> void:
 	attack_count += 1
+	_add_noise()
 	kick_connected = false
 	var heavy_attack := kick or charged
 	var attack_range := 125.0 if charged else (165.0 if kick else 145.0)
@@ -1494,6 +1515,8 @@ func _remove_defeated(index: int) -> void:
 		enemy.throw_hits.clear()
 		enemies_defeated += 1
 		if station != null:
+			if enemy.kind == Station.GUARDIAN_KIND:
+				station.noise = 0
 			if enemy.kind == Station.JELLY_KIND:
 				station.jelly_box = enemy.pos
 				station.jelly_age = 0.0
@@ -1895,6 +1918,11 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy._pose_time = charge_time(enemy)
 			enemy._charge_hit = false
 			enemy._charge_dodged = false
+		elif enemy.street_move == "hush":
+			enemy.pose = "throw"
+			enemy._pose_time = Station.BOX_INTERVAL
+			station.projectiles.append({"pos": enemy.pos, "direction": enemy.facing,
+				"remaining": Station.BOX_RANGE, "book": true})
 		elif enemy.street_move == "loader":
 			enemy._boxes_left = 3
 			_launch_station_box(enemy)
@@ -1951,7 +1979,9 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	if absf(offset.x) > 4.0:
 		enemy.facing = 1 if offset.x > 0.0 else -1
 	var move := enemy._style
-	if enemy.kind == Station.JELLY_KIND:
+	if enemy.kind == Station.GUARDIAN_KIND and station.noise == Station.NOISE_LIMIT:
+		move = "hush"
+	elif enemy.kind == Station.JELLY_KIND:
 		match enemy._last_street_move:
 			"jelly_jump": move = "slap_left"
 			"slap_left": move = "slap_right"
@@ -1989,6 +2019,8 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy.pose = "warn"
 			enemy._pose_time = Station.CART_WARN if cart else float(strike.get("warn", Station.MELEE_WARN))
 			enemy._rush_lane = enemy.pos.y
+			if move == "hush":
+				station.noise = 0
 			if move == "jelly_jump":
 				enemy._rush_origin = enemy.pos
 				enemy.jump_target = _enemy_bounds(hero.pos)
@@ -2276,6 +2308,10 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 			rating.damaged()
 		if hero.hp > 0 and damage >= hero.hp:
 			deaths += 1
+	elif target.kind == Station.GUARDIAN_KIND:
+		for i in range(station.projectiles.size() - 1, -1, -1):
+			if station.projectiles[i].get("book", false):
+				station.projectiles.remove_at(i)
 	elif target.old_city == "queen":
 		_command_mannequin(0.0)
 	target.hp = maxi(0, target.hp - damage)

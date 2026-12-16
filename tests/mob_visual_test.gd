@@ -1111,7 +1111,7 @@ func _check_machine_surfaces(image: Image, pose: String, min_alpha := 0.9) -> vo
 		if pose != "defeat":
 			var feet := _cell(i) + CELL_FEET
 			# The gameplay health bar occupies these coordinates above the machine.
-			var height := 230 if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND] else 159
+			var height := 230 if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND, Station.GUARDIAN_KIND] else 159
 			var bar := image.get_region(Rect2i(feet + Vector2i(-39, -height), Vector2i(78, 11)))
 			_expect(bar.get_used_rect().size == Vector2i.ZERO,
 				"%s leaves its health bar clear during %s" % [_keys[i], pose])
@@ -1231,6 +1231,8 @@ func _check_clear_windup_floor() -> void:
 			moves.append("riposte")
 		if style == "tow":
 			moves.append("return")
+		if kind == Station.GUARDIAN_KIND:
+			moves.append("hush")
 		if kind == Station.KIOSK_KIND:
 			moves.append("ram")
 		if kind == Station.GHOST_KIND:

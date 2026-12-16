@@ -1,5 +1,6 @@
 extends RefCounted
 
+const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
@@ -50,6 +51,25 @@ static func jelly_notice(enemies: Array[Combat.Fighter]) -> String:
 	return title
 
 
+static func guardian_frame(pose: String, move: String, remaining: float, time: float) -> int:
+	match pose:
+		"walk": return 1
+		"warn":
+			if move != "hush" or remaining <= 0.2:
+				return 4
+			return 2 if remaining > 0.6 else 3
+		"throw", "punch": return 5
+		"hurt", "launched": return 6
+		"knocked_down": return 7
+		"idle":
+			var phase := fposmod(time, 2.0)
+			if phase >= 1.36:
+				return 8
+			if phase >= 0.72:
+				return 1
+	return 0
+
+
 static func jelly_frame(kind: int, pose: String, move := "") -> int:
 	var mini := kind == Station.MINI_KIND
 	match pose:
@@ -80,6 +100,13 @@ static func draw_jelly(canvas: CanvasItem, feet: Vector2, kind: int, facing: int
 
 
 static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1, entry_age := 1.0) -> void:
+	if foe.kind == Station.GUARDIAN_KIND:
+		canvas.draw_set_transform(feet, 0, Vector2(1, 0.14))
+		canvas.draw_circle(Vector2.ZERO, 60, Color(INK, 0.55))
+		canvas.draw_set_transform(Vector2.ZERO)
+		var frame := guardian_frame(foe.pose, foe.street_move, foe._pose_time, time)
+		CoastView.draw(canvas, CoastView.GUARDIAN, frame, feet, foe.facing)
+		return
 	if foe.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
 		var frame := jelly_frame(foe.kind, foe.pose, foe.street_move)
 		draw_jelly(canvas, feet, foe.kind, foe.facing, frame, foe.height)
@@ -272,7 +299,7 @@ static func human_texture(canvas: CanvasItem, kind: int, style: String, age: flo
 
 
 static func draw_contact(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:
-	if foe.kind in [Station.GHOST_KIND, Station.JELLY_KIND, Station.MINI_KIND]:
+	if foe.kind in [Station.GHOST_KIND, Station.JELLY_KIND, Station.MINI_KIND, Station.GUARDIAN_KIND]:
 		return
 	var feet := (foe.pos - Vector2(left, 0)).round()
 	var frame: int

@@ -7,6 +7,7 @@ const SETTLE := 1.06
 const GOLD := Color("f5bf59")
 const BRIGHT := Color("fff1b0")
 const INK := Color("241c2a")
+const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const NightView = preload("res://night_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
@@ -22,8 +23,6 @@ const BODIES := {
 		Vector2(-122, -148), Vector2(-76, -230), Vector2(-28, -252), Vector2(-7, -250), Vector2(69, -176), Vector2(113, -18), Vector2(111, -7), Vector2(-50, -1), Vector2(-78, -5), Vector2(-118, -49)]],
 	9: [NightView.SHEETS[1], NightView.FRAMES[3][7][0], NightView.FRAMES[3][7][1], [
 		Vector2(-82, -18), Vector2(-61, -104), Vector2(-15, -145), Vector2(28, -151), Vector2(65, -127), Vector2(63, -58), Vector2(83, -10), Vector2(76, -2), Vector2(-65, -1)]],
-	24: [BossView.SHEETS[24], Rect2(1145, 932, 190, 204), Rect2(-111.0, -204.0, 190.0, 204.0), [
-		Vector2(-111, -122), Vector2(-107, -132), Vector2(-71, -188), Vector2(-57, -200), Vector2(-36, -204), Vector2(-8, -194), Vector2(58, -144), Vector2(78, -5), Vector2(-24, -1), Vector2(-77, -3)]],
 	27: [BossView.SHEETS[27], Rect2(1121, 902, 240, 234), Rect2(-135.0, -234.0, 240.0, 234.0), [
 		Vector2(-135, -138), Vector2(-111, -202), Vector2(-99, -218), Vector2(-75, -232), Vector2(-58, -234), Vector2(72, -178), Vector2(84, -168), Vector2(104, -18), Vector2(102, -1), Vector2(-103, -3)]],
 }
@@ -39,14 +38,16 @@ static func draw(canvas: CanvasItem, stage: int, feet: Vector2, facing: int, dir
 	if stage == 12:
 		_settle_swan(canvas, feet, facing, time)
 		return
-	if stage in [15, 18, 21]:
+	if stage in [15, 18, 21, 24]:
 		var recoil := direction * 112.0 * smoothstep(0.0, IMPACT, time)
 		var margin := 196.0 if stage == 15 else 125.0
 		var center := Vector2(clampf(feet.x + recoil, margin, 1280.0 - margin), feet.y)
 		_landing_dust(canvas, center, direction, time - IMPACT)
 		var frame := 7 if time < IMPACT else 8
 		var tint := Color.WHITE.lerp(GOLD, fade(time))
-		if stage == 21:
+		if stage == 24:
+			CoastView.draw(canvas, CoastView.AUNT, frame, center, facing, tint)
+		elif stage == 21:
 			DaduView.draw(canvas, DaduView.WIND, frame, center, facing, tint)
 		elif stage == 18:
 			TunghaiView.draw(canvas, TunghaiView.COW, frame, center, facing, tint)

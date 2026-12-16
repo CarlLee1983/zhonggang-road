@@ -50,6 +50,8 @@ func draw(canvas: CanvasItem, font: Font, hit: Vector2) -> void:
 	var bars := roundf(40 * smoothstep(0.0, 0.14, time) * fade)
 	for y in [0.0, 720.0 - bars]:
 		canvas.draw_rect(Rect2(0, y, 1280, bars), INK)
+	if stage == Route.WUQI and time >= LAND:
+		_center(canvas, font, Route.WUQI_WARNING, 654, 26, MINT)
 	if time < 0.36:
 		var burst := time / 0.36
 		for i in 18:

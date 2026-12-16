@@ -1,5 +1,6 @@
 extends RefCounted
 
+const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Station := preload("res://station.gd")
@@ -20,7 +21,7 @@ const PANORAMAS := {
 	13: preload("res://assets/chaoma-street.png"),
 	16: preload("res://assets/chengching-street.png"),
 	19: preload("res://assets/tunghai-market-street.png"),
-	22: preload("res://assets/providence-street.png"),
+	Route.PROVIDENCE: CoastView.NIGHT,
 	25: preload("res://assets/harbor-street.png"),
 }
 const TRAFFIC := preload("res://assets/station-traffic.png")
@@ -84,6 +85,9 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 			var light := Vector2(2807, 183) + Vector2(cos(angle) * 166, sin(angle) * 153)
 			_lamp(canvas, light.round(), Color("fff6ac"), elapsed - bulb / 12.0, 0.5)
 		_reflections(canvas, Rect2(3010, 397, 448, 62), Color("ffcf84"), elapsed)
+	elif stage == Route.PROVIDENCE:
+		canvas.draw_texture_rect_region(backdrop, Rect2(-12, -8, 3484, 736),
+			Rect2(0, 134, backdrop.get_width(), 455))
 	else:
 		canvas.draw_texture_rect(backdrop, Rect2(-12, -8, 3484, 736), false)
 	match stage:
@@ -104,7 +108,7 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 			for x in [166, 332, 478, 628, 756]:
 				_lamp(canvas, Vector2(x, 207), Color("ffca81"), elapsed + x * 0.005, 0.7)
 			_chase(canvas, Vector2(2498, 348), 11, 36, Color("a9eece"), elapsed + 1.5)
-		22: # Leaves crossing the campus
+		Route.PROVIDENCE: # Leaves crossing the campus
 			_breeze(canvas, Rect2(150, 382, 3140, 77), Color("d7edaf"), elapsed)
 		25: # Port checkpoints and floodlights
 			for point in [Vector2(482, 369), Vector2(689, 369), Vector2(1183, 156),

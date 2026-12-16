@@ -1,5 +1,6 @@
 extends RefCounted
 
+const CoastView = preload("res://coast_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
 const MachineFx = preload("res://mob_machine_fx.gd")
@@ -67,6 +68,10 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 		bursts.append({"old_city": old_city, "feet": feet, "direction": direction,
 			"duration": OldCityView.DEFEAT_TIME, "age": 0.0})
 		return
+	if kind == Station.GUARDIAN_KIND:
+		bursts.append({"kind": kind, "feet": feet, "direction": direction,
+			"duration": 1.44, "age": 0.0})
+		return
 	if kind in [Station.KIOSK_KIND, Station.JELLY_KIND, Station.MINI_KIND]:
 		bursts.append({"kind": kind, "feet": feet, "direction": direction,
 			"duration": 1.25 if kind == Station.KIOSK_KIND else 0.44, "age": 0.0})
@@ -133,6 +138,11 @@ func tick(dt: float) -> void:
 func street(canvas: CanvasItem, offset: float, time: float, stop: int) -> void:
 	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
 		DistrictView.draw_street(canvas, stop, offset, time)
+		if stop == Route.PROVIDENCE:
+			# The bracket attaches to the palm, library column and broadcast mast.
+			var frame := broadcast_frame(time)
+			for mount: Vector2 in [Vector2(288, 264), Vector2(1448, 260), Vector2(2757, 326)]:
+				CoastView.draw(canvas, CoastView.EXTRAS, frame, mount - Vector2(offset, 0), -1)
 		return
 	var background: Texture2D = PLAZA if stop == 1 else (NIGHT if stop == 4 else STREET)
 	canvas.draw_texture_rect(background, Rect2(-12.0 - offset, -10.0, Station.WORLD_RIGHT + 24.0, 742.0), false)
@@ -162,6 +172,23 @@ func _sign_lights(canvas: CanvasItem, at: Vector2, tint: Color, time: float) -> 
 	for i in 9:
 		var flicker := 0.38 + 0.62 * maxf(0.0, sin(time * 6 - i * 0.62))
 		canvas.draw_rect(Rect2(at + Vector2(i * 13, 0), Vector2(4, 4)), Color(tint, flicker))
+
+
+static func broadcast_frame(elapsed: float) -> int:
+	var phase := fposmod(elapsed, 3.76)
+	if phase < 0.72 or phase >= 2.4:
+		return 0
+	return 1 if fposmod(phase - 0.72, 0.84) < 0.4 else 2
+
+
+static func book_frame(progress: float) -> int:
+	return 3 + clampi(floori(progress * 3.0), 0, 2)
+
+
+func book(canvas: CanvasItem, feet: Vector2, direction: int, remaining: float) -> void:
+	var t := clampf(1.0 - remaining / Station.BOX_RANGE, 0, 1)
+	var height := 116.0 - 58.0 * t + 330.0 * t * (1.0 - t)
+	CoastView.draw(canvas, CoastView.EXTRAS, book_frame(t), feet - Vector2(0, height), direction)
 
 
 func cargo(canvas: CanvasItem, feet: Vector2, direction: int, time: float, distance := 0.0,
@@ -372,6 +399,10 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	if foe.kind == Station.GUARDIAN_KIND:
+		var frame := StreetEnemiesView.guardian_frame(foe.pose, foe.street_move, foe._pose_time, 0)
+		CoastView.draw(canvas, CoastView.GUARDIAN, frame, feet - Vector2(0, 96 * sin(PI * flight)), foe.facing)
+		return
 	if foe.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
 		var frame := StreetEnemiesView.jelly_frame(foe.kind, foe.pose)
 		StreetEnemiesView.draw_jelly(canvas, feet, foe.kind, foe.facing, frame, 96 * sin(PI * flight))
@@ -469,6 +500,12 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.get("kind") == Station.GUARDIAN_KIND:
+			var tint := Color(Color.WHITE, 1.0 - smoothstep(1.1, burst.duration, burst.age))
+			var recoil := 47.0 * smoothstep(0.0, 0.4, burst.age)
+			CoastView.draw(canvas, CoastView.GUARDIAN, 6 if burst.age < 0.4 else 7,
+				feet + Vector2(direction * recoil - left, 0), -direction, tint)
+			continue
 		if burst.get("kind") in [Station.JELLY_KIND, Station.MINI_KIND]:
 			var recoil := smoothstep(0.0, burst.duration, burst.age)
 			var frame := StreetEnemiesView.jelly_frame(burst.kind, "defeated")

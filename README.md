@@ -201,8 +201,10 @@
 | 朝馬暴走 | 朝馬第零月台、朝馬路口、台中交流道 | 中港路大塞獸 |
 | 東海夜行 | 澄清醫院、台中榮總、女鬼橋、東海大學 | 東海乳牛學長 |
 | 大肚山之巔 | 東海商圈、都會公園、大肚山 | 大肚山風神 |
-| 海線狂潮 | 靜宜大學、沙鹿老街、梧棲 | 梧棲船長 |
+| 海線狂潮 | 靜宜大學、沙鹿老街、梧棲 | 梧棲海產阿姨 |
 | 港口決戰 | 三井Outlet、台中港入口、海港倉庫、貨櫃碼頭 | 失控吊櫃機 |
+
+靜宜大學午夜廣播後，末波出現蓋夏圖書館守護者。出拳、踢擊會累積噪音，看到「噓」就上下換線避開飛書。到沙鹿老街補給後，留意梧棲海產阿姨的鮪魚橫掃和「全部一百！」，打贏後會聽到幽靈船警告。警告只保留在這一輪。
 
 本作以現代台灣大道為靈感，沿用「中港路」作為遊戲路名。場景、距離、地標和角色均經過改編。
 
@@ -230,6 +232,10 @@ godot --headless --script tests/dadu_street_test.gd
 godot --headless --script tests/jelly_pose_test.gd
 godot --headless --script tests/dadu_wind_test.gd
 godot --headless --script tests/dadu_clue_test.gd
+godot --headless --script tests/coast_street_test.gd
+godot --headless --script tests/coast_pose_test.gd
+godot --headless --script tests/coast_boss_test.gd
+godot --headless --script tests/coast_clue_test.gd
 godot --headless --script tests/telegraph_test.gd
 godot --mute-audio --script tests/old_city_visual_test.gd
 godot --headless --script tests/baseball_test.gd

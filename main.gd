@@ -1460,6 +1460,9 @@ func _draw() -> void:
 				_label("!", feet - Vector2(6, 190 if actor.actor == 3 else 155), 38, GOLD)
 			continue
 		if actor is Dictionary:
+			if actor.get("book", false):
+				station_view.book(self, actor.pos - offset, actor.direction, actor.remaining)
+				continue
 			var travel := Station.BOX_RANGE - float(actor.remaining)
 			var jump := airborne if actor.pos.y - game.hero.pos.y <= Station.BOX_LANE else null
 			station_view.cargo(self, actor.pos - offset, actor.direction, elapsed, travel, jump)
@@ -1499,7 +1502,7 @@ func _draw() -> void:
 			var night_stall := StationView.NightStallView.applies(game.stage, fighter.kind)
 			var tall := speaker or night_stall or StationView.StationCartView.applies(game.stage, fighter.kind)
 			var bar := feet + Vector2(-39, -192 if tall else -159)
-			if fighter.kind in [Station.KIOSK_KIND, Station.GHOST_KIND]:
+			if fighter.kind in [Station.KIOSK_KIND, Station.GHOST_KIND, Station.GUARDIAN_KIND]:
 				bar.y = feet.y - 230
 			elif fighter.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
 				bar.y = feet.y - fighter.height - (171 if fighter.kind == Station.JELLY_KIND else 100)
@@ -1971,6 +1974,10 @@ func _hud() -> void:
 				phase_label = "  •  護幼  連打兩次中斷" if swan.guard_hits == 0 else "  •  護幼  再打一次"
 		if game.chapter_boss != null and game.chapter_boss.chapter == 8:
 			phase_label = ["", "  •  強化", "  •  暴走"][game.chapter_boss.tier - 1]
+		if game.stage == Route.WUQI and game.chapter_boss != null:
+			var callout := game.chapter_boss.coast_call()
+			if not callout.is_empty():
+				_center(callout, 112, 23, GOLD)
 		var hint := _boss_lane_hint()
 		if not hint.is_empty():
 			phase_label += "  •  " + hint
@@ -2032,6 +2039,8 @@ func _hud() -> void:
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
 		if game.stage == Route.DADU_PEAK and game.has_ship_shadow:
 			_center("風神：看見船影了嗎？循著汽笛聲下山。", 164, 23, MINT)
+		elif game.stage == Route.WUQI and game.has_wuqi_warning:
+			_center(Route.WUQI_WARNING, 164, 23, MINT)
 		_right("往%s  →" % Route.STOPS[Route.next_stage(game.stage)].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
 		var rest_hint := "靠近單車按 E 買小吃，或直接往右前進"
@@ -2075,6 +2084,10 @@ func _old_city_notice() -> String:
 		return StreetEnemiesView.jelly_notice(game.enemies)
 	var names := PackedStringArray()
 	for foe in game.enemies:
+		if foe.kind == Station.GUARDIAN_KIND:
+			if foe.street_move == "hush" and foe.pose in ["warn", "throw"]:
+				return "噓！飛書反擊　↑↓ 換線"
+			return "蓋夏圖書館守護者　噪音值 %d%%" % roundi(100.0 * game.station.noise / Station.NOISE_LIMIT)
 		if foe.kind == Station.KIOSK_KIND:
 			if foe.pose == "warn":
 				return "怨念掛號機　衝撞！上下閃開" if foe.street_move == "ram" else "怨念掛號機　甩紙帶！退後"

@@ -1,6 +1,9 @@
 extends RefCounted
 
 const DADU_PEAK := 21
+const PROVIDENCE := 22
+const WUQI := 24
+const WUQI_WARNING := "阿姨：小心！海上有幽靈船！"
 const FATHER_NAME := "七期建商大亨"
 
 const TITLES := [
@@ -51,9 +54,9 @@ const STOPS := [
 	{"name": "都會公園", "chapter": 6, "number": 2, "type": "rest", "boss": "", "line": "阿豪在欄杆邊看見港口的吊臂亮了。"},
 	{"name": "大肚山", "chapter": 6, "number": 3, "type": "boss", "boss": "大肚山風神", "line": "風神：想看清船影，先過我這關！"},
 
-	{"name": "靜宜大學", "chapter": 7, "number": 1, "type": "fight", "boss": "", "line": "學生把失控的搬貨機引離校門。"},
+	{"name": "靜宜大學", "chapter": 7, "number": 1, "type": "fight", "boss": "", "line": "午夜廣播：蓋夏圖書館即將閉館，請保持安靜。"},
 	{"name": "沙鹿老街", "chapter": 7, "number": 2, "type": "rest", "boss": "", "line": "老闆：那輛車沒停，直直開往梧棲。"},
-	{"name": "梧棲", "chapter": 7, "number": 3, "type": "boss", "boss": "梧棲船長", "line": "船長：拿通行證，趕在貨輪離港前進去！"},
+	{"name": "梧棲", "chapter": 7, "number": 3, "type": "boss", "boss": "梧棲海產阿姨", "line": "阿姨：少年仔，鮪魚尚青！先來一尾啦！"},
 
 	{"name": "台中港入口", "chapter": 8, "number": 2, "type": "fight", "boss": "", "line": "閘門一開，搬貨機成排堵住貨車道。"},
 	{"name": "海港倉庫", "chapter": 8, "number": 3, "type": "rest", "boss": "", "line": "無線電傳來阿凱的聲音：我在最後一箱！"},

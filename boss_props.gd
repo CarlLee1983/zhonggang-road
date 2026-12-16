@@ -2,8 +2,8 @@ extends RefCounted
 ## Pixel art positioned relative to the boss's grip or mechanical joint.
 
 enum Gear {
-	BRIEFCASE, WRENCH, OAR, TIRE,
-	ANCHOR, HOOK, BOOM, PISTON,
+	BRIEFCASE, WRENCH, TIRE = 3,
+	HOOK = 5, BOOM, PISTON,
 	CONTAINER, CRATE, GLOVE, SKATE,
 	CARD, BANKNOTE, METEOR, FEATHER,
 }
@@ -32,19 +32,12 @@ static func wrench(canvas: CanvasItem, grip: Vector2, angle: float, facing: int,
 	_draw(canvas, Gear.WRENCH, grip, Rect2(-22, -25, 122, 50), angle, facing, scale_factor)
 
 
-static func oar(canvas: CanvasItem, grip: Vector2, angle: float, facing: int, scale_factor: float) -> void:
-	_draw(canvas, Gear.OAR, grip, Rect2(-48, -23, 176, 46), angle, facing, scale_factor)
-
-
 static func tire(canvas: CanvasItem, center: Vector2, angle: float, facing := 1) -> void:
 	item(canvas, Gear.TIRE, center, Vector2(55, 55), angle, facing)
 
 
-static func anchor(canvas: CanvasItem, eye: Vector2, angle: float, facing: int, hook: bool) -> void:
-	var index := Gear.HOOK if hook else Gear.ANCHOR
-	# Put the center of the ring at the end of the cable.
-	var bounds := Rect2(-11, -7, 22, 51) if hook else Rect2(-24, -8, 48, 53)
-	_draw(canvas, index, eye, bounds, angle, facing)
+static func hook(canvas: CanvasItem, eye: Vector2, angle: float, facing: int) -> void:
+	_draw(canvas, Gear.HOOK, eye, Rect2(-11, -7, 22, 51), angle, facing)
 
 
 static func boom(canvas: CanvasItem, joint: Vector2, angle: float, facing: int, extension: float, cord: float) -> Vector2:
