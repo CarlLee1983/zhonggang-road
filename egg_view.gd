@@ -145,6 +145,88 @@ func _counter(m, game, age: float) -> void:
 	_text(m, "%d 連擊" % game.streak, 925, 598, 25, GOLD)
 
 
+func _slash(m, x: float, y: float, w: float, h: float, color: Color) -> void:
+	var slant := Vector2(-h * 0.34, h)
+	var a := Vector2(x, y) - slant * 0.5
+	var b := a + Vector2(w, 0)
+	m.draw_colored_polygon(PackedVector2Array([a, b, b + slant, a + slant]), color)
+
+
+func _hit_sign(m, game, age: float) -> void:
+	var perfect: bool = game.streak == 10
+	if age >= (2.65 if perfect else 0.82):
+		return
+	var points: int = [10, 20, 30, 50][game.last_kind]
+	var ink := Color("100f28")
+	var pink := Color("ff3276")
+	var acid := Color("d6ff38")
+	var ice := Color("49fff0")
+	var accent := acid if game.last_kind == 3 else ice
+	if age < game.FEEDBACK:
+		var t: float = age / game.FEEDBACK
+		var pos: Vector2 = game.last_pos
+		var rise := 1.0 - pow(1.0 - t, 3)
+		var size := roundi((58 if game.last_kind == 3 else 48) * (0.7 + 0.3 * rise + 0.34 * sin(PI * minf(t * 1.6, 1.0))))
+		var value := "命中！" if game.practice else "+%d" % points
+		for i in 9:
+			var v := Vector2.RIGHT.rotated(i * TAU / 9 + 0.24)
+			var tip := pos + v * (34 + rise * (51 + i % 3 * 14))
+			m.draw_line(tip, tip - v * (1 - t) * 26, accent if i % 2 else Color.WHITE, 4)
+		m.draw_set_transform(pos + Vector2(0, 13 - 46 * rise), -0.12)
+		_text(m, value, 2, 5, size, pink, true)
+		_text(m, value, 0, 0, size, accent, true)
+		m.draw_set_transform(Vector2.ZERO)
+	var time := age - 0.055
+	var end := 0.82
+	var title: String = ["氣球", "珍奶", "大腸包小腸", "黃金雞排"][game.last_kind]
+	var prize := "+%d" % points
+	var combo: bool = not perfect and game.last_bonus > 0
+	if game.practice:
+		title = "命中！"
+		prize = ""
+	elif perfect and age >= 1.55:
+		title = "十發全中"
+		prize = "+100"
+		time = age - 1.55
+		end = 2.65
+	elif perfect and age >= 0.65:
+		title = "十連擊"
+		prize = "+20"
+		time = age - 0.65
+		end = 1.55
+	elif perfect:
+		end = 0.65
+	if time < 0:
+		return
+	var pop := minf(time / 0.135, 1.0)
+	var out := 1.0 - clampf((end - age) / 0.105, 0, 1)
+	var slide := -78 * pow(1 - pop, 3) + 74 * out * out
+	var scale := (0.82 + 0.18 * pop + 0.15 * sin(PI * pop)) * (1 - out * out)
+	var big := perfect and age >= 1.55
+	var size := 40 if big else 30
+	var tw: float = m.font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var width := tw + (140 if big else (42 if game.practice else 112))
+	var left := -(width + (185 if combo else 0)) * 0.5
+	var right := left + width
+	m.draw_set_transform(Vector2(640 + slide, 531), -0.035, Vector2.ONE * scale)
+	_slash(m, left - 5, 5, width, 52, pink)
+	_slash(m, left, 0, width, 54, ink)
+	_slash(m, left - 14, -2, 7, 48, accent)
+	_slash(m, left - 24, 5, 4, 34, Color.WHITE)
+	_text(m, title, left + 20 + tw * 0.5, -2, size, Color.WHITE)
+	if not game.practice:
+		_text(m, prize, right - (61 if big else 47), -2, 44 if big else 38, accent)
+	if combo and time >= 0.065:
+		var snap := minf((time - 0.065) / 0.105, 1.0)
+		var x := right + 5 + 28 * pow(1 - snap, 3)
+		var y := -3 - 6 * sin(PI * snap)
+		_slash(m, x + 3, y + 5, 180, 56, ink)
+		_slash(m, x, y, 180, 56, acid if game.streak >= 5 else ice)
+		_text(m, "%d 連擊" % game.streak, x + 55, y - 2, 27, ink)
+		_text(m, "+%d" % game.last_bonus, x + 136, y - 3, 36, ink)
+	m.draw_set_transform(Vector2.ZERO)
+
+
 func _feedback(m, game, age: float) -> void:
 	var perfect: bool = game.streak == 10
 	var lines := []
@@ -169,24 +251,11 @@ func _feedback(m, game, age: float) -> void:
 		# Keep the choice fixed through redraws, including pause and slow motion.
 		var variant := hash([game.last_pos, game.remaining, game.speaker]) % 2
 		_text(m, lines[side][variant], 1117 if side else 150, 249, 23, CREAM, true)
-	if age >= (2.65 if perfect else game.FEEDBACK):
-		return
-	var label := "沒中！"
 	if game.last_kind >= 0:
-		label = ["氣球  +10", "珍奶  +20", "大腸包小腸  +30", "黃金雞排  +50"][game.last_kind]
-		if game.practice:
-			label = "命中！"
-		elif not perfect and game.last_bonus:
-			label += "　連擊 +%d" % game.last_bonus
-	elif not game.practice and game.time_left <= 0.000001:
-		label = "超時！"
-	if perfect and age >= 0.65:
-		label = "十連擊  +20" if age < 1.55 else "十發全中  +100"
-		age -= 0.65 if age < 1.55 else 1.55
-	var y := 536
-	if perfect:
-		y = 365 if game.last_pos.y == game.ROWS[0] else 268
-	_text(m, label, 640, y - 18 * age, 46 if perfect else 26, Color("ffe56c"), true)
+		_hit_sign(m, game, age)
+	elif age < game.FEEDBACK:
+		var timeout: bool = not game.practice and game.time_left <= 0.000001
+		_text(m, "超時！" if timeout else "沒中！", 640, 536 - 18 * age, 26, GOLD, true)
 
 
 func _result(m, e, game) -> void:
