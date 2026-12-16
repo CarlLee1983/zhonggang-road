@@ -41,7 +41,8 @@ func _test_motion() -> bool:
 	var tap := game.aim.distance_to(center)
 	game.step(0.3, Vector2.RIGHT, false)
 	var stop := game.aim
-	_expect(tap > 0 and tap < 24 and stop.x - center.x > tap * 7, "tap to adjust, hold to travel")
+	_expect(absf(tap - 18.0) < 0.01, "100 ms tap keeps fine aim at 18 px")
+	_expect(absf(stop.x - center.x - 192.6) < 0.01, "400 ms hold travels 192.6 px")
 	game.step(0.2, Vector2.ZERO, false)
 	_expect(game.aim == stop, "no drift on release")
 	game.reset(true)

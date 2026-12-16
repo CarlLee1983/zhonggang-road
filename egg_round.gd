@@ -118,14 +118,18 @@ func _resolve(fired: bool) -> void:
 	score = base_score + combo_score + (100 if streak == 10 else 0)
 
 
+func _aim_distance(seconds: float) -> float:
+	# Preserve the first 100 ms for fine adjustments, then reach 680 px/s at 240 ms.
+	var tap := minf(seconds, 0.1)
+	var ramp := clampf(seconds - 0.1, 0.0, 0.14)
+	return tap * (100.0 + 800.0 * tap) + ramp * (260.0 + 1500.0 * ramp) + 680.0 * maxf(seconds - 0.24, 0.0)
+
+
 func _move_aim(dt: float, direction: Vector2) -> void:
 	if direction != _direction or direction == Vector2.ZERO:
 		_direction = direction
 		_held = 0.0
-	# Integrate the speed ramp exactly, including frames crossing the cap.
-	var ramp := minf(dt, maxf(0, 0.3 - _held))
-	var speed := 100.0 + 1600.0 * (_held + ramp * 0.5)
-	aim += direction.normalized() * (speed * ramp + 580.0 * (dt - ramp))
+	aim += direction.normalized() * (_aim_distance(_held + dt) - _aim_distance(_held))
 	aim = aim.clamp(Vector2(298, 193), Vector2(986, 512))
 	_held += dt
 
