@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c1025">
   <title>中港直直挵｜台中中港路八章橫向像素動作遊戲</title>
-  <meta name="description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 30 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與九人棒球隊大招「全員出擊！」，支援桌面鍵盤即開即玩。">
+  <meta name="description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 31 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與九人棒球隊大招「全員出擊！」，支援桌面鍵盤即開即玩。">
   <meta name="keywords" content="中港直直挵,中港路,台灣大道,台中遊戲,台中車站,台中港,像素動作遊戲,清版動作遊戲,橫向卷軸,網頁遊戲,免費線上遊戲,Godot,獨立遊戲,Beat 'em up">
   <meta name="author" content="CarlLee1983">
   <meta name="application-name" content="中港直直挵">
@@ -16,7 +16,7 @@
   <meta property="og:locale" content="zh_TW">
   <meta property="og:url" content="https://carllee1983.github.io/zhonggang-road/">
   <meta property="og:title" content="中港直直挵｜台中中港路八章橫向像素動作遊戲">
-  <meta property="og:description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 30 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與棒球隊大招，桌面鍵盤即開即玩。">
+  <meta property="og:description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 31 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與棒球隊大招，桌面鍵盤即開即玩。">
   <meta property="og:image" content="https://carllee1983.github.io/zhonggang-road/og-image.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <meta property="og:image:alt" content="《中港直直挵》像素風遊戲主視覺，呈現台中車站鐘樓、夜市天際線與中港直直挵金色字標">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="中港直直挵｜台中中港路八章橫向像素動作遊戲">
-  <meta name="twitter:description" content="從台中車站沿中港路一路打到台中港！八章 30 站免費像素清版動作網頁遊戲，桌面鍵盤即開即玩。">
+  <meta name="twitter:description" content="從台中車站沿中港路一路打到台中港！八章 31 站免費像素清版動作網頁遊戲，桌面鍵盤即開即玩。">
   <meta name="twitter:image" content="https://carllee1983.github.io/zhonggang-road/og-image.png">
   <meta name="twitter:image:alt" content="《中港直直挵》像素風遊戲主視覺">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -186,7 +186,7 @@
 
   <script defer src="index.js"></script>
   <script>
-    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":86493876,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":180886336,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
     const GODOT_THREADS_ENABLED = false;
 
     document.addEventListener('DOMContentLoaded', async () => {
@@ -225,9 +225,72 @@
           return;
         }
 
-        const engine = new Engine(GODOT_CONFIG);
-        await engine.startGame({ canvas: document.getElementById('canvas'), onProgress: showProgress });
-        loader.remove();
+        async function start() {
+          const parts = [["pack-f22dbb5a0767c207a52989f6c6e9fed32cf975425ef1de461136cd98451ddb18.bin", 90443168], ["pack-1d32090eec36f6d8cee96fb81d6af55f4f7d6734a0d7fb10c5668e3dae1f2599.bin", 90443168]];
+          const sizes = GODOT_CONFIG.fileSizes;
+          const pack = new Uint8Array(sizes['index.pck']);
+          const wasmSize = sizes['index.wasm'];
+          let wasmLoaded = 0;
+          let offset = 0;
+          const update = () => showProgress(wasmLoaded + offset, wasmSize + pack.length);
+          const engine = new Engine({
+            ...GODOT_CONFIG,
+            canvas: document.getElementById('canvas'),
+            onProgress(current) { wasmLoaded = current; update(); }
+          });
+
+          async function loadPack() {
+            for (const [url, size] of parts) {
+              const start = offset;
+              for (let attempt = 1; ; attempt++) {
+                try {
+                  const response = await fetch(url);
+                  if (!response.ok) throw new Error(`${url} HTTP ${response.status}`);
+                  const reader = response.body.getReader();
+                  while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    pack.set(value, offset);
+                    offset += value.length;
+                    update();
+                  }
+                  if (offset !== start + size) throw new Error(`Invalid size for ${url}`);
+                  break;
+                } catch (err) {
+                  if (attempt === 4) throw err;
+                  offset = start;
+                  update();
+                  await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+              }
+            }
+            await engine.preloadFile(pack, 'index.pck');
+          }
+
+          await Promise.all([
+            Engine.load(GODOT_CONFIG.executable, wasmSize).then(() => engine.init(GODOT_CONFIG.executable)),
+            loadPack()
+          ]);
+          showProgress(1, 1);
+          await engine.start({ args: ['--main-pack', 'index.pck', ...GODOT_CONFIG.args] });
+          loader.remove();
+        }
+
+        // Each tab mounts a separate copy of the same browser save directory.
+        if (navigator.locks) {
+          await navigator.locks.request('zhonggang-road-saves', { ifAvailable: true }, async lock => {
+            if (!lock) {
+              showError('另一個分頁正在遊玩。請先關閉該分頁，再重新載入。');
+              return;
+            }
+            await start();
+            // Hold the lock until the browser destroys this document.
+            await new Promise(() => {});
+          });
+        } else {
+          GODOT_CONFIG.persistentPaths = [];
+          await start();
+        }
       } catch (error) {
         console.error(error);
         showError('載入失敗。請檢查網路連線後重新載入。');
