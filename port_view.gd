@@ -1,0 +1,108 @@
+extends RefCounted
+
+const PASSENGER := 0
+const SON := 1
+const TITAN := 2
+const GOLD := 3
+const EXTRAS := 4
+const FLEE := 5
+const SHEETS := [
+	preload("res://assets/characters/port_passenger.png"),
+	preload("res://assets/characters/port_son.png"),
+	preload("res://assets/bosses/port_titan.png"),
+	preload("res://assets/bosses/port_gold.png"),
+	preload("res://assets/props/port_extras.png"),
+	preload("res://assets/characters/port_flee.png"),
+]
+const FRAMES := [
+	[ # passenger
+		[Rect2(123, 8, 238, 398), Rect2(-34, -186, 112, 187)],
+		[Rect2(487, 11, 298, 394), Rect2(-58, -184, 140, 185)],
+		[Rect2(921, 10, 272, 396), Rect2(-43, -185, 128, 186)],
+		[Rect2(53, 524, 306, 271), Rect2(-74, -126, 144, 127)],
+		[Rect2(377, 464, 434, 298), Rect2(-104, -139, 204, 140)],
+		[Rect2(889, 543, 336, 252), Rect2(-81, -117, 158, 118)],
+		[Rect2(23, 899, 359, 332), Rect2(-107, -155, 169, 156)],
+		[Rect2(456, 866, 342, 361), Rect2(-69, -169, 161, 170)],
+		[Rect2(893, 834, 347, 402), Rect2(-50, -188, 163, 189)],
+	],
+	[ # son
+		[Rect2(89, 6, 225, 387), Rect2(-55, -181, 106, 182)],
+		[Rect2(467, 74, 294, 313), Rect2(-71, -146, 138, 147)],
+		[Rect2(866, 63, 353, 320), Rect2(-82, -149, 166, 150)],
+		[Rect2(71, 508, 281, 292), Rect2(-67, -136, 132, 137)],
+		[Rect2(419, 421, 397, 301), Rect2(-113, -140, 187, 141)],
+		[Rect2(908, 523, 305, 280), Rect2(-71, -131, 143, 132)],
+		[Rect2(80, 853, 276, 377), Rect2(-52, -176, 130, 177)],
+		[Rect2(422, 896, 349, 336), Rect2(-105, -157, 164, 158)],
+		[Rect2(886, 871, 349, 361), Rect2(-82, -169, 164, 170)],
+	],
+	[ # titan
+		[Rect2(56, 109, 335, 273), Rect2(-143, -231, 285, 232)],
+		[Rect2(479, 77, 311, 299), Rect2(-135, -253, 264, 254)],
+		[Rect2(889, 25, 307, 354), Rect2(-128, -300, 261, 301)],
+		[Rect2(44, 453, 338, 330), Rect2(-145, -280, 287, 281)],
+		[Rect2(420, 454, 396, 329), Rect2(-188, -279, 337, 280)],
+		[Rect2(862, 453, 374, 330), Rect2(-175, -280, 318, 281)],
+		[Rect2(43, 834, 328, 379), Rect2(-138, -321, 279, 322)],
+		[Rect2(451, 906, 360, 312), Rect2(-156, -264, 306, 265)],
+		[Rect2(863, 937, 352, 278), Rect2(-152, -235, 299, 236)],
+	],
+	[ # gold
+		[Rect2(47, 68, 343, 306), Rect2(-118, -210, 237, 211)],
+		[Rect2(454, 26, 337, 347), Rect2(-118, -238, 233, 239)],
+		[Rect2(863, 21, 363, 352), Rect2(-113, -242, 250, 243)],
+		[Rect2(43, 435, 340, 337), Rect2(-116, -232, 235, 233)],
+		[Rect2(357, 436, 450, 334), Rect2(-201, -229, 311, 230)],
+		[Rect2(834, 447, 415, 325), Rect2(-163, -223, 286, 224)],
+		[Rect2(30, 822, 335, 394), Rect2(-115, -271, 231, 272)],
+		[Rect2(430, 870, 382, 350), Rect2(-132, -240, 264, 241)],
+		[Rect2(874, 888, 367, 335), Rect2(-121, -230, 253, 231)],
+	],
+	[ # extras
+		[Rect2(62, 11, 317, 379), Rect2(-136, -325, 273, 326)],
+		[Rect2(469, 11, 315, 379), Rect2(-135, -325, 271, 326)],
+		[Rect2(874, 11, 316, 379), Rect2(-136, -325, 272, 326)],
+		[Rect2(26, 493, 392, 299), Rect2(-64, -98, 129, 99)],
+		[Rect2(474, 430, 282, 352), Rect2(-36, -91, 73, 92)],
+		[Rect2(834, 452, 410, 351), Rect2(-78, -132, 156, 133)],
+		[Rect2(87, 891, 253, 350), Rect2(-55, -153, 111, 154)],
+		[Rect2(492, 833, 235, 412), Rect2(-51, -180, 103, 181)],
+		[Rect2(853, 851, 375, 393), Rect2(-86, -180, 173, 181)],
+	],
+	[ # flee
+		[Rect2(54, 34, 365, 354), Rect2(-89, -185, 179, 173)],
+		[Rect2(536, 28, 302, 376), Rect2(-74, -183, 148, 184)],
+		[Rect2(949, 34, 352, 351), Rect2(-86, -184, 172, 172)],
+		[Rect2(1430, 28, 295, 379), Rect2(-72, -185, 145, 186)],
+		[Rect2(48, 466, 360, 374), Rect2(-81, -180, 162, 168)],
+		[Rect2(544, 461, 277, 393), Rect2(-62, -176, 125, 177)],
+		[Rect2(942, 467, 344, 373), Rect2(-77, -180, 155, 168)],
+		[Rect2(1456, 459, 260, 395), Rect2(-58, -177, 117, 178)],
+	],
+]
+
+
+# The adjacent fists cross the cell boundary. Clip at the preview's atlas
+# coordinates, keeping every strip on the same scale as the full pose.
+const GOLD_STRIPS := {
+	3: [Rect2(43, 435, 340, 90), Rect2(43, 525, 311, 125), Rect2(43, 650, 340, 122)],
+	4: [Rect2(357, 436, 450, 214), Rect2(390, 650, 417, 120)],
+}
+
+
+# Only the rescue and escape artwork faces right in the original sheets.
+static func draw(canvas, sheet: int, frame: int, feet: Vector2, facing: int) -> void:
+	var cel: Array = FRAMES[sheet][frame]
+	var direction := facing if sheet in [EXTRAS, FLEE] else -facing
+	canvas.draw_set_transform(feet.round(), 0.0, Vector2(direction, 1))
+	if sheet == GOLD and GOLD_STRIPS.has(frame):
+		var src: Rect2 = cel[0]
+		var dest: Rect2 = cel[1]
+		var scale := dest.size / src.size
+		for strip: Rect2 in GOLD_STRIPS[frame]:
+			var start := dest.position + (strip.position - src.position) * scale
+			canvas.draw_texture_rect_region(SHEETS[sheet], Rect2(start, strip.size * scale), strip)
+	else:
+		canvas.draw_texture_rect_region(SHEETS[sheet], cel[1], cel[0])
+	canvas.draw_set_transform(Vector2.ZERO)

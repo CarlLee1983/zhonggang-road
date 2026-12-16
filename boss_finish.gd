@@ -97,7 +97,10 @@ func draw(canvas: CanvasItem, font: Font, hit: Vector2) -> void:
 	canvas.draw_line(ribbon[2], ribbon[3], RED, 5)
 	if width > 254:
 		var stop: Dictionary = Route.STOPS[stage]
-		_center(canvas, font, "擊敗  " + (Route.FATHER_NAME if stage == 9 else stop.boss), 261, 44, CREAM)
+		var name: String = Route.FATHER_NAME if stage == 9 else stop.boss
+		if stage == Route.FINAL_STAGE:
+			name = Route.PORT_BOSSES[2]
+		_center(canvas, font, "擊敗  " + name, 261, 44, CREAM)
 		_center(canvas, font, reward, 334, 34, MINT)
 
 

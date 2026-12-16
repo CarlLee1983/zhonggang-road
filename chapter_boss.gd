@@ -6,9 +6,10 @@ const EPSILON := 0.00001
 # SeventhView's low rush contact frame (8), measured from the swan's feet.
 const RUSH_BEAK := 236.0
 const STAGES := {12: 3, 15: 4, 18: 5, 21: 6, 24: 7, 27: 8}
-const HEALTH := {3: 746, 4: 776, 5: 1062, 6: 747, 7: 932, 8: 1512}
+const HEALTH := {3: 746, 4: 776, 5: 1062, 6: 747, 7: 932}
+const PORT_HEALTH := [540, 540, 432]
 const SPEED := {3: 245.0, 4: 174.0, 5: 208.0, 6: 158.0, 7: 171.0, 8: 144.0}
-# Near, signature, reach, ultimate. The crane adds two moves in later tiers.
+# Near, signature, reach, ultimate. The port opponents unlock additional moves.
 const MOVES := {
 	3: ["peck", "wing_guard", "low_rush", "rampage"],
 	4: ["heavy_slam", "double_slam", "traffic_charge", "gridlock"],
@@ -73,12 +74,24 @@ var _target := Vector2.ZERO
 var _motion: Array[Dictionary] = []
 
 
-func _init(stage: int) -> void:
+func _init(stage: int, port_tier := 1) -> void:
 	chapter = STAGES[stage]
+	if chapter == 8:
+		tier = port_tier
+		if tier > 1:
+			phase = "enrage"
+
+
+func has_successor() -> bool:
+	return chapter == 8 and tier < PORT_HEALTH.size()
+
+
+func in_handoff() -> bool:
+	return chapter == 8 and phase == "enrage"
 
 
 func health() -> int:
-	return HEALTH[chapter]
+	return PORT_HEALTH[tier - 1] if chapter == 8 else HEALTH[chapter]
 
 
 func is_ultimate() -> bool:
@@ -187,8 +200,7 @@ func step(boss, hero, dt: float) -> int:
 			phase = "approach"
 			time = 0.0
 
-	var threshold := 65 if chapter == 8 else 50
-	if (tier == 1 and boss.hp * 100 <= boss.max_hp * threshold) 			or (chapter == 8 and tier == 2 and boss.hp * 100 <= boss.max_hp * 30):
+	if chapter != 8 and tier == 1 and boss.hp * 2 <= boss.max_hp:
 		tier += 1
 		phase = "enrage"
 		time = 0.0

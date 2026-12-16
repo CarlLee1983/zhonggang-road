@@ -1,5 +1,6 @@
 extends RefCounted
 
+const PortView = preload("res://port_view.gd")
 const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
@@ -99,7 +100,29 @@ static func draw_jelly(canvas: CanvasItem, feet: Vector2, kind: int, facing: int
 		DaduView.draw(canvas, DaduView.KING, frame, feet, facing, tint)
 
 
+static func _draw_port_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+	var passenger := foe.kind == Station.PASSENGER_KIND
+	var frame := 0
+	match foe.pose:
+		"entry":
+			if passenger:
+				frame = 0 if foe._pose_time > 0.35 else 1
+		"walk": frame = 1 if passenger else 1 + floori(time * 7) % 2
+		"warn": frame = 2 if passenger and foe._pose_time > 0.44 else 3
+		"charge": frame = 4
+		"land": frame = 5
+		"hurt", "knocked_down": frame = 5 if passenger else 6
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.14))
+	canvas.draw_circle(Vector2.ZERO, 50, Color(INK, 0.55))
+	canvas.draw_set_transform(Vector2.ZERO)
+	PortView.draw(canvas, PortView.PASSENGER if passenger else PortView.SON, frame,
+		feet - Vector2(0, foe.height), foe.facing)
+
+
 static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1, entry_age := 1.0) -> void:
+	if foe.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
+		_draw_port_enemy(canvas, feet, foe, time)
+		return
 	if foe.kind == Station.GUARDIAN_KIND:
 		canvas.draw_set_transform(feet, 0, Vector2(1, 0.14))
 		canvas.draw_circle(Vector2.ZERO, 60, Color(INK, 0.55))
@@ -299,7 +322,7 @@ static func human_texture(canvas: CanvasItem, kind: int, style: String, age: flo
 
 
 static func draw_contact(canvas: CanvasItem, foe: Combat.Fighter, left: float) -> void:
-	if foe.kind in [Station.GHOST_KIND, Station.JELLY_KIND, Station.MINI_KIND, Station.GUARDIAN_KIND]:
+	if foe.kind in [Station.GHOST_KIND, Station.JELLY_KIND, Station.MINI_KIND, Station.GUARDIAN_KIND, Station.PASSENGER_KIND, Station.SON_KIND]:
 		return
 	var feet := (foe.pos - Vector2(left, 0)).round()
 	var frame: int

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const PortView = preload("res://port_view.gd")
 const CoastView = preload("res://coast_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
@@ -68,6 +69,8 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 		bursts.append({"old_city": old_city, "feet": feet, "direction": direction,
 			"duration": OldCityView.DEFEAT_TIME, "age": 0.0})
 		return
+	if kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
+		return # Their exits play once the last reinforcement is down.
 	if kind == Station.GUARDIAN_KIND:
 		bursts.append({"kind": kind, "feet": feet, "direction": direction,
 			"duration": 1.44, "age": 0.0})
@@ -399,6 +402,9 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	if foe.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
+		StreetEnemiesView.draw_enemy(canvas, feet - Vector2(0, 96 * sin(PI * flight)), foe, 0)
+		return
 	if foe.kind == Station.GUARDIAN_KIND:
 		var frame := StreetEnemiesView.guardian_frame(foe.pose, foe.street_move, foe._pose_time, 0)
 		CoastView.draw(canvas, CoastView.GUARDIAN, frame, feet - Vector2(0, 96 * sin(PI * flight)), foe.facing)
@@ -451,6 +457,43 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	else:
 		StreetEnemiesView.human_texture(canvas, foe.kind, foe._style, tilt, Color.WHITE)
 	canvas.draw_set_transform(Vector2.ZERO)
+
+
+func draw_carriage(canvas: CanvasItem, progress: Station, left: float) -> void:
+	if progress.carriage == Vector2.ZERO:
+		return
+	var frame := 2
+	if progress.port_phase == "door" and progress.port_time < 1.36:
+		frame = 0 if progress.port_time < 1.0 else 1
+	PortView.draw(canvas, PortView.EXTRAS, frame, progress.carriage - Vector2(left, 0), 1)
+
+
+func draw_port(canvas: CanvasItem, progress: Station, left: float) -> void:
+	if progress.port_phase in ["", "door"]:
+		return
+	var feet := progress.port_pos - Vector2(left, 0)
+	feet.x = clampf(feet.x, 115.0, Station.VIEW_WIDTH - 115.0)
+	var facing := progress.port_facing
+	match progress.port_phase:
+		"case", "manifest", "farewell":
+			var frame := 6 if progress.port_phase == "case" else 7
+			if progress.port_phase == "farewell":
+				frame = 8
+				feet.y -= 40.0 * smoothstep(1.52, 2.56, progress.port_time)
+			PortView.draw(canvas, PortView.PASSENGER, frame, feet, facing)
+		"badge":
+			PortView.draw(canvas, PortView.SON, 7, feet, facing)
+		"flee", "pickup":
+			if progress.port_phase == "flee":
+				var run := progress.port_time - 0.68
+				var runner := Vector2(lerpf(feet.x, Station.VIEW_WIDTH + 100.0, run / 0.76), feet.y)
+				if run < 0.12:
+					# Frame 8 alone faces right on the original sheet.
+					PortView.draw(canvas, PortView.SON, 8, runner, -1)
+				else:
+					PortView.draw(canvas, PortView.FLEE, 4 + floori((run - 0.12) / 0.08) % 4, runner, 1)
+			var clue := 3 if progress.stage == Station.OUTLET_STOP else 4
+			PortView.draw(canvas, PortView.EXTRAS, clue, feet, 1)
 
 
 func draw_coach(canvas: CanvasItem, progress: Station, left: float, hero_x: float) -> void:

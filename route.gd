@@ -24,6 +24,7 @@ const ORDER := [
 	29, 25, 26, 27,
 ]
 const FINAL_STAGE := 27
+const PORT_BOSSES := ["失控吊櫃機", "台中港機械巨神", "黃金動力裝甲建商"]
 
 const STOPS := [
 	{"name": "台中車站", "chapter": 1, "number": 1, "type": "fight", "music": "station", "boss": "", "line": "阿豪：阿凱說在車站等我，人呢？"},
@@ -58,12 +59,12 @@ const STOPS := [
 	{"name": "沙鹿老街", "chapter": 7, "number": 2, "type": "rest", "boss": "", "line": "老闆：那輛車沒停，直直開往梧棲。"},
 	{"name": "梧棲", "chapter": 7, "number": 3, "type": "boss", "boss": "梧棲海產阿姨", "line": "阿姨：少年仔，鮪魚尚青！先來一尾啦！"},
 
-	{"name": "台中港入口", "chapter": 8, "number": 2, "type": "fight", "boss": "", "line": "閘門一開，搬貨機成排堵住貨車道。"},
+	{"name": "台中港入口", "chapter": 8, "number": 2, "type": "fight", "boss": "", "line": "少爺：上次在市政府不算！這次我自己來。", "clear_line": "撿到倉庫識別證，通行閘開了！"},
 	{"name": "海港倉庫", "chapter": 8, "number": 3, "type": "rest", "boss": "", "line": "無線電傳來阿凱的聲音：我在最後一箱！"},
-	{"name": "貨櫃碼頭", "chapter": 8, "number": 4, "type": "boss", "boss": "失控吊櫃機", "line": "吊臂停下，阿豪拉開櫃門救出阿凱。"},
+	{"name": "貨櫃碼頭", "chapter": 8, "number": 4, "type": "boss", "boss": PORT_BOSSES[0], "line": "父子倉皇逃走，阿豪打開貨櫃救出阿凱。"},
 
 	{"name": "科博館前廣場", "chapter": 1, "number": 7, "type": "fight", "music": "museum_plaza", "boss": "", "line": "水運儀象臺的報時木人，怎麼跑到廣場上了？"},
-	{"name": "三井Outlet", "chapter": 8, "number": 1, "type": "fight", "music": "outlet", "boss": "", "line": "顧客四散，踩輪鞋的人追著港區貨車。"},
+	{"name": "三井Outlet", "chapter": 8, "number": 1, "type": "fight", "music": "outlet", "boss": "", "line": "廣播：摩天輪只有36個車廂，別搭第37號！", "clear_line": "阿豪：乘客名冊上，怎麼會有阿凱的名字？"},
 	{"name": "女鬼橋", "chapter": 5, "number": 3, "type": "fight", "music": "bridge", "boss": "", "line": "女鬼學姊：末班車……還會來嗎？", "clear_line": "學姊讓開了。橋那頭就是東海大學。"},
 ]
 

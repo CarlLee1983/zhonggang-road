@@ -5,6 +5,7 @@ const ChapterBossTactics = preload("res://tests/chapter_boss_tactics.gd")
 const ExecutiveTactics = preload("res://tests/executive_tactics.gd")
 const MuseumTactics = preload("res://tests/museum_tactics.gd")
 
+const EndingView = preload("res://ending_view.gd")
 const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
 const MITSUKOSHI := 10
@@ -33,7 +34,8 @@ const LOCAL_ENEMIES := {
 	13: ["ghost_driver"],
 	16: ["paper"],
 	Route.BRIDGE_STAGE: ["float_dash"],
-	OUTLET: ["shopper", "skater"],
+	OUTLET: ["shopper", "skater", "dive"],
+	25: ["container", "flying_kick"],
 }
 const STOP_AUDIO_KEYS := {
 	0: "station", 1: "plaza", 2: "river", 3: "market", 4: "night_market", 5: "park",
@@ -593,6 +595,10 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 				_expect(game.supply_attack_scale == 1.2 and game.supply_damage_scale == 0.8,
 					"both dishes from the veterans hospital are active on entering the university boss fight")
 			var seen_styles := await _fight(game, is_boss)
+			if stage == OUTLET:
+				_expect(game.has_manifest and not game.has_warehouse_badge, "the passenger hands over the manifest")
+			if stage == 25:
+				_expect(game.has_manifest and game.has_warehouse_badge, "the warehouse badge joins the manifest")
 			if stage == Route.BRIDGE_STAGE:
 				if not await _answer_bridge(game, strategy != "skill"):
 					return false
@@ -648,7 +654,7 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 	for frame in 1200:
 		if (ending_music.playing and ending_music.stream != null
 				and ending_music.stream.resource_path.ends_with("/ending_score.ogg")
-				and ending_music.get_playback_position() > 0.0 and main.ending_time >= 3.0):
+				and ending_music.get_playback_position() > 0.0 and main.ending_time >= EndingView.SCORE_REVEAL + 0.4):
 			break
 		if wait_for_mixer:
 			OS.delay_msec(8)
@@ -657,7 +663,7 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 			and ending_music.stream.resource_path.ends_with("/ending_score.ogg")
 			and ending_music.get_playback_position() > 0.0, "the ending theme plays after the crane's victory"):
 		return false
-	if not _expect(main.ending_time >= 3.0 and main.run_time > 0.0
+	if not _expect(main.ending_time >= EndingView.SCORE_REVEAL + 0.4 and main.run_time > 0.0
 			and game.deaths == expected_deaths and game.enemies_defeated == expected_defeated,
 			"credits show a completed run with its expected deaths and enemy count"):
 		return false
@@ -669,7 +675,7 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 	await _tap(KEY_R)
 	_expect(game.stage == 0 and game.state == "fight" and not game.started
 		and game.cash == 0 and game.attack_bonus == 0 and game.hero.hp == 100 and game.hero.max_hp == 100
-		and not game.has_ticket and not game.has_photo
+		and not game.has_ticket and not game.has_photo and not game.has_manifest and not game.has_warehouse_badge
 		and game.enemies_defeated == 0 and game.deaths == 0 and main.run_time == 0.0,
 		"R resets the campaign after final victory")
 	_report_stop("replay", game)

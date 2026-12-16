@@ -165,7 +165,7 @@ func _check_attacks(idle: Image) -> Image:
 			"loader":
 				foe.pose = "throw"
 				foe._pose_time = Station.BOX_INTERVAL
-			"dash", "skater", "tow", "gurney", "courier", "float_dash":
+			"dash", "skater", "tow", "gurney", "courier", "float_dash", "dive", "flying_kick":
 				foe.pose = "charge"
 				foe._pose_time = Combat.charge_time(foe)
 			"broadcast":
@@ -1111,7 +1111,7 @@ func _check_machine_surfaces(image: Image, pose: String, min_alpha := 0.9) -> vo
 		if pose != "defeat":
 			var feet := _cell(i) + CELL_FEET
 			# The gameplay health bar occupies these coordinates above the machine.
-			var height := 230 if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND, Station.GUARDIAN_KIND] else 159
+			var height := 230 if foe.kind in [Station.KIOSK_KIND, Station.GHOST_KIND, Station.GUARDIAN_KIND, Station.PASSENGER_KIND, Station.SON_KIND] else 159
 			var bar := image.get_region(Rect2i(feet + Vector2i(-39, -height), Vector2i(78, 11)))
 			_expect(bar.get_used_rect().size == Vector2i.ZERO,
 				"%s leaves its health bar clear during %s" % [_keys[i], pose])
@@ -1302,6 +1302,13 @@ func _draw_mobs() -> void:
 		var stop := 1 if foe._style == "kingpin" else -1
 		if foe.kind == Station.STALL_KIND:
 			stop = _stall_stop
+		if _defeat and foe.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
+			var progress := Station.new(29 if foe.kind == Station.PASSENGER_KIND else 25)
+			progress.port_pos = feet
+			progress.port_facing = foe.facing
+			progress.play_port_clue(0.06)
+			_station_view.draw_port(_canvas, progress, 0.0)
+			continue
 		if _defeat and foe.kind == Station.GHOST_KIND:
 			foe.pose = "wait"
 			StreetEnemiesView.draw_enemy(_canvas, feet, foe, _time)

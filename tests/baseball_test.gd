@@ -238,15 +238,13 @@ func _test_stun() -> bool:
 		_expect(boss.pos == start and ai.phase == "approach" and game.boss_stun == 0.0 and game.hero.hp == 100,
 			"stage %d frozen for exactly three seconds" % stage)
 		game.step(FRAME, Vector2.ZERO, false, false, false)
-		_expect(ai.phase == ("warn" if stage == 6 else "enrage"), "stage %d resumes correct tier" % stage)
+		_expect(ai.phase == ("warn" if stage in [6, 27] else "enrage"), "stage %d resumes correct tier" % stage)
 	return true
 
 
 func _test_relaunch() -> bool:
 	var game := _enter_boss(27)
 	var boss := game.enemies[0]
-	game.chapter_boss.tier = 2
-	boss.hp = 600
 	game.call_team()
 	game.step(2.5, Vector2.ZERO, false, false, false)
 	_expect(game.boss_stun == 3.0 and not game.call_team() and game.energy == 8, "one remaining bar cannot relaunch")
@@ -255,13 +253,16 @@ func _test_relaunch() -> bool:
 	game.step(FRAME, Vector2.ZERO, true, false, false)
 	_expect(game.energy == 16 and game.call_team() and game.energy == 0, "a punch completes the second bar during stun")
 	game.step(2.5, Vector2.ZERO, false, false, false)
-	_expect(game.boss_stun == 3.0 and boss.hp == 285, "new cinematic grants a fresh stun")
+	_expect(game.boss_stun == 3.0 and boss.hp == 225, "new cinematic grants a fresh stun")
 	game.step(3.1, Vector2.ZERO, false, false, false)
-	_expect(game.chapter_boss.tier == 3, "crane enters last tier after stun")
-	game.energy = 16
-	boss.hp = 150
-	game.call_team()
-	game.step(2.5, Vector2.ZERO, false, false, false)
+	_expect(game.chapter_boss.tier == 1, "crane remains until defeated after stun")
+	for bout in 3:
+		game.energy = 16
+		game.enemies[0].hp = 150
+		_expect(game.call_team(), "team can finish each port opponent")
+		game.step(2.5, Vector2.ZERO, false, false, false)
+		if bout < 2:
+			game.step(1.1, Vector2.ZERO, false, false, false)
 	game.step(FRAME, Vector2.ZERO, false, false, false)
 	_expect(game.state == "won" and game.enemies_defeated == 1 and game.rating.peak == 1 and game.cash == 320,
 		"final boss awards $300 and the C bonus exactly once")

@@ -215,8 +215,12 @@ func _phase_lock() -> void:
 		var opening := battle.duration()
 		tick(game, ceili(opening * 60) - 1)
 		expect(battle.phase == "recover" and battle.tier == tier, "%s preserves the full recovery" % sample[1])
-		await_phase(game, "enrage")
-		expect(battle.tier == sample[3], "%s changes tier after recovery" % sample[1])
+		tick(game)
+		if sample[0] == 27:
+			expect(game.chapter_boss == battle and battle.tier == tier and battle.phase != "enrage",
+				"port opponents fight until their own HP reaches zero")
+		else:
+			expect(battle.phase == "enrage" and battle.tier == sample[3], "the swan enrages after recovery")
 
 
 func _horn_charge() -> void:
@@ -360,6 +364,7 @@ func _five_challenges(stage: int) -> void:
 		var one_counter: bool = loadout[2]
 		var committed := false
 		var seen := {}
+		var port_attacks := {2: {}, 3: {}}
 		var previous := ""
 		var repeat := false
 		var frames := 0
@@ -370,6 +375,9 @@ func _five_challenges(stage: int) -> void:
 			if battle.phase == "warn" and battle.time == 0.0:
 				repeat = repeat or previous == battle.move
 				seen[battle.move] = true
+				if stage == 27 and battle.tier > 1:
+					var pose := "punch" if battle.move in ["arm_sweep", "hook", "conveyor"] else "slam"
+					port_attacks[battle.tier][pose] = true
 				previous = battle.move
 			var inputs := Tactics.inputs(game, 138.0, 39.0) if punch else Tactics.inputs(game)
 			var attack: bool = inputs[1] and (not one_counter or not committed)
@@ -382,6 +390,10 @@ func _five_challenges(stage: int) -> void:
 		expect(won and not repeat and game.hero.hp > 0, "stage %d can be won without repeating consecutive attacks" % stage)
 		expect(game.chapter_boss.tier == (3 if stage == 27 else 2), "the challenge reaches the final tier in stage %d" % stage)
 		if one_counter:
+			if stage == 27:
+				expect(seen.size() == 6, "all six port moves appear in the full fight")
+				for tier in [2, 3]:
+					expect(port_attacks[tier].size() == 2, "opponent %d uses both punches and slams" % tier)
 			var window: Vector2 = COUNTER_TIMES[stage]
 			expect(frames * FRAME >= window.x and frames * FRAME <= window.y,
 				"landing one counter per opening in stage %d meets the fight duration target" % stage)
@@ -391,14 +403,19 @@ func _five_challenges(stage: int) -> void:
 
 func _start_move(stage: int, move: String, distance := -1.0) -> Combat:
 	var game := enter_boss(stage)
+	if stage == 27 and move in ["twin_containers", "collapse", "conveyor"]:
+		for bout in 1 if move == "twin_containers" else 2:
+			game.enemies[0].hp = 1
+			game.hero.pos = game.enemies[0].pos - Vector2(75, 0)
+			game.step(FRAME, Vector2.ZERO, true, false, false)
+			if bout == 0 and move != "twin_containers":
+				await_phase(game, "warn")
 	var boss := game.enemies[0]
 	boss.pos = Vector2(780, 600)
 	var gap := float(CASES[stage][move]) if distance < 0.0 else distance
 	game.hero.pos = boss.pos - Vector2(gap, 0)
-	if move in ULTIMATES or move == "conveyor":
-		boss.hp = floori(boss.max_hp * (0.30 if stage == 27 else 0.50))
-	elif move == "twin_containers":
-		boss.hp = floori(boss.max_hp * 0.65)
+	if move in ULTIMATES and stage != 27:
+		boss.hp = floori(boss.max_hp * 0.50)
 	await_phase(game, "warn")
 	if move == "conveyor":
 		for attempt in 3:

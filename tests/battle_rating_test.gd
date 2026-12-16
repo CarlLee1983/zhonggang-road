@@ -206,6 +206,19 @@ func _test_chapter_reward() -> bool:
 		game.state = "lost"
 		game.retry_boss()
 		_expect(game.cash == 0 and game.rating.peak == 1, "failed attempts discard higher grades")
+		if previous_stage == 26:
+			for next_tier in [2, 3]:
+				game.enemies[0].pos = game.hero.pos + Vector2(55, 0)
+				game.enemies[0].hp = 1
+				game.step(FRAME, Vector2.ZERO, true, false, false)
+				_expect(game.state == "fight" and game.cash == 0 and game.chapter_boss.tier == next_tier,
+					"the port handoff preserves the grade without paying the bonus")
+				for frame in 90:
+					if game.chapter_boss.phase != "enrage":
+						break
+					game.step(FRAME, Vector2.ZERO, false, false, false)
+			game.rating.damaged()
+			_expect(game.rating.rank == 0 and game.rating.peak == 1, "the last fight keeps peak C")
 		var boss := game.enemies[0]
 		boss.pos = game.hero.pos + Vector2(55, 0)
 		boss.hp = 1

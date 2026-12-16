@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Fall = preload("res://boss_fall.gd")
+const PortView = preload("res://port_view.gd")
 const BossView = preload("res://boss_view.gd")
 const Market = preload("res://market_boss.gd")
 const Museum = preload("res://museum_boss.gd")
@@ -111,6 +113,7 @@ func _run() -> void:
 			await _check_grip(stage)
 		if stage == 27:
 			await _check_release()
+			await _check_port(preview_dir)
 		if not preview_dir.is_empty():
 			await _save_preview(preview_dir, stage, moves)
 	print("Boss visuals: %d poses across 9 bosses, %d failures" % [_poses, _failures])
@@ -345,6 +348,59 @@ func _load_palettes() -> void:
 					palette[Color(pixel * pixel.a, pixel.a).to_rgba32()] = true
 					palette[pixel.to_rgba32()] = true
 		_palettes[index] = palette
+
+
+func _check_port(directory: String) -> void:
+	for facing in [-1, 1]:
+		for tier in [2, 3]:
+			var sheet := PortView.TITAN if tier == 2 else PortView.GOLD
+			for move in ["arm_sweep", "container_drop"]:
+				_prepare(move, facing)
+				_battle.tier = tier
+				var punch: bool = move == "arm_sweep"
+				var poses := [["warn", 0.75, 3 if punch else 6], ["active", 0.3, 4 if punch else 7],
+					["recover", 0.3, 5 if punch else 1]]
+				if punch:
+					poses.append_array([["enrage", 0.05, 0 if tier == 2 else 8], ["enrage", 0.4, 1],
+						["enrage", 0.9, 2]])
+				for pose in poses:
+					_pose(pose[0], pose[1])
+					var label := "27-%d-%s-%s-%d" % [tier, move, pose[0], pose[2]]
+					if facing == -1 and not directory.is_empty():
+						_with_arena = true
+						var preview := await _capture()
+						_expect(preview.save_png(directory.path_join(label + ".png")) == OK, label + " saved")
+						_with_arena = false
+					if pose[0] == "enrage":
+						_chief.visible = false
+						var flash := (await _capture()).get_used_rect()
+						_expect(flash.has_area() and flash.end.y < _boss.pos.y - 32, "transformation sparks clear the ground")
+						_chief.visible = true
+					_with_effects = false
+					var actual := await _capture()
+					var source := PortView.TITAN if pose[2] == 8 else sheet
+					var reference := func(): PortView.draw(_chief, source, pose[2], _boss.pos, facing)
+					_chief.draw.disconnect(_draw_chief)
+					_chief.draw.connect(reference)
+					var expected := await _capture()
+					_chief.draw.disconnect(reference)
+					_chief.draw.connect(_draw_chief)
+					_expect(hash(actual.get_data()) == hash(expected.get_data()), label + " uses approved pose alone")
+					_with_effects = true
+
+		_with_effects = false
+		var fall := func(): Fall.draw(_chief, 27, _boss.pos, facing, -facing, 1.10)
+		var kneel := func(): PortView.draw(_chief, PortView.GOLD, 8, _boss.pos - Vector2(112 * facing, 0), facing)
+		_chief.draw.disconnect(_draw_chief)
+		_chief.draw.connect(fall)
+		var landed := await _capture()
+		_chief.draw.disconnect(fall)
+		_chief.draw.connect(kneel)
+		var defeat := await _capture()
+		_chief.draw.disconnect(kneel)
+		_chief.draw.connect(_draw_chief)
+		_expect(hash(landed.get_data()) == hash(defeat.get_data()), "only kneeling gold armour remains after landing")
+		_with_effects = true
 
 
 func _check_boom() -> void:

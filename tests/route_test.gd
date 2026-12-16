@@ -35,6 +35,7 @@ func _initialize() -> void:
 
 
 func _test_stops() -> void:
+	_expect("37" in Route.STOPS[29].line and "名冊" in Route.STOPS[29].get("clear_line", ""), "the extra cabin reveals the manifest")
 	_expect(Route.STOPS[21].boss == "大肚山風神" and "船影" in Route.STOPS[21].line, "Dadu wind god reveals the ship")
 	var ticket: String = Route.STOPS[13].get("clear_line", "")
 	_expect("幽靈末班車司機" in ticket and "朝馬單程車票" in ticket, "the ghost driver hands over the one-way ticket")

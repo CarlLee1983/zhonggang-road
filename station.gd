@@ -30,6 +30,9 @@ const JELLY_KIND := 18
 const JELLY_DROP_TIME := 0.35
 const MINI_KIND := 19
 const GUARDIAN_KIND := 20
+const PASSENGER_KIND := 21
+const SON_KIND := 22
+const DOOR_TIME := 1.84
 const NOISE_LIMIT := 3
 const DADU_STOP := 19
 const BOOST_RADIUS := 245.0
@@ -202,6 +205,8 @@ const LOCAL_UNITS := {
 	"broadcast": [96, BROADCAST_KIND, "broadcast"], "container": [136, CONTAINER_KIND, "container"],
 	"pearl": [86, PEARL_KIND, "pearl"],
 	"guardian": [123, GUARDIAN_KIND, "melee"],
+	"passenger": [123, PASSENGER_KIND, "dive"],
+	"son": [133, SON_KIND, "flying_kick"],
 	"jelly": [123, JELLY_KIND, "jelly_jump"],
 	"melee": [64, 1, "melee"], "dash": [68, 1, "dash"], "heavy": [86, 2, "heavy"],
 	"shopper": [74, 2, "shopper"], "skater": [62, 1, "skater"],
@@ -263,7 +268,7 @@ const LONG_LAYOUTS := {
 			{"landmark": "貨檢側門", "foes": ["broadcast"], "roll_bit": 2, "rear": true},
 			{"landmark": "貨檢區", "foes": ["courier", "tow", "loader"]},
 			{"landmark": "港區車道", "foes": ["broadcast", "cart"], "roll_bit": 1, "alternates": ["patrol", "courier"]},
-			{"landmark": "港區出口", "foes": ["container", "heavy"], "roll_bit": 3, "alternates": ["stall", "tow"]},
+			{"landmark": "港區出口", "foes": ["son", "heavy"], "roll_bit": 3, "alternates": ["stall", "tow"]},
 		]},
 	OUTLET_STOP: {"intro": "提袋購物客", "local": "shopper", "landmark": "商場入口",
 		"groups": [
@@ -273,7 +278,7 @@ const LONG_LAYOUTS := {
 			{"landmark": "購物步道", "foes": ["skater", "skater"], "roll_bit": 1, "alternates": ["melee", "loader"]},
 			{"landmark": "港景迴廊", "foes": ["melee", "skater"], "roll_bit": 2, "alternates": ["dash", "shopper"]},
 			{"landmark": "港景廣場", "foes": ["loader", "shopper", "dash"]},
-			{"landmark": "臨港出口", "foes": ["shopper", "skater"], "roll_bit": 3, "alternates": ["skater", "patrol"]},
+			{"landmark": "臨港出口", "foes": ["passenger", "skater"], "roll_bit": 3, "alternates": ["skater", "patrol"]},
 		]},
 }
 
@@ -300,6 +305,11 @@ var coach_x := 0.0
 var ticket_time := 0.0
 var jelly_box := Vector2.ZERO
 var jelly_age := 0.0
+var port_phase := ""
+var port_time := 0.0
+var port_pos := Vector2.ZERO
+var port_facing := -1
+var carriage := Vector2.ZERO
 var phone_pos := Vector2.ZERO
 var phone_facing := 1
 var phone_phase := ""
@@ -371,7 +381,8 @@ func _long_waves(layout: Dictionary, roll: int) -> Array:
 		var wave := {"at": at, "landmark": group.landmark, "foes": []}
 		var visible_right := camera_target(at, world_right) + VIEW_WIDTH - EDGE_MARGIN
 		for j in codes.size():
-			var x := minf(at + 192.0 + j * 44.0, visible_right)
+			var offset: float = 360.0 if codes[j] == "son" else 192.0 + j * 44.0
+			var x := minf(at + offset, visible_right)
 			var elite: bool = i == layout.groups.size() - 1 and j == 0 and (codes[j] == "madam" or LOCAL_UNITS[codes[j]][1] >= CART_KIND)
 			wave.foes.append(_spawn(codes[j], x, lanes[j], elite or codes[j] == group.get("finale", "")))
 		if group.get("rear", false):
@@ -470,12 +481,37 @@ func play_phone_call(dt: float) -> bool:
 	return true
 
 
+func play_port_clue(dt: float) -> bool:
+	if port_phase == "":
+		projectiles.clear()
+	port_time += dt
+	if stage == OUTLET_STOP:
+		if port_time < 0.64:
+			port_phase = "case"
+		elif port_time < 1.52:
+			port_phase = "manifest"
+		elif port_time < 2.56:
+			port_phase = "farewell"
+		else:
+			port_phase = "pickup"
+		return port_time < 3.84
+	if port_time < 0.68:
+		port_phase = "badge"
+	elif port_time < 1.44:
+		port_phase = "flee"
+	else:
+		port_phase = "pickup"
+	return port_time < 2.64
+
+
 func play_ticket(dt: float) -> bool:
 	ticket_time += dt
 	return ticket_time < 2.8
 
 
 func clear_wave() -> void:
+	port_phase = ""
+	carriage = Vector2.ZERO
 	projectiles.clear()
 	active = false
 	arena_left = 0.0
@@ -494,6 +530,10 @@ func restart() -> void:
 	ticket_time = 0.0
 	jelly_box = Vector2.ZERO
 	jelly_age = 0.0
+	port_phase = ""
+	port_time = 0.0
+	port_pos = Vector2.ZERO
+	carriage = Vector2.ZERO
 	phone_pos = Vector2.ZERO
 	phone_facing = 1
 	phone_phase = ""

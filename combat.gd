@@ -78,6 +78,8 @@ const INFLATE_TIME := 0.65
 const SPLIT_TIME := 0.52
 const JELLY_SLAP := {"speed": 175.0, "trigger": 114.0, "lane": 39.0, "reach": 137.0, "warn": 0.72, "rest": 1.1, "damage": 12}
 const STATION_ROLES := {
+	"dive": {"speed": 170.0, "trigger": 246.0, "lane": Station.CART_LANE, "warn": 0.84, "rest": 1.4, "damage": 14, "rush": 650.0, "duration": 0.48},
+	"flying_kick": {"speed": 260.0, "trigger": 140.0, "lane": Station.CART_LANE, "warn": 0.65, "rest": 1.3, "damage": 15, "rush": 620.0, "duration": 0.40},
 	"hush": {"speed": 160.0, "trigger": 320.0, "lane": Station.BOX_LANE, "warn": 0.8},
 	"jelly_jump": {"speed": 175.0, "trigger": 235.0, "lane": 36.0, "warn": 0.65, "rest": 1.0, "duration": 0.5},
 	"slap_left": JELLY_SLAP, "slap_right": JELLY_SLAP,
@@ -171,6 +173,9 @@ class Fighter extends RefCounted:
 			if street_move == "jelly_jump" and pose == "charge":
 				var t: float = _pose_time / STATION_ROLES.jelly_jump.duration
 				return 4.0 * (105.0 if elite else 64.0) * t * (1.0 - t)
+			if street_move in ["dive", "flying_kick"] and pose == "charge":
+				var t: float = _pose_time / STATION_ROLES[street_move].duration
+				return (65.0 if street_move == "dive" else 54.0) * sin(PI * t)
 			if street_move == "pounce" and pose == "charge":
 				var t: float = _pose_time / STATION_ROLES.pounce.duration
 				return 4.0 * 95.0 * t * (1.0 - t)
@@ -288,6 +293,8 @@ var has_ticket := false
 var has_photo := false
 var has_ship_shadow := false
 var has_wuqi_warning := false
+var has_manifest := false
+var has_warehouse_badge := false
 var cash: int
 var state: String
 var started: bool
@@ -330,6 +337,8 @@ func reset() -> void:
 	has_photo = false
 	has_ship_shadow = false
 	has_wuqi_warning = false
+	has_manifest = false
+	has_warehouse_badge = false
 	started = false
 	attack_count = 0
 	kick_connected = false
@@ -439,7 +448,11 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	var before_x := hero.pos.x
 	var movement := move.limit_length()
 	if dt > 0.0:
+		var previous_boss := chapter_boss
 		_step_hero(dt, movement, punch, kick, jump, charged, repeat_kick, controls, charging)
+		if chapter_boss != previous_boss:
+			# A melee KO consumed this frame. Start the handoff timer next frame.
+			return
 	if state == "dialogue":
 		return
 	if traffic != null:
@@ -601,6 +614,7 @@ func _progress_snapshot() -> Dictionary:
 		"rating": rating.snapshot(),
 		"has_ticket": has_ticket, "has_photo": has_photo, "has_ship_shadow": has_ship_shadow,
 		"has_wuqi_warning": has_wuqi_warning,
+		"has_manifest": has_manifest, "has_warehouse_badge": has_warehouse_badge,
 		"energy": energy, "cash": cash, "hp": hero.hp, "max_hp": hero.max_hp, "attack_bonus": attack_bonus,
 		"meal_chapter": _meal_chapter, "snack_chapter": _snack_chapter,
 		"supply_attack_scale": supply_attack_scale, "supply_damage_scale": supply_damage_scale,
@@ -613,6 +627,8 @@ func _restore_progress(progress: Dictionary) -> void:
 	has_photo = progress.has_photo
 	has_ship_shadow = progress.has_ship_shadow
 	has_wuqi_warning = progress.has_wuqi_warning
+	has_manifest = progress.has_manifest
+	has_warehouse_badge = progress.has_warehouse_badge
 	energy = progress.energy
 	cash = progress.cash
 	hero.hp = progress.hp
@@ -682,6 +698,8 @@ func _calling_father() -> bool:
 
 
 func can_special() -> bool:
+	if chapter_boss != null and chapter_boss.in_handoff():
+		return false
 	return started and state == "fight" and not _calling_father() and hero.hp > 0 and energy >= ENERGY_BAR \
 		and team_time < 0.0 and super_time < 0.0 and enemies.any(func(foe: Fighter) -> bool: return foe.hp > 0)
 
@@ -1477,6 +1495,8 @@ func _launch(enemy: Fighter, throwing := false, direction := hero.facing) -> voi
 
 
 func _damage_boss(enemy: Fighter, damage: int, bypass_armor := false) -> void:
+	if chapter_boss != null and chapter_boss.in_handoff():
+		return
 	if executive != null:
 		executive.take_hit(enemy, damage, bypass_armor or boss_stun > 0.0)
 		if executive.phase == "call":
@@ -1511,6 +1531,12 @@ func _remove_defeated(index: int) -> void:
 		state = "dialogue"
 		return
 	if enemy.hp == 0:
+		if chapter_boss != null and chapter_boss.has_successor():
+			chapter_boss = ChapterBoss.new(stage, chapter_boss.tier + 1)
+			enemies[index] = Fighter.new(enemy.pos, chapter_boss.health(), 3, enemy.facing)
+			enemies[index].pose = "enrage"
+			boss_stun = 0.0
+			return
 		enemy.thrown = false
 		enemy.throw_hits.clear()
 		enemies_defeated += 1
@@ -1520,13 +1546,16 @@ func _remove_defeated(index: int) -> void:
 			if enemy.kind == Station.JELLY_KIND:
 				station.jelly_box = enemy.pos
 				station.jelly_age = 0.0
+			if enemy.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
+				station.port_pos = enemy.pos
+				station.port_facing = enemy.facing
 			if enemy.old_city == "madam":
 				station.phone_pos = enemy.pos
 				station.phone_facing = enemy.facing
 			if enemy.elite:
 				cash += ELITE_CASH
-				# First chapter elites pay part of the street reward early.
-				if enemy.old_city not in ["", "madam", "ghost_driver"]:
+				# The passenger and first chapter elites advance part of the street reward.
+				if enemy.kind == Station.PASSENGER_KIND or enemy.old_city not in ["", "madam", "ghost_driver"]:
 					station.clear_advance += ELITE_CASH
 			if enemy.kind == Station.SPEAKER_KIND:
 				for partner in enemies:
@@ -1726,6 +1755,10 @@ func _step_station(dt: float, visible_left: float) -> void:
 				cargo_pos = _enemy_bounds(Vector2(arriving.at + 345.0, 600.0))
 				_pile_origin_x = cargo_pos.x
 				break
+		if arriving.foes[0][2] == Station.PASSENGER_KIND:
+			station.carriage = Vector2(minf(arriving.foes[0][0].x, station.enemy_right - 74.0), 540)
+			station.port_phase = "door"
+			return
 		_spawn_front(arriving.foes[0])
 		_next_front_foe = 1
 		return
@@ -1745,6 +1778,14 @@ func _step_station(dt: float, visible_left: float) -> void:
 		_step_cargo(dt, stepped)
 	if parcel_direction != 0:
 		_step_parcel(dt, stepped)
+	if station.port_phase == "door":
+		station.port_time += dt
+		if station.port_time >= Station.DOOR_TIME:
+			station.port_phase = ""
+			station.port_time = 0.0
+			_spawn_front(wave.foes[0])
+			_next_front_foe = 1
+		return
 	if stage == Station.DADU_STOP:
 		for enemy in enemies:
 			if enemy.pose in ["inflate", "split"]:
@@ -1761,6 +1802,13 @@ func _step_station(dt: float, visible_left: float) -> void:
 		_chain_time = 0.0
 		_clear_cargo()
 		_clear_parcel()
+		if station.port_pos != Vector2.ZERO:
+			if station.play_port_clue(dt):
+				return
+			if stage == Station.OUTLET_STOP:
+				has_manifest = true
+			else:
+				has_warehouse_badge = true
 		if station.phone_pos != Vector2.ZERO and station.play_phone_call(dt):
 			return
 		if station.coach_time >= 0.0 and station.play_ticket(dt):
@@ -1861,7 +1909,10 @@ func _station_fighter(spawn: Array, feet: Vector2, facing: int) -> Fighter:
 
 func _spawn_station_enemy(spawn: Array, feet: Vector2, facing: int) -> void:
 	var enemy := _station_fighter(spawn, feet, facing)
-	if enemy.old_city == "ghost_driver":
+	if enemy.kind == Station.PASSENGER_KIND:
+		enemy.entry_offset = station.carriage - feet
+		enemy.pos = station.carriage
+	elif enemy.old_city == "ghost_driver":
 		enemy.entry_offset = _coach_door() - feet
 	elif enemy.old_city == "dancer" and enemies.is_empty():
 		enemy._style = "melee"
@@ -1880,6 +1931,9 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	var pose_remaining := enemy._pose_time
 	if not stepped:
 		_tick_fighter(enemy, dt)
+	if enemy.kind == Station.PASSENGER_KIND and enemy.pose == "entry":
+		var progress := 1.0 - smoothstep(0.0, Station.ELITE_ENTRY, enemy._pose_time)
+		enemy.pos = station.carriage - enemy.entry_offset * progress
 	var in_view := enemy.pos.x >= left + 54.0 and enemy.pos.x <= left + Station.VIEW_WIDTH - 54.0
 	enemy._visible_time = enemy._visible_time + dt if in_view else 0.0
 	enemy._offscreen_time = 0.0 if in_view else enemy._offscreen_time + dt
@@ -2168,7 +2222,11 @@ func _step_station_charge(enemy: Fighter, dt: float) -> void:
 			_station_hit(damage + (3 if enemy.boost_time > 0.0 else 0), enemy.facing, cart or enemy.street_move == "gurney")
 	if enemy._pose_time > 0.0:
 		return
-	if enemy.street_move == "tow" and not enemy.rush_return:
+	if enemy.street_move in ["dive", "flying_kick"]:
+		enemy.pose = "land"
+		enemy._pose_time = 0.38
+		enemy._recovery = street_attack(enemy.street_move).rest
+	elif enemy.street_move == "tow" and not enemy.rush_return:
 		enemy.rush_return = true
 		enemy.facing *= -1
 		enemy._rush_origin = enemy.pos

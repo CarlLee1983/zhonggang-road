@@ -1,5 +1,6 @@
 extends RefCounted
 
+const PortView = preload("res://port_view.gd")
 const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
@@ -37,9 +38,27 @@ static func draw_floor(canvas: CanvasItem, battle: Battle, _offset: Vector2) -> 
 		canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, 0.37))
 
 
+static func _port_frame(battle: Battle, elapsed: float) -> int:
+	var progress := _progress(battle)
+	var punch := battle.move in ["arm_sweep", "hook", "conveyor"]
+	match battle.phase:
+		"enrage":
+			if battle.tier == 3 and progress < 0.20:
+				return 8 # The titan kneels before the gold armour powers up.
+			if progress < 0.38:
+				return 0
+			return 1 if progress < 0.65 else 2
+		"warn": return 3 if punch else 6
+		"active": return 4 if punch else 7
+		"recover": return 5 if punch else 1
+	return 1 + posmod(int(elapsed * 3.0), 2)
+
+
 static func _pose(battle: Battle, boss, elapsed: float) -> Vector4:
 	if battle.chapter == 6:
 		return _wind_pose(battle, boss, elapsed)
+	if battle.chapter == 8 and battle.tier > 1:
+		return Vector4(0, 0, _port_frame(battle, elapsed), 0)
 	var shift := Vector2.ZERO
 	var frame := BossView.IDLE_A
 	var tilt := 0.0
@@ -253,6 +272,13 @@ static func draw_chief(canvas: CanvasItem, battle: Battle, boss, offset: Vector2
 		var aunt_frame := 7 if hit else _aunt_frame(battle, boss, elapsed)
 		CoastView.draw(canvas, CoastView.AUNT, aunt_frame, boss.pos - offset, boss.facing)
 		return
+	if battle.chapter == 8 and battle.tier > 1:
+		var cel := _port_frame(battle, elapsed)
+		var sheet := PortView.TITAN if battle.tier == 2 or cel == 8 else PortView.GOLD
+		if hit and battle.phase != "enrage":
+			cel = 0
+		PortView.draw(canvas, sheet, cel, boss.pos - offset, boss.facing)
+		return
 	var pose := _pose(battle, boss, elapsed)
 	var feet: Vector2 = boss.pos - offset + Vector2(pose.x, pose.y)
 	var frame := BossView.HURT if hit else int(pose.z)
@@ -308,7 +334,8 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 				var star := top + Vector2(cos(angle) * 35, sin(angle) * 9)
 				BossVfx.draw(canvas, sheet, star, 10, facing, 0.0, Vector2.ONE * (0.78 + sin(angle) * 0.22))
 		"enrage":
-			BossVfx.draw(canvas, sheet, feet - Vector2(0, 76), 12 + tick % 4, facing)
+			var height := 145 if battle.chapter == 8 and battle.tier > 1 else 76
+			BossVfx.draw(canvas, sheet, feet - Vector2(0, height), 12 + tick % 4, facing)
 	if battle.phase in ["warn", "active", "recover"]:
 		var sockets := _strike_socket(battle, feet, frame, facing, pose.w, weight)
 		_draw_strikes(canvas, battle, sockets, facing, offset, sheet)
@@ -467,6 +494,13 @@ static func _strike_socket(battle: Battle, feet: Vector2, frame: int, facing: in
 	if battle.chapter == 6:
 		var fan := feet + Vector2(facing * (50 if frame == 1 else 86), -146)
 		return PackedVector2Array([fan, fan])
+	if battle.chapter == 8 and battle.tier > 1:
+		var hand := Vector2(110 * facing, -140)
+		if frame == 6:
+			hand = Vector2(78 * facing, -258 if battle.tier == 2 else -212)
+		elif frame == 4:
+			hand = Vector2(170 * facing, -135 if battle.tier == 2 else -112)
+		return PackedVector2Array([feet + hand, feet + hand])
 	var grip := BossView.socket((battle.chapter + 1) * 3, frame, feet, facing, tilt)
 	var boom := _boom_pose(battle, weight)
 	var tip := grip.round() + Vector2(boom.y * facing, 0).rotated(boom.x * facing) + Vector2(0, boom.z)

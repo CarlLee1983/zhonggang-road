@@ -1,5 +1,6 @@
 extends SceneTree
 
+const EndingView = preload("res://ending_view.gd")
 const Combat = preload("res://combat.gd")
 
 var failures := 0
@@ -16,6 +17,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_expect(EndingView.SCORE_REVEAL > 4.88, "results wait for the rescue and the full escape before dawn")
 	var main := preload("res://main.tscn").instantiate()
 	root.add_child(main)
 	var game: Combat = main.game

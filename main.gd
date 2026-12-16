@@ -1,5 +1,6 @@
 extends Node2D
 
+const PortView = preload("res://port_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
 const Combat = preload("res://combat.gd")
@@ -1230,6 +1231,7 @@ func _draw_scenery() -> void:
 			station_view.street(scenery, left, elapsed, game.stage)
 			if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:
 				scenery.draw_rect(Rect2(0, 0, 1280, 720), Color("16134470"))
+		station_view.draw_carriage(scenery, game.station, left)
 		if game.station.coach_time >= 0.0:
 			station_view.draw_coach(scenery, game.station, left, game.hero.pos.x)
 		for enemy: Combat.Fighter in game.enemies:
@@ -1401,7 +1403,10 @@ func _draw() -> void:
 	var shake := _shake()
 	if game.state == "rest":
 		var x := roundf(STALL_X - camera_x)
-		draw_texture_rect(VENDOR, Rect2(x - 116, 327, 232, 232), false)
+		if game.stage == 26:
+			PortView.draw(self, PortView.EXTRAS, 5, Vector2(x, 547), 1)
+		else:
+			draw_texture_rect(VENDOR, Rect2(x - 116, 327, 232, 232), false)
 		_label("E  買小吃" if _near_stall() else "小吃補給", Vector2(x - 51, 324 + sin(elapsed * 4) * 4), 24, GOLD)
 	var actors: Array = []
 	actors.append_array(game.enemies)
@@ -1504,6 +1509,8 @@ func _draw() -> void:
 			var bar := feet + Vector2(-39, -192 if tall else -159)
 			if fighter.kind in [Station.KIOSK_KIND, Station.GHOST_KIND, Station.GUARDIAN_KIND]:
 				bar.y = feet.y - 230
+			elif fighter.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
+				bar.y = feet.y - fighter.height - 230
 			elif fighter.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
 				bar.y = feet.y - fighter.height - (171 if fighter.kind == Station.JELLY_KIND else 100)
 			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
@@ -1564,6 +1571,8 @@ func _draw() -> void:
 			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, offset)
 		elif game.chapter_boss != null:
 			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, offset)
+	if game.station != null and game.station.port_phase != "":
+		station_view.draw_port(self, game.station, offset.x)
 	if game.parcel_direction != 0:
 		ThrowFx.parcel(self, game.parcel_pos - offset, game.parcel_height, game.parcel_direction)
 	if game.super_time >= 0.0:
@@ -1580,6 +1589,8 @@ func _draw() -> void:
 		var rise := 205.0 if game.market != null else 255.0
 		if game.stage == 12:
 			rise = 302.0
+		elif game.stage == Route.FINAL_STAGE and game.chapter_boss.tier == 2:
+			rise = 335.0
 		TeamFx.stars(self, Vector2(boss_feet.x, maxf(125, boss_feet.y - rise)), game.boss_stun)
 	if impact > 0 and boss_hit_direction != 0:
 		# Draw over both fighters, even when the hero is nearer the camera.
@@ -1973,7 +1984,7 @@ func _hud() -> void:
 			if swan.phase == "warn" and swan.move == "wing_guard":
 				phase_label = "  •  護幼  連打兩次中斷" if swan.guard_hits == 0 else "  •  護幼  再打一次"
 		if game.chapter_boss != null and game.chapter_boss.chapter == 8:
-			phase_label = ["", "  •  強化", "  •  暴走"][game.chapter_boss.tier - 1]
+			phase_label = "  •  %d / 3" % game.chapter_boss.tier
 		if game.stage == Route.WUQI and game.chapter_boss != null:
 			var callout := game.chapter_boss.coast_call()
 			if not callout.is_empty():
@@ -1982,6 +1993,8 @@ func _hud() -> void:
 		if not hint.is_empty():
 			phase_label += "  •  " + hint
 		var boss_name: String = Route.FATHER_NAME if game.executive != null and game.executive.father else stop.boss
+		if game.stage == Route.FINAL_STAGE:
+			boss_name = Route.PORT_BOSSES[game.chapter_boss.tier - 1]
 		_center(boss_name + phase_label, 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
@@ -2044,6 +2057,8 @@ func _hud() -> void:
 		_right("往%s  →" % Route.STOPS[Route.next_stage(game.stage)].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
 		var rest_hint := "靠近單車按 E 買小吃，或直接往右前進"
+		if game.stage == 26:
+			rest_hint = "靠近補給箱按 E 買小吃，或直接往右前進"
 		if _near_river_bench():
 			rest_hint = "E  看紀念圖　 →  繼續" if race_won else "E  看底片　 →  繼續"
 		_center(rest_hint, 694, 22)
@@ -2065,13 +2080,21 @@ func _hud() -> void:
 		EndingView.fade_out_battle(self, ending_time)
 
 func _old_city_notice() -> String:
+	match game.station.port_phase:
+		"door": return "第 37 號車廂　車門開了……"
+		"case": return "行李箱裡有一本簿子。"
+		"manifest": return "第 37 號乘客：你要找的人，在這一頁。"
+		"farewell": return "第 37 號乘客：快去吧。"
+		"badge": return "少爺掉了倉庫識別證！"
+		"flee": return "少爺：爸！等等我！"
+		"pickup": return Route.STOPS[game.stage].clear_line
 	if game.stage == Station.CHAOMA_STOP and (game.state == "clear" or game.station.ticket_time > 0.0):
 		return Route.STOPS[Station.CHAOMA_STOP].clear_line
 	if game.station.phone_phase == "call":
 		return "喂？港口那批貨，今晚就走。"
 	if game.state == "clear":
 		match game.stage:
-			16: return Route.STOPS[16].clear_line
+			16, Station.OUTLET_STOP, 25: return Route.STOPS[game.stage].clear_line
 			Route.BRIDGE_STAGE:
 				return "收到學姊的泛黃照片。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
 			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？"
@@ -2084,6 +2107,10 @@ func _old_city_notice() -> String:
 		return StreetEnemiesView.jelly_notice(game.enemies)
 	var names := PackedStringArray()
 	for foe in game.enemies:
+		if foe.kind == Station.PASSENGER_KIND:
+			return "第 37 號乘客　俯衝！上下閃開" if foe.pose == "warn" else "第 37 號乘客"
+		if foe.kind == Station.SON_KIND:
+			return "七期超跑少爺・改　飛踢！上下閃開" if foe.pose == "warn" else "七期超跑少爺・改"
 		if foe.kind == Station.GUARDIAN_KIND:
 			if foe.street_move == "hush" and foe.pose in ["warn", "throw"]:
 				return "噓！飛書反擊　↑↓ 換線"
