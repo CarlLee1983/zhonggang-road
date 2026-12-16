@@ -166,7 +166,7 @@ var _dash_direction := 0
 var _kick_blocked := false
 var _hop_blocked := false
 var _kick_landed := false
-var _follow_up_extension := 0.0
+var _combo_taps: Array[String] = []
 var race: Race
 var race_album := false
 var race_won := false
@@ -241,6 +241,7 @@ func _reset_combat_input() -> void:
 
 
 func _cancel_pending_attack() -> void:
+	_combo_taps.clear()
 	_clear_dash_input()
 	_attack_tap = ""
 	_punch_hold = 0.0
@@ -267,6 +268,10 @@ func _track_dash(event: InputEventKey) -> void:
 		return
 	if same_key:
 		if _tap_released:
+			# Cancel immediately so later taps during hit-stop survive.
+			_combo_taps.clear()
+			if _attack_tap in ["punch", "kick"] and game.remaining_ground_hits() > 0:
+				_attack_tap = ""
 			_dash_direction = -1 if event.is_action_pressed("west") else 1
 			_first_tap = null
 		return
@@ -392,7 +397,6 @@ func _reset_presentation() -> void:
 	visit_time = 0
 	_photo_exchange = -1.0
 	_dash_path.clear()
-	_follow_up_extension = 0.0
 	_parcel_down = false
 	_special_rise = -1.0
 	receipt = ""
@@ -658,13 +662,15 @@ func _play_frame(dt: float) -> void:
 				sound.cue("executive_ultimate" if game.super_kind == "ultimate" else "station_whoosh")
 	if attack_tap != "":
 		_punch_hold = 0.0
-		var window := ATTACK_BUFFER_TIME
-		if _kick_landed or (_ground_punch_hit and not _hook_hit):
-			# Confirmed straights and kicks can queue the next attack early. The hook ends the chain.
-			window = maxf(window, game.hero._recovery + dt)
-		_follow_up_extension = window - ATTACK_BUFFER_TIME
-		buffered.punch = window if attack_tap == "punch" else 0.0
-		buffered.kick = window if attack_tap == "kick" else 0.0
+		var remaining := game.remaining_ground_hits()
+		if remaining > 0:
+			if _combo_taps.size() < remaining:
+				_combo_taps.append(attack_tap)
+			elif remaining == 1:
+				_combo_taps[0] = attack_tap
+		else:
+			buffered.punch = ATTACK_BUFFER_TIME if attack_tap == "punch" else 0.0
+			buffered.kick = ATTACK_BUFFER_TIME if attack_tap == "kick" else 0.0
 	if game.team_time >= 0.0 or game.super_time >= 0.0:
 		# Keys pressed during the cinematic must be released before auto-repeat resumes.
 		_kick_blocked = Input.is_action_pressed("kick")
@@ -706,12 +712,10 @@ func _play_frame(dt: float) -> void:
 		_punch_hold = minf(CHARGE_TIME, _punch_hold + dt)
 		if _punch_hold >= CHARGE_TIME:
 			sound.cue("punch_ready")
-	var punch := charged or float(buffered.punch) > 0
+	var next_tap := "" if _combo_taps.is_empty() else _combo_taps[0]
+	var punch := charged or next_tap == "punch" or float(buffered.punch) > 0
 	var repeat_held := Input.is_action_pressed("kick") and not _kick_blocked
-	var kick := repeat_held or float(buffered.kick) > 0
-	# The newest tap takes priority over automatic repeat.
-	if charged or float(buffered.punch) > float(buffered.kick):
-		kick = false
+	var kick := not punch and (repeat_held or next_tap == "kick" or float(buffered.kick) > 0)
 	var jump := not _hop_blocked and (Input.is_action_pressed("hop") or float(buffered.hop) > 0)
 	if not punch and not kick and not jump and not holding:
 		controls.dash_direction = _dash_direction
@@ -741,7 +745,7 @@ func _play_frame(dt: float) -> void:
 	var awaiting_hit := super_before >= 0.0 and game.super_hits.is_empty()
 	var was_dashing := game.dashing
 	# A held K repeats the basic kick. Only a fresh tap can branch into a knee or spin.
-	var repeat_kick := kick and float(buffered.kick) <= 0.0
+	var repeat_kick := kick and next_tap != "kick" and float(buffered.kick) <= 0.0
 	var dodge_window := game.dodge_counter_time
 	var guard_flash := game.guard_flash
 	var dodging := game.hero.pose == "dodge"
@@ -884,9 +888,13 @@ func _play_frame(dt: float) -> void:
 	if game.attack_count != attack_count:
 		_charged_strike = charged or was_dashing
 		_punch_hold = dt if holding and not kick and not follow_up and not _charged_strike else 0.0
+		if not _combo_taps.is_empty():
+			_combo_taps.pop_front()
 		_kick_landed = game.kick_connected
 		buffered.punch = 0.0
 		buffered.kick = 0.0
+	if game.remaining_ground_hits() == 0 or game.hero.hp < hp or stage != game.stage or game.state != "fight":
+		_combo_taps.clear()
 	if game.hero.hp < hp or stage != game.stage or game.state != "fight":
 		_punch_hold = 0.0
 	if _special_hold >= 0.0 and (stage != game.stage or not game.can_special()):
@@ -922,9 +930,6 @@ func _play_frame(dt: float) -> void:
 			station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite, stage, game._street_roll, targets[i].old_city)
 	if game.hero.hp < hp:
 		_kick_landed = false
-		buffered.punch = maxf(0.0, buffered.punch - _follow_up_extension)
-		buffered.kick = maxf(0.0, buffered.kick - _follow_up_extension)
-		_follow_up_extension = 0.0
 		if game.guard_flash <= 0.0:
 			var contact := game.hero.pos + Vector2(game.hero.facing * 38, -92)
 			if room >= 0:

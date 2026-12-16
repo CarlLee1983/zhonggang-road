@@ -1149,6 +1149,17 @@ func tick_ground_attack_interval(dt: float) -> void:
 	hero._recovery = maxf(0.0, hero._recovery - dt)
 
 
+func remaining_ground_hits() -> int:
+	if hero.height > 0.0 or is_zero_approx(_chain_time):
+		return 0
+	match _ground_chain:
+		GroundChain.JAB, GroundChain.KICK:
+			return 2
+		GroundChain.CROSS, GroundChain.KNEE:
+			return 1
+	return 0
+
+
 func can_attack() -> bool:
 	return grabbed == null and team_time < 0.0 and super_time < 0.0 and state != "rest" and hero._pose_time == 0 and is_zero_approx(hero._recovery)
 

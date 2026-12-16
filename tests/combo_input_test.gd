@@ -132,8 +132,8 @@ func _run() -> void:
 		_expect(game.hero.pose == expected, "the latest tap wins within one physics tick: %s" % expected)
 
 	await _kick_follow_up(game, foe, {1: KEY_J}, "punch", 81)
-	await _kick_follow_up(game, foe, {2: KEY_J, 3: KEY_K}, "kick", 72)
-	await _kick_follow_up(game, foe, {4: KEY_K, 5: KEY_J}, "punch", 81)
+	await _kick_follow_up(game, foe, {2: KEY_J, 3: KEY_K}, "punch", 81)
+	await _kick_follow_up(game, foe, {4: KEY_K, 5: KEY_J}, "kick", 72)
 	await _kick_follow_up(game, foe, {10: KEY_K}, "kick", 72)
 	await _kick_follow_up(game, foe, {11: KEY_J}, "punch", 81)
 	await _kick_whiff(game, foe)
@@ -142,6 +142,7 @@ func _run() -> void:
 	for chain in ["JKJ", "JKK", "KKK"]:
 		await _knee_follow_up(main, game, foe, chain)
 	await _spin_kick(main, game, foe)
+	await _spin_kick(main, game, foe, 2)
 	await _air_jab(main, game, foe)
 	await _air_combo(main, game, foe)
 	await _half_tick_hits(main, game, foe)
@@ -165,6 +166,17 @@ func _run() -> void:
 	for first: Key in [KEY_J, KEY_K]:
 		await _overlapping_attacks(game, first, 0)
 		await _overlapping_attacks(game, first, 3)
+	for chain in ["JJJ", "JKJ", "JKK", "KKK"]:
+		await _rapid_chain(game, chain)
+	for interruption in ["miss", "block", "guard", "special", "reset"]:
+		await _interrupt_rapid_chain(game, interruption)
+	await _dodge_during_kick_stop(game, 4)
+	await _dodge_during_kick_stop(game, 5)
+	await _same_tick_dodge(game, true)
+	await _same_tick_dodge(game, false)
+	await _correct_finisher(game)
+	await _dodge_queued_combo(game, 21)
+	await _dodge_queued_combo(game, 8)
 	await _shield_keys(main, game)
 	await _defense_keys(main, game)
 	await _dodge_keys(game)
@@ -209,6 +221,150 @@ func _fresh_encounter(game: Combat) -> Combat.Fighter:
 	await physics_frame
 	await physics_frame
 	return await _ready_target(game)
+
+
+func _rapid_chain(game: Combat, chain: String) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	for button in chain:
+		await _tap_key(KEY_J if button == "J" else KEY_K)
+	# An extra early tap must not replace the finisher or start another attack.
+	await _tap_key(KEY_K if chain.ends_with("J") else KEY_J)
+	var middle := 45 if chain.begins_with("K") else 21
+	var finish := middle + (24 if chain == "JJJ" else 45)
+	for tick in range(4, finish + 1):
+		await physics_frame
+		if tick == middle:
+			_expect(game.attack_count == 2 and (game.hero.punch_step == 1 if chain == "JJJ" else game.hero.knee_kick),
+				"rapid %s lands the second strike on tick %d" % [chain, middle])
+		if tick == finish - 1:
+			_expect(game.attack_count == 2, "rapid %s respects recovery" % chain)
+	var expected_hp := {"JJJ": 75, "JKJ": 66, "JKK": 57, "KKK": 48}
+	var hook := game.hero.pose == "punch" and game.hero.punch_step == 2
+	_expect(foe.hp == expected_hp[chain] and (hook if chain.ends_with("J") else game.hero.spin_kick),
+		"rapid %s lands the correct finisher on tick %d" % [chain, finish])
+	for tick in 60:
+		await physics_frame
+	_expect(game.attack_count == 3, "rapid %s stops after three attacks" % chain)
+
+
+func _interrupt_rapid_chain(game: Combat, interruption: String) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_K)
+	var expected := 1
+	match interruption:
+		"miss", "block":
+			expected = 2
+			for tick in range(3, 21):
+				await physics_frame
+			if interruption == "miss":
+				foe.pos.y += 100
+			else:
+				foe._style = "patrol"
+				foe.pose = "idle"
+				foe.facing = -1
+				foe._recovery = 0.0
+			await physics_frame
+			_expect(foe.hp == 105 and (interruption == "miss" or foe.block_time > 0.0),
+				"the cross does no damage on %s" % interruption)
+		"guard":
+			await _tap_key(KEY_SHIFT)
+		"special":
+			game.energy = 8
+			await _hold_special(game, 1)
+			_expect(game.super_time >= 0.0, "special interrupts the jab")
+		"reset":
+			await _restart()
+			expected = 0
+	for tick in 100:
+		await physics_frame
+	_expect(game.attack_count == expected, "%s cancels the rest of the rapid chain" % interruption)
+
+
+func _same_tick_dodge(game: Combat, punch_first: bool) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_K)
+	await _tap_key(KEY_A)
+	_key(KEY_J if punch_first else KEY_A, true)
+	_key(KEY_A if punch_first else KEY_J, true)
+	await physics_frame
+	_key(KEY_A, false)
+	_key(KEY_J, false)
+	await _tap_key(KEY_K)
+	for tick in range(4, 46):
+		await physics_frame
+	if punch_first:
+		_expect(game.hero.knee_kick and foe.hp == 72, "J before the second A in one tick is cancelled")
+	else:
+		_expect(game.hero.punch_step == 1 and foe.hp == 81, "J after the second A in one tick survives")
+	for tick in 60:
+		await physics_frame
+	_expect(game.attack_count == 2, "same-tick dodge ordering leaves exactly one follow-up")
+
+
+func _correct_finisher(game: Combat) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_K)
+	for tick in range(3, 30):
+		await physics_frame
+	_expect(game.attack_count == 2 and foe.hp == 90, "the cross lands before the correction")
+	await _tap_key(KEY_J)
+	for tick in range(31, 46):
+		await physics_frame
+	_expect(game.attack_count == 3 and game.hero.punch_step == 2 and foe.hp == 75,
+		"J after the cross replaces the queued spin with a hook")
+
+
+func _dodge_during_kick_stop(game: Combat, kick_tick: int) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_K)
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_A)
+	await _tap_key(KEY_A)
+	if kick_tick == 5:
+		await physics_frame # Fourth and final frozen tick.
+	await _tap_key(KEY_K)
+	for tick in range(kick_tick + 1, 46):
+		await physics_frame
+	_expect(game.hero.knee_kick and game.attack_count == 2 and foe.hp == 72,
+		"double tapping during kick hit-stop drops the old J and keeps the fresh K on tick %d" % kick_tick)
+	for tick in 60:
+		await physics_frame
+	_expect(game.attack_count == 2, "the discarded J never fires after the knee")
+
+
+func _dodge_queued_combo(game: Combat, dodge_tick: int) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_J)
+	await _tap_key(KEY_K)
+	for tick in range(3, dodge_tick - 1):
+		await physics_frame
+	await _tap_key(KEY_A)
+	await _tap_key(KEY_A)
+	if dodge_tick == 21:
+		_expect(game.hero.pose == "dodge" and game.attack_count == 1,
+			"a double tap on the first legal tick dodges instead of executing the buffered cross")
+	else:
+		_expect(game.hero.pose != "dodge", "a double tap cannot shorten jab recovery")
+	for tick in 55:
+		await physics_frame
+	_expect(game.attack_count == 1 and foe.hp == 105, "double tapping on tick %d discards both queued strikes" % dodge_tick)
 
 
 func _shield_keys(main: Node, game: Combat) -> void:
@@ -882,14 +1038,20 @@ func _kick_follow_up(game: Combat, foe: Combat.Fighter, taps: Dictionary, pose: 
 	_expect(game.attack_count == before_kick + 1, "the queued %s waits for K recovery" % pose)
 	await physics_frame
 	_expect(game.attack_count == before_kick + 2 and game.hero.pose == pose and foe.hp == hp,
-			"the latest tap on frame %d lands a %s on the first legal frame" % [taps.keys().back(), pose])
+			"the first tap on frame %d lands a %s on the first legal frame" % [taps.keys().front(), pose])
 	if pose == "punch":
 		_expect(game.hero.punch_step == 1, "buffered KJ lands a right cross")
 	else:
 		_expect(game.hero.knee_kick and not game.hero.spin_kick, "buffered KK lands a knee")
 	for frame in 45:
 		await physics_frame
-	_expect(game.attack_count == before_kick + 2, "the released %s fires exactly once" % pose)
+	if pose == "kick" and taps.size() == 2:
+		_expect(game.attack_count == before_kick + 3 and game.hero.punch_step == 2 and foe.hp == 57,
+			"fast KKJ finishes with a hook")
+		for frame in 45:
+			await physics_frame
+	else:
+		_expect(game.attack_count == before_kick + 2, "the released %s fires exactly once" % pose)
 
 
 func _kick_whiff(game: Combat, foe: Combat.Fighter) -> void:
@@ -954,6 +1116,7 @@ func _kick_interrupted(game: Combat, foe: Combat.Fighter) -> void:
 	var hero_hp := game.hero.hp
 	await _tap_key(KEY_K)
 	await _tap_key(KEY_J)
+	await _tap_key(KEY_K)
 	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
 	for frame in 4:
 		await physics_frame
@@ -1007,7 +1170,7 @@ func _knee_follow_up(main: Node, game: Combat, foe: Combat.Fighter, chain: Strin
 	_expect(game.attack_count == before + 3, "%s released taps produce only three attacks" % chain)
 
 
-func _spin_kick(main: Node, game: Combat, foe: Combat.Fighter) -> void:
+func _spin_kick(main: Node, game: Combat, foe: Combat.Fighter, kick_tick := 22) -> void:
 	game.energy = 0
 	foe._recovery = 10.0
 	foe.hp = 120
@@ -1016,7 +1179,7 @@ func _spin_kick(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 	await _tap_key(KEY_J)
 	_expect(game.hero.punch_step == 0 and foe.hp == 105, "JJK opens with a 15 damage jab")
 	for tick in range(1, 52):
-		if tick == 1 or tick == 22:
+		if tick == 1 or tick == kick_tick:
 			await _tap_key(KEY_J if tick == 1 else KEY_K)
 		else:
 			await physics_frame
