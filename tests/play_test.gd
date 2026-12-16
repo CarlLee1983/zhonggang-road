@@ -347,8 +347,8 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 		var turn: bool = offset.x * game.hero.facing < -16.0
 		var approach := turn or absf(offset.x) > 155.0
 		var dodge: bool = boss and target.pose == "warn"
-		# At the shopping district and port gate, jump over telegraphed street attacks while kicking.
-		var jump: bool = dodge or (game.stage in [19, 25] and target.pose == "warn")
+		# Jump over elite windups and the busy street attacks that precede them.
+		var jump: bool = dodge or (target.pose == "warn" and (game.stage in [4, 19, 25] or target.elite))
 		# Move into kick range, then release the attack on a boss warning to jump.
 		var buttons := [
 			approach and offset.x < 0, approach and offset.x > 0,

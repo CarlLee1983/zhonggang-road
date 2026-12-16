@@ -180,6 +180,11 @@ func _run() -> void:
 	await _shield_keys(main, game)
 	await _defense_keys(main, game)
 	await _dodge_keys(game)
+	await _moving_charge(game)
+	await _walk_hold_after_attack(game)
+	await _ultimate_direction(game)
+	await _repeat_dodge(game)
+	await _dash_jump(game)
 	await _dash_strike_keys(game)
 	await _early_dash_inputs(game)
 	await _dodge_counter(game, KEY_K, 8)
@@ -476,7 +481,7 @@ func _dash_strike_keys(game: Combat) -> void:
 		_key(key, false)
 		for frame in 12:
 			await physics_frame
-		_expect(game.attack_count == 1, "holding a dash strike neither repeats nor charges")
+		_expect(game.attack_count == (2 if key == KEY_J else 1), "dash J charges on hold while dash K stays single")
 
 	var foe := await _fresh_encounter(game)
 	if foe == null:
@@ -504,27 +509,27 @@ func _dodge_keys(game: Combat) -> void:
 		var energy := game.energy
 		await _tap_key(key)
 		var origin := game.hero.pos
-		for frame in 12:
+		for frame in 17:
 			await physics_frame
 		await _tap_key(key)
 		for frame in 4:
 			await physics_frame
 		var sign_x := -1 if key in [KEY_A, KEY_LEFT] else 1
 		_expect(game.hero.pose == "dodge" and (game.hero.pos.x - origin.x) * sign_x > 0,
-			"two presses of %s 13 ticks apart dodge in that direction" % OS.get_keycode_string(key))
+			"two presses of %s 18 ticks apart dodge in that direction" % OS.get_keycode_string(key))
 		_expect(game.energy == energy and game.dodge_counter_time == 0.0,
 			"dodging without an incoming hit earns no energy or counter")
 	if await _fresh_encounter(game) == null:
 		return
 	_key(KEY_A, true)
-	for frame in 14:
+	for frame in 19:
 		if frame == 4:
 			_key(KEY_A, true, true)
 		await physics_frame
 		_expect(game.hero.pose != "dodge", "holding a direction with keyboard echo only walks")
 	_key(KEY_A, false)
 	await _tap_key(KEY_A)
-	_expect(game.hero.pose != "dodge", "14 ticks between presses is too slow even with a short release")
+	_expect(game.hero.pose != "dodge", "19 ticks between presses is too slow even with a short release")
 	await _tap_key(KEY_D)
 	await _tap_key(KEY_A)
 	_expect(game.hero.pose != "dodge", "the opposite direction breaks a double tap")
@@ -541,6 +546,145 @@ func _dodge_keys(game: Combat) -> void:
 	await physics_frame
 	await _tap_key(KEY_LEFT)
 	_expect(game.hero.pose != "dodge", "restart clears the first tap")
+
+
+func _moving_charge(game: Combat) -> void:
+	var foe := await _fresh_encounter(game)
+	if foe == null:
+		return
+	foe.pos = game.hero.pos + Vector2(350, 0)
+	_key(KEY_D, true)
+	await physics_frame
+	var start := game.hero.pos.x
+	_key(KEY_J, true)
+	for frame in 12:
+		await physics_frame
+	_expect(absf(game.hero.pos.x - start - 69.0) < 0.1, "walking into held J keeps full speed from the jab")
+	_key(KEY_D, false)
+	for frame in 14:
+		await physics_frame
+	await _tap_key(KEY_A)
+	await _tap_key(KEY_A)
+	_expect(game.hero.pose == "dodge", "AA while charging dodges left")
+	for frame in 16:
+		await physics_frame
+	_key(KEY_J, false)
+	await physics_frame
+	_expect(game.dashing and game.hero.facing == -1, "charge builds through AA and releases to the left")
+
+
+func _walk_hold_after_attack(game: Combat) -> void:
+	for cleared in [false, true]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		foe.pos.y = game.hero.pos.y - 160
+		if cleared:
+			game.enemies.clear()
+			game.station.active = false
+			game.state = "clear"
+		else:
+			await _tap_key(KEY_K)
+		_key(KEY_A, true)
+		await physics_frame
+		_key(KEY_J, true)
+		for frame in 55:
+			await physics_frame
+		_key(KEY_J, false)
+		await physics_frame
+		_key(KEY_A, false)
+		_expect(game.dashing and game.hero.facing == -1,
+			"walking J charges after clearing the street" if cleared else "held J survives a missed kick recovery")
+
+
+func _ultimate_direction(game: Combat) -> void:
+	for direction in [-1, 1]:
+		for neutral in [false, true]:
+			if await _fresh_encounter(game) == null:
+				return
+			game.energy = 24
+			game.hero.facing = -direction
+			var key := KEY_A if direction < 0 else KEY_D
+			_key(KEY_I, true)
+			for frame in 55:
+				await physics_frame
+			_key(key, true)
+			if neutral:
+				await physics_frame
+				_key(key, false)
+			_key(KEY_I, false)
+			if not neutral:
+				_key(key, false)
+			var origin := game.hero.pos.x
+			for frame in 18:
+				await physics_frame
+			_expect(game.super_kind == "ultimate" and game.hero.facing == direction and (game.hero.pos.x - origin) * direction > 0,
+				"ultimate follows release direction %d, neutral %s" % [direction, neutral])
+
+
+func _dash_jump(game: Combat) -> void:
+	for delay in [0, 5, 18, 24]:
+		for key: Key in [KEY_A, KEY_D]:
+			if await _fresh_encounter(game) == null:
+				return
+			var direction := -1 if key == KEY_A else 1
+			game.hero.pos.x = 650.0
+			await _tap_key(key)
+			_key(key, true)
+			for frame in delay:
+				await physics_frame
+			_key(key, false)
+			await _tap_key(KEY_SPACE)
+			await physics_frame
+			_expect(game.hero.height > 0.0, "jump takes off immediately after %d dash ticks" % delay)
+			var start := game.hero.pos.x
+			for frame in 10:
+				await physics_frame
+			var travel := (game.hero.pos.x - start) * direction
+			if delay == 24:
+				_expect(is_zero_approx(travel), "a late stationary jump has no dash momentum")
+				continue
+			_expect(travel > 105.0 and travel < 115.0, "dash jump carries speed after key release, got %f" % travel)
+			_expect(game.hero.invuln <= 0.0, "airborne momentum does not grant dodge immunity")
+			if delay == 5:
+				var reverse := KEY_D if direction < 0 else KEY_A
+				start = game.hero.pos.x
+				await _tap_key(reverse)
+				_expect((game.hero.pos.x - start) * direction < 0.0, "opposite input brakes and turns")
+			else:
+				start = game.hero.pos.x
+				await _tap_key(KEY_J)
+				_expect(game.hero.pose == "punch" and (game.hero.pos.x - start) * direction > 10.0,
+					"an air jab keeps dash speed")
+			for frame in 40:
+				await physics_frame
+			start = game.hero.pos.x
+			await physics_frame
+			_expect(game.hero.height == 0.0 and game.hero.pos.x == start, "landing stops dash momentum")
+
+
+func _repeat_dodge(game: Combat) -> void:
+	if await _fresh_encounter(game) == null:
+		return
+	await _tap_key(KEY_A)
+	await _tap_key(KEY_A)
+	for frame in 27:
+		await physics_frame
+	await _tap_key(KEY_D)
+	await _tap_key(KEY_D)
+	for frame in 3:
+		_expect(game.hero.pose != "dodge", "early DD respects cooldown")
+		await physics_frame
+	await physics_frame
+	_expect(game.hero.pose == "dodge" and game.hero.facing == 1, "DD shortly before cooldown ends is remembered")
+	# A double tap too early in cooldown must not trigger a late dodge.
+	for frame in 19:
+		await physics_frame
+	await _tap_key(KEY_A)
+	await _tap_key(KEY_A)
+	for frame in 15:
+		await physics_frame
+		_expect(game.hero.pose != "dodge", "expired AA does not fire after cooldown")
 
 
 func _dodge_box(game: Combat) -> Combat.Fighter:

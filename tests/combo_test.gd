@@ -34,6 +34,8 @@ func _initialize() -> void:
 	_test_charged_dash_interruptions()
 	_test_charged_punch_block()
 	_test_charged_punch_boss_damage()
+	_test_boss_breaks()
+	_test_break_timing()
 	_test_miss_and_block()
 	_test_kick_opener()
 	_test_jump_breaks_kick()
@@ -743,6 +745,74 @@ func _test_charged_punch_boss_damage() -> void:
 		var expected_damage := 58 if phase == "recover" else 15
 		_expect(boss.hp == starting_hp - expected_damage and boss.pos == starting_pos,
 			"the charged punch applies upgrades and preserves boss damage rules during %s" % phase)
+
+
+func _test_boss_breaks() -> void:
+	for sample in [[3, "roundhouse", "air_kick"], [6, "stomp", "charge"],
+			[9, "briefcase", "spin"], [12, "low_rush", "charge"],
+			[15, "double_slam", "air_punch"], [18, "horn_charge", "charge"],
+			[21, "gust", "air_kick"], [24, "anchor", "spin"], [27, "container_drop", "charge"]]:
+		for attempt in ["wrong", "match"]:
+			var game := Combat.new()
+			game.stage = sample[0]
+			game._load_encounter()
+			var boss := game.enemies[0]
+			var battle = game.market if game.market else (game.museum if game.museum else (
+				game.executive if game.executive else game.chapter_boss))
+			game.hero.pos = boss.pos - Vector2(85, 0)
+			if game.executive:
+				game.executive.father = true
+			if game.market:
+				battle._begin(sample[1], boss)
+			else:
+				battle._begin(sample[1], boss, game.hero)
+			var attack: String = sample[2] if attempt == "match" else "jab"
+			if attack == "spin":
+				game.hero.pos.x -= 95.0
+				var controls := Combat.Controls.new()
+				controls.dash_direction = 1
+				_control_step(game, controls)
+				controls.dash_direction = 0
+				_wait_frames(game, 7)
+				controls.kick_pressed = true
+				_control_step(game, controls)
+			else:
+				game.step(FRAME, Vector2.ZERO, attack != "air_kick", attack == "air_kick",
+					attack.begins_with("air"), -1.0, attack == "charge")
+			if attempt == "wrong":
+				_expect(battle.phase == "warn" and game.boss_stun == 0.0 and boss.hp == boss.max_hp - 4,
+					"a plain jab keeps %s armed and armored" % sample[1])
+				continue
+			var damage := 45 if attack == "charge" else (15 if attack == "air_punch" else 24)
+			_expect(battle.phase == "approach" and game.boss_stun > 1.0 and boss.hp == boss.max_hp - damage,
+				"%s interrupts %s for full damage" % [attack, sample[1]])
+			_expect(game.boss_weakness().is_empty(), "break prompt clears on contact")
+			_wait_frames(game, 60)
+			_expect(game.hero.hp == game.hero.max_hp and game.boss_stun > 0.0, "no lingering hit after %s" % sample[1])
+			_wait_frames(game, 30)
+			_expect(game.boss_stun == 0.0, "a broken boss resumes combat")
+
+
+func _test_break_timing() -> void:
+	var game := Combat.new()
+	game.stage = 3
+	game._load_encounter()
+	game.started = true
+	var boss := game.enemies[0]
+	game.hero.pos = boss.pos - Vector2(135, 0)
+	_wait_frames(game, 1)
+	_expect(game.boss_weakness() == "air_kick", "roundhouse advertises the jump kick")
+	game.step(FRAME, Vector2.ZERO, false, true, true)
+	_expect(game.boss_broken and boss.hp == 486, "first jump kick breaks the windup")
+	_wait_frames(game, 90)
+	_expect(game.market.phase == "warn" and game.boss_weakness().is_empty(),
+		"boss gets a protected attempt after an interruption")
+	game.step(FRAME, Vector2.ZERO, false, true, true)
+	_expect(game.market.phase == "warn" and boss.hp == 480, "a second jump kick cannot lock the boss")
+	_wait_frames(game, 38)
+	_expect(game.market.phase == "active" and game.boss_weakness().is_empty(), "active strikes cannot be broken")
+	game.market._begin("roundhouse", boss)
+	_expect(game.boss_weakness() == "air_kick", "the next windup can be broken again")
 
 
 func _test_miss_and_block() -> void:

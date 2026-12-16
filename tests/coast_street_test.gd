@@ -13,6 +13,8 @@ func _initialize() -> void:
 			and waves[5].foes[0][2] == Station.BROADCAST_KIND, "午夜廣播 keeps eight waves and early broadcasts")
 		_expect(waves.back().landmark == "蓋夏圖書館" and waves.back().foes[0][2] == Station.GUARDIAN_KIND
 			and waves.back().foes[0][4], "library elite leads the finale")
+		_expect(waves.back().foes[0][1] == 219 and waves[0].foes[0][1] == 108,
+			"the elite guardian has extra health while the opening broadcast stays unchanged")
 	_test_noise()
 	_test_book(false)
 	_test_book(true)

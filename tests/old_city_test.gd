@@ -15,6 +15,7 @@ func _initialize() -> void:
 	game = _wave(0, 7)
 	var driver := game.enemies[0]
 	_expect(driver.old_city == "driver" and driver.pose == "entry", "the driver calls for a cart on entry")
+	_expect(driver.hp == 108 and driver.max_hp == 108, "the driver survives two 45 damage combos")
 	game.hero.pos.y = 557
 	_tick(game, 45)
 	_expect(game.enemies.size() == 2 and game.enemies[1].kind == Station.CART_KIND
@@ -66,6 +67,8 @@ func _test_dancer() -> void:
 			_tick(game, 75)
 			dancer = game.enemies[1]
 			_expect(dancer.old_city == "dancer" and dancer.elite, "the neon dancer joins the speaker")
+			_expect(dancer.hp == 108 and dancer.max_hp == 108 and speaker.max_hp == 88,
+				"the dancer gets elite health while the speaker keeps its normal health")
 			for frame in 300:
 				if dancer.pose == "charge":
 					break
@@ -97,6 +100,7 @@ func _test_change(stage: int, identity: String, sequence: Array) -> void:
 	_tick(game, 75)
 	var elite := game.enemies[0]
 	_expect(elite.old_city == identity and elite.elite, "%s is the final reinforcement" % identity)
+	_expect(elite.hp == 120 and elite.max_hp == 120, "%s enters at full elite health" % identity)
 	for move in sequence:
 		for frame in 360:
 			if elite.pose == "warn":

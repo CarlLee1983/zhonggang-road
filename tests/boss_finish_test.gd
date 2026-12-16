@@ -21,6 +21,10 @@ func _run() -> void:
 	scene.set_physics_process(false)
 	var game: Combat = scene.game
 	for stage in [3, 6, 9, 12, 15, 18, 21, 24, 27]:
+		var human: bool = stage in [3, 9, 24]
+		var machine: bool = stage in [15, 27]
+		for id in ["ko_stamp", "ko_blast", "ko_pop", "ko_reward"]:
+			scene.sound.get_node(id).stop()
 		scene.paused = false
 		game.reset()
 		game.started = true
@@ -45,22 +49,51 @@ func _run() -> void:
 		scene._physics_process(DT)
 		Input.action_release("kick")
 		var strike := scene.sound.get_node("kick") as AudioStreamPlayer
+		_expect(scene.sound.get_node("boss_hit").playing, "boss contact adds resonance")
 		_expect(strike.playing, "last kick rings through the victory music at %d" % stage)
 		_expect(game.state == ("won" if stage == 27 else "clear"), "final blow resolves at %d" % stage)
 		_expect(game.cash == 300 and game.hero.hp == 100 and game.enemies_defeated == 1, "one capped reward")
 		var clock: float = scene.run_time
 		Input.action_press("east")
 		for tick in 120:
-			if tick == 64:
+			if tick == 5:
+				var shot := await _capture()
+				var colored := 0
+				for y in range(80, 620, 12):
+					for x in range(100, 1180, 12):
+						var pixel := shot.get_pixel(x, y)
+						if absf(pixel.r - pixel.b) > 0.06:
+							colored += 1
+				_expect((colored < 10) == human, "monochrome impact only on human bosses, stage %d" % stage)
+			if tick == 14:
+				_expect(scene.sound.get_node("ko_stamp").playing != human, "human K.O. waits for landing")
+				_expect(not _mint_text_visible(await _capture(), 334), "K.O. precedes the reward")
+			if tick == 57 and human:
+				_expect(scene.sound.get_node("ko_stamp").playing, "human K.O. sounds after landing")
+			if tick == (82 if human else 64):
+				_expect(scene.sound.get_node("ko_reward").playing, "reward appears with a chime")
 				var card := await _capture()
 				_expect(card.get_pixel(640, 208).r > 0.8 and card.get_pixel(640, 208).b < 0.5,
 					"gold victory ribbon appears after landing")
+				_expect(_mint_text_visible(card, 334), "mint reward is visible on the card")
 				_expect(scene.finish != null and scene.finish.reward == "+$300     +16 HP", "card reports the actual reward")
 				if stage == 24:
-					_expect(_warning_visible(card, 654) and game.has_wuqi_warning,
+					_expect(_mint_text_visible(card, 654) and game.has_wuqi_warning,
 						"Wuqi warning is legible while the victory card still holds the exit")
+			if tick == 89:
+				_expect(scene.sound.get_node("ko_blast").playing == machine, "only machinery has a final blast")
+				var blast := await _capture()
+				var hot := 0
+				for y in range(410, 660, 3):
+					for x in range(520, 912, 3):
+						var pixel := blast.get_pixel(x, y)
+						if pixel.r > 0.97 and pixel.g > 0.86 and pixel.b > 0.50:
+							hot += 1
+				_expect((hot > 350) == machine, "only machinery explodes, stage %d (%d)" % [stage, hot])
 			if tick == 24:
+				_expect(scene.sound.get_node("ko_pop").playing == machine, "only machinery ruptures before landing")
 				scene.paused = true
+				scene._physics_process(DT)
 				var before := await _capture()
 				for wait in 12:
 					scene._physics_process(DT)
@@ -76,7 +109,7 @@ func _run() -> void:
 		Input.action_release("east")
 		if stage == 24:
 			var hud := await _capture()
-			_expect(scene.finish == null and _warning_visible(hud, 164), "Wuqi warning stays visible after control resumes")
+			_expect(scene.finish == null and _mint_text_visible(hud, 164), "Wuqi warning stays visible after control resumes")
 		_expect(game.hero.pos.x > 530 if stage < 27 else scene.ending_time > 0, "control or ending resumes")
 		_expect(game.cash == 300 and game.enemies_defeated == 1, "no duplicate payout")
 	# A lethal summon takes over from a charged punch already in flight.
@@ -147,7 +180,7 @@ func _run() -> void:
 	quit(int(failures > 0))
 
 
-func _warning_visible(image: Image, baseline: int) -> bool:
+func _mint_text_visible(image: Image, baseline: int) -> bool:
 	var mint_pixels := 0
 	for y in range(baseline - 29, baseline + 8):
 		for x in range(492, 788):

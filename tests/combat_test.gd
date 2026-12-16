@@ -1192,6 +1192,7 @@ func _test_sogo_retry() -> bool:
 	var elite := game.enemies[0]
 	_expect(game.enemies.size() == 1 and elite.kind == Combat.Station.ELITE_KIND and elite.pose == "entry",
 		"the second wave gives the elite a solo visible entry")
+	_expect(elite.hp == 180 and elite.max_hp == 180, "the elite loader can survive a 150 damage hit")
 	_wait_for_station_foes(game, 2)
 	if game.enemies.size() != 2:
 		return false

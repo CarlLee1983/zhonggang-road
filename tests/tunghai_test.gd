@@ -48,6 +48,8 @@ func _test_ticket() -> bool:
 	_team(game)
 	_tick(game, 150)
 	_team(game)
+	_expect(not game.has_ticket and game.station.ticket_time == 0.0, "the surviving driver keeps the ticket")
+	_team(game)
 	_tick(game, 70)
 	_expect(game.station.ticket_time > 0 and not game.has_ticket, "the handoff must finish first")
 	_tick(game, 120)

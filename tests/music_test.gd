@@ -34,6 +34,7 @@ var failed: int = 0
 
 func _initialize() -> void:
 	await process_frame
+	_test_strike_mix()
 	await _test_route_music()
 	await _test_station_transport()
 	await _test_shop_mix()
@@ -45,6 +46,34 @@ func _initialize() -> void:
 		_expect(false, "music smoke test completed")
 	print("Music: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+func _test_strike_mix() -> void:
+	var sound := Sound.new()
+	root.add_child(sound)
+	var punch := sound.get_node("punch") as AudioStreamPlayer
+	var kick := sound.get_node("kick") as AudioStreamPlayer
+	_expect(punch.volume_db > -18.0 and kick.volume_db >= punch.volume_db, "contacts cut through the score")
+	for id in ["heavy_hit", "boss_hit", "ko_pop", "ko_blast", "ko_stamp", "ko_reward"]:
+		var player := sound.get_node_or_null(id) as AudioStreamPlayer
+		if player == null:
+			_expect(false, "missing combat sound " + id)
+			continue
+		_expect(player.bus == &"Combat", id + " follows effects volume")
+		sound.cue(id)
+		_expect(player.playing, id + " plays")
+		if id == "ko_blast":
+			_expect(player.stream.get_length() > 0.4 and player.stream.get_length() < 0.52,
+				"the final blast tails off before the victory cue")
+			_expect(player.volume_db > sound.get_node("ko_pop").volume_db, "the final blast leads the chain")
+		sound.set_paused(true)
+		_expect(player.stream_paused, id + " pauses with the game")
+		sound.set_paused(false)
+		sound.set_quiet(true)
+		sound.cue(id)
+		_expect(not player.playing, id + " obeys mute")
+		sound.set_quiet(false)
+	sound.queue_free()
 
 
 func _test_route_music() -> void:
@@ -652,7 +681,7 @@ func _test_music() -> bool:
 
 	var hit := sound.get_node("punch") as AudioStreamPlayer
 	var kick := sound.get_node("kick") as AudioStreamPlayer
-	for impact: AudioStreamPlayer in [hit, kick]:
+	for impact: AudioStreamPlayer in [hit, kick, sound.get_node("ko_pop")]:
 		var variants := impact.stream as AudioStreamRandomizer
 		_expect(variants.streams_count == 3
 			and variants.playback_mode == AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS,

@@ -23,6 +23,12 @@ const TEAM_IMPACT := 1.65
 const TEAM_DURATION := 2.5
 const TEAM_DAMAGE := 150
 const BOSS_STUN_DURATION := 3.0
+const BREAK_STUN := 1.35
+const BOSS_BREAKS := {
+	"roundhouse": "air_kick", "stomp": "charge", "briefcase": "spin_kick",
+	"low_rush": "charge", "double_slam": "air_punch", "horn_charge": "charge",
+	"gust": "air_kick", "anchor": "spin_kick", "container_drop": "charge",
+}
 const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
 const HERO_BASE_HP: int = 100
@@ -36,6 +42,8 @@ const KICK_POSE_TIME := 0.23
 const GRAB_TIME := 1.6
 const GUARD_FLASH_TIME := 0.15
 const DODGE_TIME := 0.25
+const DODGE_SPEED := 680.0
+const DASH_JUMP_GRACE := 0.10
 const PERFECT_DODGE_TIME := 0.12
 const DODGE_COUNTER_TIME := 0.45
 const THROW_TIME := 0.35
@@ -134,6 +142,7 @@ class Fighter extends RefCounted:
 
 	var _can_evade := false
 	var dodge_direction := Vector2.ZERO
+	var dash_jump_direction := 0
 	var grab_facing := 0
 	var pos: Vector2
 	var hp: int
@@ -271,6 +280,7 @@ var dodge_point := Vector2.ZERO
 var dodge_facing := 0
 var _perfect_time := 0.0
 var _dodge_cooldown := 0.0
+var _dash_jump_left := -1.0
 var enemies: Array[Fighter] = []
 var stage: int
 var traffic: Traffic
@@ -281,6 +291,10 @@ var _next_front_foe := 0
 var _arrival_delay := 0.0
 var energy := 0
 var boss_stun := 0.0
+var _break_locked := false
+var boss_broken: bool:
+	get:
+		return _break_locked and boss_stun > 0.0
 var super_time := -1.0
 var super_kind := ""
 var super_origin := Vector2.ZERO
@@ -376,6 +390,7 @@ func reset() -> void:
 
 
 func _load_encounter(street_retry := false, enter_traffic := false) -> void:
+	_break_locked = false
 	_reset_hero_action()
 	var stop: Dictionary = Route.STOPS[stage]
 	state = "rest" if stop.type == "rest" else "fight"
@@ -554,6 +569,9 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 
 	for enemy: Fighter in enemies:
 		_step_enemy(enemy, dt)
+		# A boss must get one attack out before another interruption is possible.
+		if _break_locked and _boss_controller().phase == "active":
+			_break_locked = false
 		if hero.hp == 0:
 			state = "lost"
 			_end_team()
@@ -1121,6 +1139,7 @@ func _sweep_impact(origin: Vector2, damage: int) -> void:
 			continue
 		var move := "team" if team_time >= 0.0 else "ultimate"
 		if enemy.kind == 3:
+			_break_locked = false
 			for controller in [market, museum, executive, chapter_boss, ghost_enemy]:
 				if controller != null:
 					controller.interrupt(enemy)
@@ -1180,6 +1199,10 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	var guard_counter := counter_time > 0.0
 	counter_time = maxf(0.0, counter_time - dt)
 	_perfect_time = maxf(0.0, _perfect_time - dt)
+	if _dash_jump_left >= 0.0:
+		_dash_jump_left -= dt
+		if hero.pose not in ["dodge", "idle", "walk"] or move.x * hero.dodge_direction.x < 0.0:
+			_dash_jump_left = -1.0
 	_dodge_cooldown = maxf(0.0, _dodge_cooldown - dt)
 	if grabbed != null:
 		grab_shield = controls != null and controls.guard_held
@@ -1211,6 +1234,13 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	dodge_counter_time = maxf(0.0, dodge_counter_time - dt)
 	if dodge_counter_time <= 1e-9:
 		dodge_counter_time = 0.0
+	# Jump cancels the dodge pose and its protection, but not its cooldown.
+	if hero.pose == "dodge" and jump:
+		if hero.invuln <= hero._pose_time + 1e-9:
+			hero.invuln = 0.0
+		hero._can_evade = false
+		hero._pose_time = 0.0
+		hero.pose = "idle"
 	if hero.pose == "dodge" and hero._pose_time > 1e-9:
 		_step_dodge(minf(dt, hero._pose_time))
 		if hero._pose_time <= DODGE_TIME - PERFECT_DODGE_TIME + 1e-9 \
@@ -1253,25 +1283,36 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 					break
 		if _ground_chain in [GroundChain.KICK, GroundChain.KNEE]:
 			_chain_time = 0.0
+		if _dash_jump_left >= -1e-9:
+			hero.dash_jump_direction = int(hero.dodge_direction.x)
+			hero.facing = hero.dash_jump_direction
+		_dash_jump_left = -1.0
 		_jump_velocity = 475.0
 	if hero.height > 0.0 or _jump_velocity > 0.0:
 		hero.height = maxf(0.0, hero.height + _jump_velocity * dt)
 		_jump_velocity -= 1460.0 * dt
 
+	if hero.height == 0.0 or hero.pose in ["hurt", "knocked_down"] or move.x * hero.dash_jump_direction < 0.0:
+		hero.dash_jump_direction = 0
 	if not dashing and absf(move.x) > 0.01:
 		hero.facing = 1 if move.x > 0.0 else -1
 	if charged and punch and not kick and not dashing and can_attack():
 		_chain_time = 0.0
 		hero.ground_punch_facing = 0
 		hero.air_punch_facing = 0
+		hero.dash_jump_direction = 0
 		_punch_dash_remaining = PUNCH_DASH_DISTANCE
 	if dashing:
 		_step_punch_dash(dt)
 		return
 
-	var speed: float = HERO_SPEED if hero._pose_time == 0.0 else HERO_SPEED * 0.55
+	var speed: float = HERO_SPEED if hero._pose_time == 0.0 or charging else HERO_SPEED * 0.55
 	var travel := Vector2(move.x, move.y * 0.55) * speed * dt
+	if hero.dash_jump_direction != 0:
+		travel.x = hero.dash_jump_direction * DODGE_SPEED * dt
 	var next := _hero_destination(hero.pos + travel)
+	if hero.dash_jump_direction != 0 and not is_equal_approx(next.x, hero.pos.x + travel.x):
+		hero.dash_jump_direction = 0
 	var distance := hero.pos.distance_to(next)
 	hero.pos = next
 	var ground_moving := hero.height == 0.0 and distance > 0.0
@@ -1302,6 +1343,8 @@ func _clear_specials() -> void:
 	_perfect_time = 0.0
 	_dodge_cooldown = 0.0
 	hero.dodge_direction = Vector2.ZERO
+	hero.dash_jump_direction = 0
+	_dash_jump_left = -1.0
 	hero.grab_facing = 0
 	if hero.pose == "dodge":
 		hero.invuln = 0.0
@@ -1322,6 +1365,7 @@ func _defend(controls: Controls, dt: float) -> bool:
 		hero.invuln = maxf(hero.invuln, DODGE_TIME)
 		hero.dodge_direction = Vector2(signi(controls.dash_direction), 0)
 		_dodge_cooldown = 0.55
+		_dash_jump_left = DODGE_TIME + DASH_JUMP_GRACE
 		_step_dodge(minf(dt, DODGE_TIME))
 	else:
 		return false
@@ -1348,7 +1392,7 @@ func _on_perfect_dodge() -> void:
 
 
 func _step_dodge(dt: float) -> void:
-	hero.pos = _hero_destination(hero.pos + hero.dodge_direction * 680.0 * dt)
+	hero.pos = _hero_destination(hero.pos + hero.dodge_direction * DODGE_SPEED * dt)
 
 
 func _grab_or_cargo(down: bool, guard_counter: bool, other_action: bool) -> bool:
@@ -1643,6 +1687,15 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 			continue
 		var hp_before := enemy.hp
 		if enemy.kind == 3:
+			var weakness := boss_weakness()
+			var breaks := (weakness == "charge" and charged) \
+				or (weakness == "air_kick" and hero.air_kick) \
+				or (weakness == "air_punch" and not heavy_attack and hero.height > 0.0) \
+				or (weakness == "spin_kick" and hero.spin_kick)
+			if breaks:
+				_boss_controller().interrupt(enemy)
+				boss_stun = BREAK_STUN
+				_break_locked = true
 			_damage_boss(enemy, damage)
 		else:
 			if enemy.kind == Station.STALL_KIND and enemy.pose in ["warn", "canopy"] \
@@ -1705,6 +1758,32 @@ func _launch(enemy: Fighter, throwing := false, direction := hero.facing) -> voi
 		enemy._pose_time = SPIN_DOWN_TIME
 
 
+func _boss_controller() -> Variant:
+	if market != null:
+		return market
+	if museum != null:
+		return museum
+	if executive != null:
+		return executive
+	return chapter_boss
+
+
+func boss_weakness() -> String:
+	if _break_locked or boss_stun > 0.0 or team_time >= 0.0 or super_time >= 0.0:
+		return ""
+	var battle = _boss_controller()
+	if battle == null or battle.phase != "warn":
+		return ""
+	return BOSS_BREAKS.get(battle.move, "")
+
+
+func break_window_left() -> float:
+	var battle = _boss_controller()
+	if battle == null or battle.phase != "warn":
+		return 0.0
+	return clampf(1.0 - battle.time / battle.duration(), 0.0, 1.0)
+
+
 func _damage_boss(enemy: Fighter, damage: int, bypass_armor := false) -> void:
 	if chapter_boss != null and chapter_boss.in_handoff():
 		return
@@ -1748,6 +1827,7 @@ func _remove_defeated(index: int) -> void:
 		if ghost_enemy != null:
 			ghost_enemy.defeat()
 		if chapter_boss != null and chapter_boss.has_successor():
+			_break_locked = false
 			chapter_boss = ChapterBoss.new(stage, chapter_boss.tier + 1)
 			enemies[index] = Fighter.new(enemy.pos, chapter_boss.health(), 3, enemy.facing)
 			enemies[index].pose = "enrage"

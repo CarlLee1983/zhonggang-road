@@ -95,7 +95,7 @@ const WAVES := [
 		[Vector2(2180, 640), 62, 1], [Vector2(2230, 577), 66, 1, "dash", false, "commuter"],
 	]},
 	{"at": 2090.0, "landmark": "候車亭", "foes": [
-		[Vector2(2290, 650), 74, 1, "dash", true, "driver"], [Vector2(2270, 600), 96, CART_KIND],
+		[Vector2(2290, 650), 108, 1, "dash", true, "driver"], [Vector2(2270, 600), 96, CART_KIND],
 	]},
 ]
 
@@ -117,7 +117,7 @@ const PLAZA_WAVES := [
 		[Vector2(1670, 603), 78, 1, "melee"], [Vector2(1670, 603), 73, 1, "dash"],
 	]},
 	{"at": 1610.0, "landmark": "霓虹街", "foes": [
-		[Vector2(1850, 570), 88, SPEAKER_KIND, "pulse"], [Vector2(1890, 635), 72, 1, "dash", true, "dancer"],
+		[Vector2(1850, 570), 88, SPEAKER_KIND, "pulse"], [Vector2(1890, 635), 108, 1, "dash", true, "dancer"],
 	]},
 	{"at": 1810.0, "landmark": "商場出口", "foes": [
 		[Vector2(2040, 636), 76, 1, "melee"], [Vector2(2090, 570), 72, 2, "dash"],
@@ -145,7 +145,7 @@ const NIGHT_WAVES := [
 		[Vector2(1990, 660), 103, 2, "melee"], [Vector2(1990, 549), 87, 1, "dash"],
 	]},
 	{"at": 2030.0, "landmark": "市場尾", "foes": [
-		[Vector2(2260, 595), 108, STALL_KIND, "stall"], [Vector2(2290, 641), 86, 1, "mummy", true, "midnight"],
+		[Vector2(2260, 595), 108, STALL_KIND, "stall"], [Vector2(2290, 641), 120, 1, "mummy", true, "midnight"],
 	]},
 ]
 
@@ -154,7 +154,7 @@ const SOGO_WAVES := [
 		[Vector2(1100, 600), 119, LOADER_KIND, "loader"],
 	]},
 	{"at": 1330.0, "landmark": "百貨騎樓", "foes": [
-		[Vector2(1640, 605), 139, ELITE_KIND, "loader"],
+		[Vector2(1640, 605), 180, ELITE_KIND, "loader"],
 	], "alternates": [
 		[Vector2(1590, 560), 78, 1, "dash"], [Vector2(1590, 645), 81, 2, "heavy"],
 	]},
@@ -190,7 +190,7 @@ const MUSEUM_PLAZA_WAVES := [
 		[Vector2(1980, 625), 44, 1, "melee"], [Vector2(1980, 625), 46, 2, "melee"],
 	]},
 	{"at": 2020.0, "landmark": "科博館入口", "foes": [
-		[Vector2(2260, 640), 49, 1, "mummy"], [Vector2(2280, 568), 78, 2, "container", true, "general"],
+		[Vector2(2260, 640), 49, 1, "mummy"], [Vector2(2280, 568), 120, 2, "container", true, "general"],
 	]},
 ]
 
@@ -393,7 +393,7 @@ func _long_waves(layout: Dictionary, roll: int) -> Array:
 
 func _spawn(code: String, x: float, y: float, elite := false) -> Array:
 	var unit: Array = LOCAL_UNITS[code]
-	var spawn := [Vector2(x, y), unit[0] + (25 if elite else 0) + (12 if stage >= 19 else 5), unit[1], unit[2], elite]
+	var spawn := [Vector2(x, y), unit[0] + (84 if elite else 0) + (12 if stage >= 19 else 5), unit[1], unit[2], elite]
 	if code in ["pom", "guard", "madam", "ghost_driver"]:
 		spawn.append(code)
 	return spawn

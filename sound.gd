@@ -1,6 +1,6 @@
 extends Node
 
-enum Voice { PULSE, IMPACT, BRASS, WIND, BAT, BELL }
+enum Voice { PULSE, IMPACT, BRASS, WIND, BAT, BELL, STRIKE, RESONANCE, EXPLOSION }
 
 const SAMPLE_RATE: int = 22050
 const MUSIC_RATE: int = 12000
@@ -180,6 +180,24 @@ func _ready() -> void:
 	_register_impact("kick", [
 		Vector3(158, 59, 0.17), Vector3(180, 65, 0.158), Vector3(143, 51, 0.19),
 	])
+	_players["punch"].volume_db = -15.0
+	_players["kick"].volume_db = -14.0
+	_register_player("heavy_hit", _effect([Vector3(175, 48, 0.24)], Voice.BAT), &"Combat")
+	_players["heavy_hit"].volume_db = -14.0
+	_register_player("boss_hit", _effect([Vector3(112, 58, 0.29)], Voice.RESONANCE), &"Combat")
+	_players["boss_hit"].volume_db = -15.0
+	_register_impact("ko_pop", [
+		Vector3(255, 72, 0.115), Vector3(302, 88, 0.105), Vector3(218, 61, 0.13),
+	], Voice.EXPLOSION)
+	_players["ko_pop"].volume_db = -16.0
+	_register_player("ko_blast", _effect([Vector3(136, 39, 0.48)], Voice.EXPLOSION), &"Combat")
+	_players["ko_blast"].volume_db = -12.0
+	_register_player("ko_stamp", _effect([Vector3(208, 47, 0.48)], Voice.RESONANCE), &"Combat")
+	_players["ko_stamp"].volume_db = -10.0
+	_register_player("ko_reward", _effect([
+		Vector3(880, 880, 0.065), Vector3(1319, 1319, 0.075), Vector3(1760, 1760, 0.24),
+	], Voice.BELL), &"Combat")
+	_players["ko_reward"].volume_db = -18.0
 	_register_player("boss_land", _effect([Vector3(155, 44, 0.31)], Voice.IMPACT), &"Combat")
 	_players["boss_land"].volume_db = -13.0
 	_register_player("team_call", _effect([
@@ -343,6 +361,10 @@ func cue(id: String) -> void:
 	var player: AudioStreamPlayer = _players.get(id)
 	if player == null or (_quiet and player.bus != &"Music"):
 		return
+	if id in ["punch", "kick", "heavy_hit", "boss_hit"]:
+		_cue_time = maxf(_cue_time, 0.065)
+		_cue_duck_db = minf(_cue_duck_db, -1.5 if id == "punch" else -2.5)
+		_apply_music_volume()
 	if id in ["clear", "station_won", "boss", "rest", "midnight"]:
 		_cue_time = player.stream.get_length()
 		_cue_duck_db = -3.0
@@ -706,11 +728,11 @@ func _register(id: String, notes: Array[Vector3], bus: StringName = &"Combat") -
 	_register_player(id, _effect(notes), bus)
 
 
-func _register_impact(id: String, notes: Array[Vector3]) -> void:
+func _register_impact(id: String, notes: Array[Vector3], voice: Voice = Voice.STRIKE) -> void:
 	var takes := AudioStreamRandomizer.new()
 	takes.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
 	for note in notes:
-		takes.add_stream(-1, _effect([note], Voice.IMPACT))
+		takes.add_stream(-1, _effect([note], voice))
 	_register_player(id, takes, &"Combat")
 
 
@@ -721,6 +743,7 @@ func _effect(notes: Array[Vector3], voice: Voice = Voice.PULSE) -> AudioStreamWA
 		var offset: int = samples.size()
 		samples.resize(offset + frame_count * 2)
 		var phase: float = 0.0
+		var rumble := 0.0
 		for frame in range(frame_count):
 			var progress: float = float(frame) / float(frame_count - 1)
 			phase += TAU * lerpf(note.x, note.y, progress) / SAMPLE_RATE
@@ -745,6 +768,29 @@ func _effect(notes: Array[Vector3], voice: Voice = Voice.PULSE) -> AudioStreamWA
 					var crack := 0.30 * sin(frame * frame * 0.31) + 0.20 * sin(TAU * 1480 * time)
 					pulse = 0.50 * sine * attack + crack * exp(-time * 42.0)
 					envelope = fade * fade
+				Voice.STRIKE:
+					# A short slap leads the descending body. The octave carries on small speakers.
+					var t := float(frame) / SAMPLE_RATE
+					var snap := sin(frame * frame * 0.31) - sin((frame - 1) * (frame - 1) * 0.31)
+					var body := 0.65 * sine + 0.23 * sin(2.0 * phase)
+					pulse = tanh(1.65 * body + 0.65 * snap * exp(-t * 95.0))
+					envelope = minf(t / 0.0006, 1.0) * fade
+				Voice.EXPLOSION:
+					# Bright debris dies away first, leaving a low, rough-edged boom.
+					var t := float(frame) / SAMPLE_RATE
+					var noise := sin(frame * frame * 0.31 + frame * note.x)
+					rumble = lerpf(rumble, noise, 0.16)
+					var rip := noise * exp(-t * 46.0)
+					if note.z > 0.3:
+						rip += 0.75 * noise * exp(-absf(t - 0.052) * 52.0)
+					pulse = tanh(1.55 * rip + 2.2 * rumble + 0.83 * sine + 0.25 * sin(2.0 * phase))
+					envelope = minf(t / 0.0007, 1.0) * fade * fade
+				Voice.RESONANCE:
+					# Low drum with two short, inharmonic overtones for the boss and KO stamp.
+					var t := float(frame) / SAMPLE_RATE
+					var ring := sin(phase * 4.17) + 0.55 * sin(phase * 7.23)
+					pulse = 0.64 * sine + 0.23 * ring * exp(-t * 19.0)
+					envelope = attack * fade
 				Voice.IMPACT:
 					pulse = 0.74 * sine + 0.26 * sin(frame * frame * 0.31) * exp(-progress * 12.0)
 				_:

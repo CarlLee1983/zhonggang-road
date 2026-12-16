@@ -46,7 +46,7 @@ func _platform() -> Combat:
 	return game
 
 
-func _clear_foes(game: Combat) -> void:
+func _team_attack(game: Combat) -> void:
 	game.energy = Combat.TEAM_COST
 	_expect(game.call_team(), "team attack starts")
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
@@ -54,7 +54,7 @@ func _clear_foes(game: Combat) -> void:
 
 func _test_coach() -> bool:
 	var game := _platform()
-	_clear_foes(game)
+	_team_attack(game)
 	_tick(game, 115)
 	_expect(game.enemies.is_empty() and game.station.active, "driver waits through arrival and door opening")
 	_tick(game, 20)
@@ -65,9 +65,13 @@ func _test_coach() -> bool:
 
 func _test_handoff() -> bool:
 	var game := _platform()
-	_clear_foes(game)
+	_team_attack(game)
 	_tick(game, 150)
-	_clear_foes(game)
+	var driver := game.enemies[0]
+	_team_attack(game)
+	_expect(driver.hp == 38 and game.cash == 0 and game.station.ticket_time == 0.0,
+		"the driver survives one team attack without paying the bounty or handing over the ticket")
+	_team_attack(game)
 	_tick(game, 70, Vector2.RIGHT)
 	_expect(game.stage == 13 and game.station.ticket_time > 1.0 and game.cash == 50,
 		"the ticket stays visible before departure, including after a finishing special")
@@ -81,7 +85,7 @@ func _test_handoff() -> bool:
 func _test_attacks() -> bool:
 	for dodge in [true, false]:
 		var game := _platform()
-		_clear_foes(game)
+		_team_attack(game)
 		_tick(game, 150)
 		var driver := game.enemies[0]
 		for move in ["dash", "ticket"]:
@@ -122,7 +126,7 @@ func _test_early_defeat() -> bool:
 			_expect(game.station.cleared == 0 and game.station.coach_time < 0 and game.cash == 0,
 				"retry removes the coach and rolls back the bounty")
 		else:
-			_clear_foes(game)
+			_team_attack(game)
 			_tick(game, 65)
 			_expect(game.station.ticket_time > 1.0, "driver returns to deliver the ticket after the last foe")
 	return true
@@ -144,7 +148,7 @@ func _test_parking() -> bool:
 func _test_disembark() -> bool:
 	for hero_x in [410.0, 945.0, 1040.0]:
 		var game := _platform()
-		_clear_foes(game)
+		_team_attack(game)
 		var door := game.station.coach_x + 105.0
 		var camera := Vector2(game.station.arena_left, 0)
 		game.hero.pos.x = camera.x + hero_x

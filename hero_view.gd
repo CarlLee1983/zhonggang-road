@@ -351,6 +351,16 @@ static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter
 
 # Split the sequence at contact so the extended pose starts on the damage tick.
 # Leave a full-body echo where the strike passed through, independent of the moving hero.
+static func draw_jump_trail(canvas: CanvasItem, origin: Vector2, direction: int, path: PackedVector2Array) -> void:
+	for age in [6, 4, 2]:
+		if path.size() <= age:
+			continue
+		var offset: Vector2 = path[-1 - age] - path[-1]
+		canvas.draw_set_transform(origin + offset.round(), 0.0, Vector2(direction, 1))
+		_draw_frame(canvas, JUMP, Color(Color("8cfff0"), 0.36 - age * 0.045))
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
 static func draw_dodge_echo(canvas: CanvasItem, feet: Vector2, facing: int, age: float) -> void:
 	if age < 0.0 or age >= 0.30:
 		return
