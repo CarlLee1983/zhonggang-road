@@ -15,10 +15,10 @@ const DEFEAT_TIME := 0.82
 const WALK := [2, 3, 4, 3]
 # Right-facing contacts for windup (5–6) and release (7–8).
 const SOCKETS := {
-	10: [Vector2(56, -22), Vector2(59, -21), Vector2(84, -17), Vector2(90, -15)],
-	11: [Vector2(-8, -49), Vector2(-21, -103), Vector2(58, -92), Vector2(87, -93)],
-	12: [Vector2(41, -60), Vector2(33, -86), Vector2(54, -91), Vector2(84, -95)],
-	13: [Vector2(39, -53), Vector2(24, -74), Vector2(52, -66), Vector2(61, -64)],
+	10: [Vector2(52, -16), Vector2(55, -16), Vector2(90, -17), Vector2(93, -16)],
+	11: [Vector2(-10, -46), Vector2(-27, -91), Vector2(74, -84), Vector2(94, -82)],
+	12: [Vector2(45, -55), Vector2(35, -81), Vector2(65, -90), Vector2(94, -88)],
+	13: [Vector2(46, -54), Vector2(19, -56), Vector2(53, -61), Vector2(65, -57)],
 }
 const FX_TINT := {
 	10: Color("98ffbc"), 11: Color("ff8bec"), 12: Color("ffad69"), 13: Color("a8cdff"),

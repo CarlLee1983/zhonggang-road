@@ -17,10 +17,10 @@ const BRAKE_TIME := 0.38
 const WALK := [2, 3, 4, 3]
 # Right-facing contacts in frames 5–8. The dash trail starts at the trailing heel.
 const SOCKETS := {
-	15: [Vector2(43, -118), Vector2(60, -108), Vector2(-68, -9), Vector2(-62, -10)],
-	16: [Vector2(68, -60), Vector2(57, -151), Vector2(114, -88), Vector2(98, -42)],
-	17: [Vector2(46, -83), Vector2(-12, -124), Vector2(88, -99), Vector2(37, -87)],
-	18: [Vector2(-40, -89), Vector2(-46, -124), Vector2(94, -86), Vector2(-5, -58)],
+	15: [Vector2(44, -105), Vector2(57, -99), Vector2(-67, -11), Vector2(-62, -18)],
+	16: [Vector2(68, -61), Vector2(65, -151), Vector2(122, -89), Vector2(110, -45)],
+	17: [Vector2(47, -87), Vector2(-29, -111), Vector2(101, -87), Vector2(61, -77)],
+	18: [Vector2(-40, -91), Vector2(-35, -130), Vector2(98, -73), Vector2(-5, -58)],
 }
 
 

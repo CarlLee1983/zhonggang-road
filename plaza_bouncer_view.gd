@@ -51,11 +51,12 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	match foe.pose:
 		"warn":
 			frame = 7
-			socket = Vector2(19, -151)
+			socket = Vector2(11, -148)
 			fx = 8 + clampi(floori((1.0 - foe._pose_time / Station.MELEE_WARN) * 4.0), 0, 3)
+			socket.x += 29 - 6 * (fx - 8)
 		"punch":
 			frame = 8 if foe._pose_time > 0.11 else 9
-			socket = Vector2(118, -84) if frame == 8 else Vector2(53, -39)
+			socket = Vector2(122, -81) if frame == 8 else Vector2(53, -32)
 			fx = clampi(floori((1.0 - foe._pose_time / 0.22) * 4.0), 0, 3)
 		"hurt":
 			frame = 10

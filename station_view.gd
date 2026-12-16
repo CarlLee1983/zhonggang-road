@@ -419,6 +419,9 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	if OldCityView.SHEETS.has(foe.old_city):
 		OldCityView.knockdown(canvas, feet, away, flight, foe.old_city)
 		return
+	if StationHumansView.applies(stop, foe.kind):
+		StationHumansView.draw_knockdown(canvas, feet, foe, away, flight)
+		return
 	var night_human := NightHumansView.variant(stop, foe.kind, foe._style)
 	if night_human:
 		NightHumansView.knockdown(canvas, feet, away, flight, night_human)

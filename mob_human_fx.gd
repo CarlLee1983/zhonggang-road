@@ -9,7 +9,7 @@ const SHEET := preload("res://assets/fx/mob_human_vfx.png")
 # Offsets from the sole in the right-facing art. Follow the pulled-back hand
 # in poses 2/3, then the leading edge of the fist, bandage or bag in 12/13.
 const HANDS := {
-	"melee": [Vector2(-30, -70), Vector2(-40, -100), Vector2(108, -88), Vector2(62, -88)],
+	"melee": [Vector2(-25, -60), Vector2(-30, -90), Vector2(108, -79), Vector2(49, -79)],
 	"heavy": [Vector2(-50, -100), Vector2(-38, -144), Vector2(128, -92), Vector2(100, -66)],
 	"mummy": [Vector2(-50, -78), Vector2(-48, -94), Vector2(180, -94), Vector2(156, -78)],
 	"shopper": [Vector2(-78, -44), Vector2(-86, -98), Vector2(134, -82), Vector2(88, -44)],
@@ -50,6 +50,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, pose: i
 			socket = HANDS[style][2 + pose - LocalHumansView.STRIKE]
 			row = 4 if style in ["heavy", "shopper"] else 0
 			duration = 0.22
+	socket *= LocalHumansView.sprite_scale(foe.kind, foe._style)
 	var progress := 1.0 - foe._pose_time / duration
 	var frame := row + clampi(floori(progress * 4.0), 0, 3)
 	BossVfx.draw(canvas, SHEET, feet.round() + socket * Vector2(foe.facing, 1), frame, foe.facing)

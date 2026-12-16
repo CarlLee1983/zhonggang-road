@@ -41,14 +41,14 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			var progress := 1.0 - foe._pose_time / float(Combat.street_attack("heavy").warn)
 			frame = 5 if progress < 0.54 else 6
 			fx = 8 + clampi(floori(progress * 4.0), 0, 3)
-			socket = Vector2(-19, -49) if frame == 5 else Vector2(-44, -114)
+			socket = Vector2(-21, -51) if frame == 5 else Vector2(-52, -114)
 			# Keep the glint on the hand as it travels inside the FX cell.
 			socket.x += 29 - 6 * (fx - 8)
 		"punch":
 			var progress := 1.0 - foe._pose_time / 0.22
 			frame = 7 if progress < 0.54 else 8
 			fx = 4 + clampi(floori(progress * 4.0), 0, 3)
-			socket = Vector2(104, -98) if frame == 7 else Vector2(107, -105)
+			socket = Vector2(107, -90) if frame == 7 else Vector2(118, -100)
 		"hurt":
 			frame = 10
 			tint = Color("ffb9a2")

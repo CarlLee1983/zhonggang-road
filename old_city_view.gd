@@ -23,15 +23,15 @@ const SHEETS := {
 	"midnight": preload("res://assets/characters/midnight.png"),
 	"general": preload("res://assets/characters/general.png"),
 }
-# Contact cel, wind-up highlight and attack highlight relative to the soles.
+# Right-facing highlights from frame zero through contact, relative to the soles.
 const CONTACT := {
-	"commuter": [3, Vector2(52, -83), Vector2(95, -76)],
-	"tourist": [3, Vector2(51, -92), Vector2(90, -39)],
-	"dancer": [4, Vector2(65, -75), Vector2(119, -110)],
-	"chef": [4, Vector2(55, -106), Vector2(94, -100)],
-	"ghost": [3, Vector2(91, -77), Vector2(156, -84)],
-	"midnight": [5, Vector2(34, -124), Vector2(155, -128)],
-	"general": [5, Vector2(57, -75), Vector2(86, -40)],
+	"commuter": [Vector2(39, -47), Vector2(55, -61), Vector2(65, -72), Vector2(95, -76)],
+	"tourist": [Vector2(38, -44), Vector2(38, -58), Vector2(47, -66), Vector2(78, -30)],
+	"dancer": [Vector2(36, -59), Vector2(41, -60), Vector2(59, -71), Vector2(42, -115), Vector2(114, -98)],
+	"chef": [Vector2(46, -65), Vector2(46, -75), Vector2(58, -90), Vector2(65, -115), Vector2(93, -116)],
+	"ghost": [Vector2(28, -50), Vector2(46, -60), Vector2(78, -79), Vector2(156, -84)],
+	"midnight": [Vector2(42, -118), Vector2(52, -95), Vector2(54, -81), Vector2(42, -75), Vector2(32, -122), Vector2(155, -128)],
+	"general": [Vector2(56, -50), Vector2(55, -75), Vector2(53, -115), Vector2(57, -144), Vector2(61, -65), Vector2(75, -31)],
 }
 const DEFEAT_TIME := 0.82
 const CELL := Vector2(256, 208)
@@ -62,7 +62,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		NightView.draw(canvas, feet, foe.facing, actor, _window_frame(foe, time), tint)
 		return
 	var contact: Array = CONTACT[foe.old_city]
-	var hit: int = contact[0]
+	var hit := contact.size() - 1
 	var frame := 0
 	var fx := -1
 	var socket := Vector2.ZERO
@@ -73,8 +73,9 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			var duration := float(Combat.street_attack(foe.street_move).get("warn", Station.MELEE_WARN))
 			var progress := clampf(1.0 - foe._pose_time / duration, 0, 1)
 			frame = clampi(hit - ceili(foe._pose_time * 12), 0, hit - 1)
-			socket = contact[1]
+			socket = contact[frame]
 			fx = 8 + mini(3, floori(progress * 4))
+			socket.x += 29 - 6 * (fx - 8)
 		"charge", "punch", "quake":
 			var duration := 0.22
 			if foe.pose == "charge":
@@ -88,7 +89,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 				fx = 12
 			elif frame == hit:
 				# The two film attacks reach beyond the cel. End the streak before recoil.
-				socket = contact[2]
+				socket = contact[hit]
 				fx = 4 if foe.kind == 2 else 0
 				progress *= 8 - hit
 			if fx >= 0:

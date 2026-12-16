@@ -11,17 +11,17 @@ const BOARD := preload("res://assets/characters/driver_board.png")
 const CLOSED := preload("res://assets/characters/driver_closed.png")
 # Right-facing grip centers measured from the soles, in atlas order through stagger.
 const DRIVER_GRIPS := [
-	Vector2(43, -76), Vector2(50, -75), Vector2(51, -77), Vector2(54, -73),
-	Vector2(49, -86), Vector2(38, -92), Vector2(52, -82), Vector2(39, -85),
-	Vector2(53, -66), Vector2(56, -62), Vector2(61, -63), Vector2(60, -79),
-	Vector2(50, -84), Vector2(45, -118),
+	Vector2(48, -65), Vector2(48, -65), Vector2(61, -62), Vector2(54, -66),
+	Vector2(56, -74), Vector2(47, -76), Vector2(55, -72), Vector2(46, -77),
+	Vector2(57, -54), Vector2(59, -52), Vector2(66, -58), Vector2(66, -70),
+	Vector2(50, -61), Vector2(59, -112),
 ]
 const BOARD_GRIP := Vector2(48, 90)
 const SANDAL := preload("res://assets/characters/kid_sandal.png")
 const CONTACT := preload("res://assets/fx/mob_contact_vfx.png")
 # Fist centers in the two wind-up and two strike frames (8–11), relative to the soles.
-const KID_HANDS := [Vector2(-34, -72), Vector2(-32, -112), Vector2(85, -85), Vector2(40, -73)]
-const BIG_HANDS := [Vector2(-56, -56), Vector2(-42, -147), Vector2(105, -110), Vector2(52, -78)]
+const KID_HANDS := [Vector2(-31, -75), Vector2(-27, -107), Vector2(76, -79), Vector2(28, -63)]
+const BIG_HANDS := [Vector2(-54, -52), Vector2(-43, -139), Vector2(96, -104), Vector2(54, -71)]
 const DEFEAT_TIME := 0.82
 
 
@@ -74,9 +74,10 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		"charge":
 			var progress := 1.0 - foe._pose_time / Combat.charge_time(foe)
 			frame = 10 if progress < 0.80 else 11
+			socket = Vector2(-51, -5)
 			if driver:
 				frame = 10 + posmod(floori(progress * 4.0), 2)
-			socket = Vector2(-51, -5)
+				socket = Vector2(-66, -23) if frame == 10 else Vector2(-67, -62)
 			fx = 12 + clampi(floori(progress * 4.0), 0, 3)
 		"hurt":
 			frame = 12 if foe._pose_time > 0.12 else 13
@@ -97,9 +98,17 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	if fx >= 0:
 		if driver and foe.pose == "warn":
 			socket = DRIVER_GRIPS[frame]
+			socket.x += 29 - 6 * (fx - 8)
 		elif foe.pose != "charge":
 			socket = BIG_HANDS[frame - 8] if big else KID_HANDS[frame - 8]
 		BossVfx.draw(canvas, HumanFx.SHEET, feet + socket * Vector2(foe.facing, 1), fx, foe.facing)
+
+
+static func draw_knockdown(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, away: int, flight: float) -> void:
+	var sheet := _sheet(foe.kind, foe._style)
+	var anchor := feet - Vector2(0, 96 * sin(PI * flight))
+	var frame := 13 if flight < 0.15 else (14 if flight < 1.0 else 15)
+	_body(canvas, anchor, -away, sheet, frame, Color.WHITE)
 
 
 static func spin_launch(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter) -> void:
@@ -154,7 +163,7 @@ static func defeat(canvas: CanvasItem, feet: Vector2, kind: int, style: String, 
 		return
 	# Release from the raised bare foot. The sandal lands after the body.
 	var spin := clampf((age - 0.08) / 0.51, 0.0, 1.0)
-	var shoe := feet + Vector2(-away * (68.0 - 46.0 * spin), lerpf(-54.0, 8.0, spin) - 492.0 * spin * (1.0 - spin))
+	var shoe := feet + Vector2(-away * (58.0 - 36.0 * spin), lerpf(-54.0, 8.0, spin) - 492.0 * spin * (1.0 - spin))
 	canvas.draw_set_transform(shoe.round(), away * TAU * 2.0 * spin, Vector2(-away, 1))
 	canvas.draw_texture(SANDAL, Vector2(-20, -9), tint)
 	canvas.draw_set_transform(Vector2.ZERO)

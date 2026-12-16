@@ -24,7 +24,24 @@ const CHARGE_FRAMES := [STRIKE, 16, 17, 18, 19, RECOIL]
 
 static func draw(canvas: CanvasItem, kind: int, style: String, frame: int, tint: Color) -> void:
 	var source := Rect2(CELL * Vector2(frame % COLUMNS, floori(float(frame) / COLUMNS)), CELL)
-	canvas.draw_texture_rect_region(_atlas(kind, style), Rect2(-SOLE, CELL), source, tint)
+	var scale := sprite_scale(kind, style)
+	canvas.draw_texture_rect_region(_atlas(kind, style), Rect2(-SOLE * scale, CELL * scale), source, tint)
+
+
+static func sprite_scale(kind: int, style: String) -> float:
+	# Approved standing height / original frame-zero height. Sun and Plum are already sized.
+	match style:
+		"heavy":
+			return 169.0 / 165.0
+		"shopper":
+			return 153.0 / 158.0
+		"dash":
+			return 152.0 / 157.0 if kind == 1 else 151.0 / 155.0
+		"skater":
+			return 150.0 / 153.0
+		"mummy":
+			return 151.0 / 156.0
+	return 1.0
 
 
 static func pose_frame(foe: Combat.Fighter, time: float) -> int:

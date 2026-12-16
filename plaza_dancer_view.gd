@@ -40,13 +40,13 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			var progress := 1.0 - foe._pose_time / float(Combat.street_attack("dash").warn)
 			frame = 6 if progress < 0.60 else 5
 			fx = 8 + clampi(floori(progress * 4.0), 0, 3)
-			socket = Vector2(54, -135) if frame == 6 else Vector2(30, -76)
+			socket = Vector2(49, -101) if frame == 6 else Vector2(-61, -58)
 			# The glint moves toward the right edge of each successive FX cell.
 			socket.x += 29 - 6 * (fx - 8)
 		"charge":
 			var progress := 1.0 - foe._pose_time / Combat.charge_time(foe)
 			frame = 7 if progress < 0.55 else 8
-			socket = Vector2(90, -45) if frame == 7 else Vector2(91, -29)
+			socket = Vector2(86, -31) if frame == 7 else Vector2(84, -20)
 			fx = 12 + clampi(floori(progress * 4.0), 0, 3)
 		"hurt":
 			frame = 10

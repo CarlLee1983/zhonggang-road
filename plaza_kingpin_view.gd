@@ -44,13 +44,13 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		"warn":
 			var progress := 1.0 - foe._pose_time / float(move.warn)
 			frame = 5 if jab or progress < 0.42 else 6
-			socket = Vector2(-29, -76) if frame == 5 else Vector2(-8, -149)
+			socket = Vector2(-29, -66) if frame == 5 else Vector2(-17, -137)
 			fx = 8 + clampi(floori(progress * 4), 0, 3)
 			socket.x += 29 - 6 * (fx - 8)
 		"punch":
 			var progress := 1.0 - foe._pose_time / 0.22
 			frame = 7 if jab else 8
-			socket = Vector2(98, -97) if jab else Vector2(112, -110)
+			socket = Vector2(113, -91) if jab else Vector2(119, -102)
 			fx = (0 if jab else 4) + clampi(floori(progress * 4), 0, 3)
 		"hurt":
 			frame = 10

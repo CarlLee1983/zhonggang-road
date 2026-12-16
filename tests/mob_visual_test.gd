@@ -12,6 +12,10 @@ const COLUMNS := 6
 const DT := 1.0 / 60.0
 const DRIVE_SAMPLE := 0.08
 const LOCAL_HUMANS := ["01-mummy", "01-skater", "02-shopper"]
+const SHARED_IDLE_HEIGHTS := {
+	"01": 150, "02": 155, "02-heavy": 169, "02-shopper": 153,
+	"01-dash": 152, "02-dash": 151, "01-skater": 150, "01-mummy": 151,
+}
 const STREET_HUMANS := ["01", "01-dash", "01-mummy", "01-skater", "02", "02-dash", "02-heavy", "02-kingpin", "02-shopper"]
 
 var _viewport := SubViewport.new()
@@ -69,12 +73,16 @@ func _run() -> void:
 	var silhouettes := {}
 	for i in _keys.size():
 		var key: String = _keys[i]
-		var tile := idle.get_region(_portrait(i))
+		var tile := idle.get_region(Rect2i(_cell(i), CELL) if SHARED_IDLE_HEIGHTS.has(key) else _portrait(i))
 		var mask := tile.duplicate() as Image
 		for y in mask.get_height():
 			for x in mask.get_width():
 				mask.set_pixel(x, y, Color.WHITE if tile.get_pixel(x, y).a > 0.75 else Color.TRANSPARENT)
-		_expect(mask.get_used_rect().size.y > 55, "%s draws a visible body above its shadow" % key)
+		var height := mask.get_used_rect().size.y
+		if SHARED_IDLE_HEIGHTS.has(key):
+			_expect(absi(height - SHARED_IDLE_HEIGHTS[key]) <= 2,
+				"%s keeps its approved idle height (%d px)" % [key, height])
+		_expect(height > 55, "%s draws a visible body above its shadow" % key)
 		var fingerprint := hash(mask.get_data())
 		_expect(not silhouettes.has(fingerprint), "%s has a distinct body silhouette" % key)
 		silhouettes[fingerprint] = key
@@ -113,6 +121,7 @@ func _run() -> void:
 	await _check_human_walk_cycles()
 	await _check_human_combat_poses()
 	await _check_human_defeat_spin()
+	await _check_station_humans()
 	await _check_night_humans()
 	var arguments := OS.get_cmdline_user_args()
 	await _check_local_humans(idle, warning, defeat)
@@ -482,6 +491,43 @@ func _check_night_stall() -> void:
 	stall._pose_time = 0.84
 
 
+func _check_station_humans() -> void:
+	var original_size := _viewport.size
+	_viewport.size = Vector2i(256, 224)
+	var kid_knockdown: Image
+	for kind in [1, 2]:
+		_human_stop = 0
+		_human_foe = Combat.Fighter.new(Vector2(128, 200), 90, kind, 1, "melee")
+		for sample in 5:
+			_human_foe.pose = "idle" if sample == 0 else "walk"
+			_time = maxf(0.0, (sample - 0.5) / 8.0)
+			var body := await _image()
+			var top := floori(float(_body_mask(body, 0.85).find(1)) / body.get_width())
+			var height := 200 - top
+			var expected := 169 if kind == 2 else (148 if sample == 0 else 146)
+			_expect(absi(height - expected) <= 2 and absi(_shoe_row(body) - 199) <= 1,
+				"station kind %d sample %d keeps its approved scale and footing (%d px)" % [kind, sample, height])
+		_human_foe.pose = "knocked_down"
+		var station := await _image()
+		_human_stop = -1
+		var shared := await _image()
+		_expect(station.get_used_rect().size.x > 120 and station.get_data() != shared.get_data(),
+			"station kind %d retains its own model during the team knockdown" % kind)
+		if kind == 1:
+			kid_knockdown = station
+	_human_foe = Combat.Fighter.new(Vector2(128, 200), 90, 1, 1, "dash")
+	_human_foe.pose = "knocked_down"
+	_human_stop = 0
+	var driver := await _image()
+	_human_stop = -1
+	var jade := await _image()
+	_expect(driver.get_used_rect().size.x > 120 and driver.get_data() != jade.get_data()
+		and driver.get_data() != kid_knockdown.get_data(),
+		"station driver retains his own model during the team knockdown")
+	_human_foe = null
+	_viewport.size = original_size
+
+
 func _check_night_humans() -> void:
 	var original_size := _viewport.size
 	_viewport.size = Vector2i(400, 324)
@@ -679,7 +725,8 @@ func _check_human_walk_cycles() -> void:
 		var image := await _image()
 		for key in cycles:
 			var feet := _cell(_keys.find(key)) + CELL_FEET
-			var body := image.get_region(Rect2i(feet + Vector2i(-58, -107), Vector2i(116, 123)))
+			# The kingpin's leading shoe extends beyond the regular 116 px crop.
+			var body := image.get_region(Rect2i(feet + Vector2i(-80, -107), Vector2i(160, 123)))
 			var bottom := _shoe_row(body)
 			var extremes: Vector2i = shoe_rows[key]
 			shoe_rows[key] = Vector2i(mini(extremes.x, bottom - 107), maxi(extremes.y, bottom - 107))
