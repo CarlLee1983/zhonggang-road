@@ -225,9 +225,27 @@
           return;
         }
 
-        const engine = new Engine(GODOT_CONFIG);
-        await engine.startGame({ canvas: document.getElementById('canvas'), onProgress: showProgress });
-        loader.remove();
+        async function start() {
+          const engine = new Engine(GODOT_CONFIG);
+          await engine.startGame({ canvas: document.getElementById('canvas'), onProgress: showProgress });
+          loader.remove();
+        }
+
+        // Each tab mounts a separate copy of the same browser save directory.
+        if (navigator.locks) {
+          await navigator.locks.request('zhonggang-road-saves', { ifAvailable: true }, async lock => {
+            if (!lock) {
+              showError('另一個分頁正在遊玩。請先關閉該分頁，再重新載入。');
+              return;
+            }
+            await start();
+            // Hold the lock until the browser destroys this document.
+            await new Promise(() => {});
+          });
+        } else {
+          GODOT_CONFIG.persistentPaths = [];
+          await start();
+        }
       } catch (error) {
         console.error(error);
         showError('載入失敗。請檢查網路連線後重新載入。');

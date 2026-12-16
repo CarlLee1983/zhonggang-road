@@ -12,8 +12,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var main := Main.instantiate()
-	root.add_child(main)
-	main.game.started = true
+	preload("res://tests/test_game.gd").mount(root, main, true)
+	main.begin_slot(1, false)
+	await physics_frame
+	await physics_frame
 	main.game.stage = 2
 	main.game._load_encounter()
 	main.game.cash = 1000
@@ -172,9 +174,11 @@ func _check_pause_and_results(main) -> bool:
 	_expect(main.race_album, "the film is still available after the boss checkpoint return")
 	await _tap(KEY_P)
 	await _tap(KEY_R)
-	_expect(main.game.stage == 0 and not main.game.started and main.race == null
+	await _tap(KEY_DOWN)
+	await _tap(KEY_J)
+	_expect(main.game.stage == 0 and main.game.started and main.race == null
 		and not main.race_won and not main.race_album and not main.paused
-		and main.run_time == 0.0 and main.failed_attempt_time == 0.0,
+		and main.run_time < 0.1 and main.failed_attempt_time == 0.0,
 		"R from the paused film starts a clean run at the station")
 	return true
 

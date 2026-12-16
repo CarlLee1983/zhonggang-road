@@ -95,7 +95,7 @@ func _run() -> void:
 
 	_canvas.hide()
 	var scene := preload("res://main.tscn").instantiate()
-	_viewport.add_child(scene)
+	preload("res://tests/test_game.gd").mount(_viewport, scene)
 	scene.set_physics_process(false)
 	scene.game = _game
 	_game.station = null

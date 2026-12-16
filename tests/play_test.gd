@@ -5,6 +5,7 @@ const ChapterBossTactics = preload("res://tests/chapter_boss_tactics.gd")
 const ExecutiveTactics = preload("res://tests/executive_tactics.gd")
 const MuseumTactics = preload("res://tests/museum_tactics.gd")
 
+const ENDINGS := ["port", "ghost", "true"]
 const EndingView = preload("res://ending_view.gd")
 const Route = preload("res://route.gd")
 const Station = preload("res://station.gd")
@@ -226,16 +227,20 @@ func _play(main: Node) -> bool:
 	await physics_frame
 	await physics_frame
 	_key(KEY_R, false)
+	_key(KEY_J, false)
+	await _tap(KEY_DOWN)
+	_key(KEY_J, true)
 	for i in 10:
 		await physics_frame
-	_expect(not game.started and game.stage == 0, "restart")
+	_expect(game.started and game.stage == 0 and game.attack_count == 0, "confirmed restart")
+	var origin: Vector2 = game.hero.pos
 	_key(KEY_J, false)
 	for i in 4:
 		await physics_frame
 	_key(KEY_A, false)
 	for i in 4:
 		await physics_frame
-	_expect(not game.started, "opposite directions require release")
+	_expect(game.hero.pos == origin and game.attack_count == 0, "opposite directions require release")
 	_key(KEY_D, false)
 	for i in 3:
 		await physics_frame
@@ -280,6 +285,9 @@ func _first_street_hit(game: RefCounted) -> int:
 func _street_assistance(main: Node) -> void:
 	var game = main.game
 	await _tap(KEY_R)
+	await _tap(KEY_DOWN)
+	await _tap(KEY_J)
+	await physics_frame
 	var ordinary_hit := 0
 	# Try the help key before it is available and choose ordinary retry even after the offer.
 	for attempt in range(1, 5):
@@ -339,8 +347,8 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 		var turn: bool = offset.x * game.hero.facing < -16.0
 		var approach := turn or absf(offset.x) > 155.0
 		var dodge: bool = boss and target.pose == "warn"
-		# At the port gate, jump over telegraphed street attacks while kicking.
-		var jump: bool = dodge or (game.stage == 25 and target.pose == "warn")
+		# At the shopping district and port gate, jump over telegraphed street attacks while kicking.
+		var jump: bool = dodge or (game.stage in [19, 25] and target.pose == "warn")
 		# Move into kick range, then release the attack on a boss warning to jump.
 		var buttons := [
 			approach and offset.x < 0, approach and offset.x > 0,
@@ -500,13 +508,29 @@ func _answer_bridge(game: RefCounted, ask: bool) -> bool:
 		"only asking the ghost with 1 awards the photo, and either choice opens the exit")
 
 
-func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
-	var game = main.game
-	await _tap(KEY_R)
-	if not _expect(game.stage == 0 and not game.started, "campaign begins at the station"):
+func _start_slot(main: Node, slot: int) -> bool:
+	if not _expect(main.menu.page == "title", "start from title"):
 		return false
+	await _tap(KEY_J)
+	for step in slot - 1:
+		await _tap(KEY_RIGHT)
+	await _tap(KEY_J)
+	await physics_frame
+	var game = main.game
+	return _expect(main.menu.page == "" and main.session.active == slot
+		and game.stage == 0 and game.state == "fight" and game.started
+		and game.cash == 0 and game.attack_bonus == 0 and game.hero.hp == 100 and game.hero.max_hp == 100
+		and not game.has_ticket and not game.has_photo and not game.has_manifest and not game.has_warehouse_badge
+		and game.enemies_defeated == 0 and game.deaths == 0 and main.run_time < 0.1,
+		"slot %d begins a fresh campaign at the station" % slot)
+
+
+func _campaign(main: Node, strategy: String, slot: int, exercise_retries := true) -> bool:
+	if not await _start_slot(main, slot):
+		return false
+	var game = main.game
 	var music := main.sound.get_node("Music") as AudioStreamPlayer
-	_expect(not music.playing, "station music waits for the first input")
+	_expect_stop_audio(main, 0, "station after file selection")
 	if not _expect(Route.ORDER.size() == 31 and Route.STOPS.size() == 31 and Route.TITLES.size() == 8,
 			"campaign has 31 stops across eight chapters"):
 		return false
@@ -693,14 +717,16 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 			"declining the photo leaves the original ending on screen")
 	elif not await _ship_route(main, strategy == "growth"):
 		return false
+	var store := preload("res://save_store.gd").new(main.save_directory)
+	var records := store.read("records")
+	_expect(records.get("total") == slot, "one recorded clear per route")
+	for index in slot:
+		var saved := store.read("slot%d" % (index + 1))
+		_expect(saved.get("ending") == ENDINGS[index] and records.get("endings", {}).has(ENDINGS[index]),
+			"slot %d and shared collection retain %s" % [index + 1, ENDINGS[index]])
 	await _tap(KEY_R)
-	_expect(game.stage == 0 and game.state == "fight" and not game.started
-		and game.cash == 0 and game.attack_bonus == 0 and game.hero.hp == 100 and game.hero.max_hp == 100
-		and not game.has_ticket and not game.has_photo and not game.has_manifest and not game.has_warehouse_badge
-		and game.enemies_defeated == 0 and game.deaths == 0 and main.run_time == 0.0,
-		"R resets the campaign after final victory")
-	_report_stop("replay", game)
-	return true
+	return _expect(main.menu.page == "title", "R returns to title after final victory")
+
 
 func _ship_route(main: Node, complete: bool) -> bool:
 	var game = main.game
@@ -741,15 +767,23 @@ func _ship_route(main: Node, complete: bool) -> bool:
 func _run() -> void:
 	seed(2908)
 	var main := preload("res://main.tscn").instantiate()
-	root.add_child(main)
+	preload("res://tests/test_game.gd").mount(root, main, true)
 	await physics_frame
-	_expect(await _play(main), "first chapter controls test completes")
+	if await _start_slot(main, 1):
+		_expect(await _play(main), "first chapter controls test completes")
+		await _street_assistance(main)
+	main.queue_free()
+	await process_frame
+	main = preload("res://main.tscn").instantiate()
+	preload("res://tests/test_game.gd").mount(root, main, true)
+	await physics_frame
+	var slot := 0
 	for strategy in ["skill", "general", "growth"]:
+		slot += 1
 		print("Campaign strategy: ", strategy)
 		var before_campaign := failures
-		if not await _campaign(main, strategy) and failures == before_campaign:
+		if not await _campaign(main, strategy, slot) and failures == before_campaign:
 			_expect(false, "%s campaign stopped unexpectedly" % strategy)
-	await _street_assistance(main)
 	# Fixed FPS advances simulation faster than the audio mixer. Drain queued voices.
 	main.queue_free()
 	await process_frame

@@ -537,7 +537,7 @@ func _test_ending_music() -> void:
 
 func _test_volume_controls() -> void:
 	var main := (load("res://main.tscn") as PackedScene).instantiate()
-	root.add_child(main)
+	preload("res://tests/test_game.gd").mount(root, main)
 	await _press("pause_game")
 	_expect(main.paused, "P opens the pause menu")
 	for channel in 4:

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const EndingView = preload("res://ending_view.gd")
+const CREDITS_LENGTH := 4.4
 const View = preload("res://ghost_view.gd")
 const GOLD := Color("ffe295")
 const FLASH := 6.0
@@ -75,9 +77,13 @@ static func _label(canvas, font: Font, text: String, y: float, size := 25,
 	canvas.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
+static func result_time(complete: bool) -> float:
+	return EndingView.CUT + (9.76 if complete else 5.12) + CREDITS_LENGTH
+
+
 static func draw_ending(canvas, font: Font, time: float, complete: bool, run_time: float,
-		defeated: int, deaths: int, cash: int, rating: String) -> void:
-	var credits_start := 9.76 if complete else 5.12
+		defeated: int, deaths: int, cash: int, rating: String, show_stats := true) -> void:
+	var credits_start := result_time(complete) - EndingView.CUT - CREDITS_LENGTH
 	if time < credits_start:
 		if complete:
 			_farewell(canvas, font, time)
@@ -88,12 +94,14 @@ static func draw_ending(canvas, font: Font, time: float, complete: bool, run_tim
 		return
 	View.background(canvas, 7 if complete else 0, 0.73)
 	var elapsed := time - credits_start
-	if elapsed < 4.4:
-		var y := 287.0 - 155.0 * smoothstep(0, 4.4, elapsed)
+	if elapsed < CREDITS_LENGTH:
+		var y := 287.0 - 155.0 * smoothstep(0, CREDITS_LENGTH, elapsed)
 		_label(canvas, font, "中港直直挵", y, 44, GOLD)
 		for line in ["有去無回", "阿豪　／　阿凱", "第 37 號車廂的乘客", "感謝遊玩"]:
 			y += 83
 			_label(canvas, font, line, y, 24)
+		return
+	if not show_stats:
 		return
 	_label(canvas, font, "真結局" if complete else "普通結局", 114, 28, GOLD)
 	_label(canvas, font, "有去無回", 198, 58)
@@ -107,7 +115,7 @@ static func draw_ending(canvas, font: Font, time: float, complete: bool, run_tim
 		_label(canvas, font, values[i], y, 30, Color.WHITE, 758)
 	_label(canvas, font, rating, 569, 21, GOLD)
 	_label(canvas, font, "R", 628, 24, GOLD, 530)
-	_label(canvas, font, "從車站再出發", 628, 24, Color.WHITE, 665)
+	_label(canvas, font, "回開始選單", 628, 24, Color.WHITE, 665)
 
 
 static func _farewell(canvas, font: Font, time: float) -> void:

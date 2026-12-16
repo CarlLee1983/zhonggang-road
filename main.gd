@@ -1,5 +1,7 @@
 extends Node2D
 
+const RunSession = preload("res://run_session.gd")
+const StartMenu = preload("res://start_menu.gd")
 const PortView = preload("res://port_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
@@ -59,11 +61,15 @@ const KEYS = {
 	"interact": [KEY_E], "checkpoint": [KEY_C], "return_to_shop": [KEY_B],
 	"item1": [KEY_1], "item2": [KEY_2], "item3": [KEY_3],
 	"item4": [KEY_4], "item5": [KEY_5],
-	"mute": [KEY_M],
+	"mute": [KEY_M], "save_retry": [KEY_F, KEY_F5],
 	"retry": [KEY_R], "pause_game": [KEY_P], "back": [KEY_ESCAPE],
 	"race_drift": [KEY_SHIFT], "race_reduced": [KEY_V],
 }
 
+var save_directory := "user://saves"
+var session: RunSession
+var menu := StartMenu.new()
+var shake_enabled := true
 var scenery := Node2D.new()
 var chief := Node2D.new()
 var game := Combat.new()
@@ -189,6 +195,10 @@ func _ready() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = code
 			InputMap.action_add_event(action, event)
+	session = RunSession.new(save_directory)
+	_apply_preferences(session.settings)
+	if menu.page == "title":
+		sound.set_scene(1, "station")
 	if OS.has_feature("web"):
 		_visibility_callback = JavaScriptBridge.create_callback(_on_visibility_changed)
 		JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", _visibility_callback)
@@ -210,6 +220,9 @@ func _notification(what: int) -> void:
 
 
 func _pause_on_focus_loss() -> void:
+	if menu.page == "egg":
+		menu.egg.pause_on_focus_loss(self)
+		return
 	_clear_dash_input()
 	if game.started and is_instance_valid(sound) and sound.is_node_ready():
 		paused = true
@@ -272,6 +285,8 @@ func _set_scene_music(retry: bool = false) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if menu.page != "":
+		return
 	for action: String in _race_held.duplicate():
 		if event.is_action_released(action) and not Input.is_action_pressed(action):
 			_race_held.erase(action)
@@ -322,7 +337,113 @@ func _input(event: InputEvent) -> void:
 		_attack_tap = "punch" if event.is_action_pressed("punch") else "kick"
 
 
+func default_settings() -> Dictionary:
+	return {"volumes": [100, 100, 100, 100], "quiet": false, "shake": true, "fullscreen": false}
+
+
+func current_settings() -> Dictionary:
+	var volumes := []
+	for channel in VOLUME_LABELS.size():
+		volumes.append(sound.get_volume(channel))
+	return {"volumes": volumes, "quiet": quiet, "shake": shake_enabled,
+		"fullscreen": DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN}
+
+
+func _apply_preferences(data: Dictionary) -> void:
+	var volumes: Array = data.get("volumes", default_settings().volumes)
+	for channel in VOLUME_LABELS.size():
+		sound.set_volume(channel, volumes[channel])
+	quiet = data.get("quiet", false)
+	sound.set_quiet(quiet)
+	shake_enabled = data.get("shake", true)
+	if data.has("fullscreen") and DisplayServer.get_name() != "headless":
+		var fullscreen := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		if data.fullscreen != fullscreen:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if data.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+func apply_settings(data: Dictionary) -> void:
+	_apply_preferences(data)
+	session.save_settings(data)
+
+
+func _reset_presentation() -> void:
+	ending_time = 0.0
+	_fallen = null
+	_clear_intro()
+	finish = null
+	_teammates.clear()
+	station_view.reset()
+	_throw_fx.impacts.clear()
+	street_reward_time = 0.0
+	shopping = false
+	wait_for_release = true
+	_reset_combat_input()
+	_charged_strike = false
+	_kick_landed = false
+	paused = false
+	sound.set_paused(false)
+	camera_x = 0
+	impact = 0
+	hit_stop = 0.0
+	punch_lead = 0.0
+	_ground_punch_hit = false
+	transition = 0
+	visit_time = 0
+	_photo_exchange = -1.0
+	_dash_path.clear()
+	_follow_up_extension = 0.0
+	_parcel_down = false
+	_special_rise = -1.0
+	receipt = ""
+	sound.set_shop_open(false)
+
+
+func reset_run() -> void:
+	if race != null:
+		_leave_race()
+	race_won = false
+	game.reset()
+	run_time = 0.0
+	failed_attempt_time = 0.0
+	_attempt_started_at = 0.0
+	_deck_started_at = 0.0
+	_reset_presentation()
+
+
+func show_title() -> void:
+	reset_run()
+	session.active = 0
+	menu.page = "title"
+	menu.cursor = 0
+	sound.set_scene(1, "station", true)
+
+
+func begin_slot(slot: int, resume: bool) -> bool:
+	var opened := session.resume_run(self, slot) if resume else session.start(self, slot)
+	if opened:
+		menu.page = ""
+		if game.state == "won":
+			sound.set_scene(8, "won")
+		else:
+			_set_scene_music()
+	return opened
+
+
 func _physics_process(dt: float) -> void:
+	if menu.step(self, dt):
+		if session.active == 0:
+			elapsed += dt
+		queue_redraw()
+		scenery.queue_redraw()
+		chief.queue_redraw()
+		return
+	_play_frame(dt)
+	if session.active != 0:
+		session.observe(self)
+
+
+func _play_frame(dt: float) -> void:
 	if _first_tap != null:
 		_tap_remaining -= dt
 		if _tap_remaining < -1e-9:
@@ -358,10 +479,11 @@ func _physics_process(dt: float) -> void:
 	if Input.is_action_just_pressed("mute"):
 		quiet = not quiet
 		sound.set_quiet(quiet)
+		session.save_settings(current_settings())
 	for action: String in _race_held.duplicate():
 		if not Input.is_action_pressed(action):
 			_race_held.erase(action)
-	if race != null and not Input.is_action_just_pressed("retry"):
+	if race != null:
 		_step_race(dt)
 		return
 	scenery.queue_redraw()
@@ -372,7 +494,7 @@ func _physics_process(dt: float) -> void:
 	var retry := assisted_retry or (Input.is_action_just_pressed("checkpoint") and game.state == "lost"
 		and (boss_retry or game.checkpoint_stage > 0 or game.station != null))
 	var return_to_shop := boss_retry and Input.is_action_just_pressed("return_to_shop")
-	if Input.is_action_just_pressed("retry") or retry or return_to_shop:
+	if retry or return_to_shop:
 		if return_to_shop:
 			if game.ghost_room >= 0:
 				run_time = _deck_started_at
@@ -382,41 +504,8 @@ func _physics_process(dt: float) -> void:
 			game.retry_boss(assisted_retry)
 		elif retry:
 			game.retry_checkpoint(assisted_retry)
-		else:
-			if race != null:
-				_leave_race()
-			race_won = false
-			game.reset()
-			run_time = 0.0
-			failed_attempt_time = 0.0
-			_attempt_started_at = 0.0
-			_deck_started_at = 0.0
-		ending_time = 0.0
-		_fallen = null
-		_clear_intro()
-		finish = null
-		_teammates.clear()
-		station_view.reset()
-		_throw_fx.impacts.clear()
-		street_reward_time = 0.0
-		shopping = false
-		wait_for_release = true
-		_reset_combat_input()
-		_charged_strike = false
-		_kick_landed = false
-		paused = false
-		sound.set_paused(false)
-		if retry or return_to_shop:
-			_set_scene_music(true)
-		else:
-			sound.set_scene(1, "title")
-		camera_x = 0
-		impact = 0
-		hit_stop = 0.0
-		punch_lead = 0.0
-		_ground_punch_hit = false
-		transition = 0
-		visit_time = 0
+		_reset_presentation()
+		_set_scene_music(true)
 		return
 	var pause_requested := Input.is_action_just_pressed("pause_game")
 	if not shopping or paused:
@@ -1115,6 +1204,7 @@ func _adjust_volume() -> void:
 	var volume_change := int(Input.is_action_just_pressed("east")) - int(Input.is_action_just_pressed("west"))
 	if volume_change != 0:
 		sound.set_volume(volume_channel, sound.get_volume(volume_channel) + volume_change * 10)
+		session.save_settings(current_settings())
 
 
 func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2) -> void:
@@ -1245,6 +1335,8 @@ func _held_tier() -> int:
 
 
 func _shake() -> float:
+	if not shake_enabled:
+		return 0.0
 	if finish != null:
 		return finish.shake()
 	if _special_hold >= 0.0 and _special_rise >= 0.0:
@@ -1281,6 +1373,13 @@ func _shake() -> float:
 	return roundf(sin(impact * 160) * impact * 25)
 
 func _draw_scenery() -> void:
+	if menu.page != "" and session.active == 0:
+		station_view.street(scenery, 100, elapsed + 5, 0)
+		# The illuminated panels above the station entrance are part of the panorama.
+		if fposmod(elapsed, 2.4) < 1.9:
+			scenery.draw_rect(Rect2(499, 336, 17, 7), Color("71f6ff70"))
+			scenery.draw_rect(Rect2(529, 336, 30, 6), Color("ffe98866"))
+		return
 	if game.state == "won" and ending_time >= EndingView.CUT:
 		return
 	if game.station != null:
@@ -1442,21 +1541,29 @@ func _draw_grand_slam(origin: Vector2, age: float) -> void:
 
 
 func _draw_port_ending() -> void:
-	EndingView.draw_full(self, font, ending_time, run_time, game.enemies_defeated, game.deaths, game.cash)
-	if ending_time >= EndingView.SCORE_REVEAL:
+	EndingView.draw_full(self, font, ending_time, run_time, game.enemies_defeated, game.deaths, game.cash, session.active == 0)
+	if session.active == 0 and ending_time >= EndingView.SCORE_REVEAL:
 		var opacity := smoothstep(EndingView.SCORE_REVEAL, EndingView.SCORE_REVEAL + 0.4, ending_time)
 		draw_string(font, Vector2(84, 674), _rating_summary(), HORIZONTAL_ALIGNMENT_LEFT,
 			-1, 20, Color(EndingView.GOLD, opacity))
 
 
 func _draw() -> void:
+	if menu.page != "" and session.active == 0:
+		_draw_hero(self, game.hero.pos)
+	else:
+		_draw_game()
+	menu.draw(self)
+
+
+func _draw_game() -> void:
 	if race != null:
-		_race_view.draw(self, font, race, paused, race_album, race_reduced)
+		_race_view.draw(self, font, race, paused, race_album, race_reduced, shake_enabled)
 		return
 	if game.state == "won" and ending_time >= EndingView.CUT:
 		if game.ghost_room >= 0:
 			GhostEnding.draw_ending(self, font, ending_time - EndingView.CUT, game.all_clues(),
-				run_time, game.enemies_defeated, game.deaths, game.cash, _rating_summary())
+				run_time, game.enemies_defeated, game.deaths, game.cash, _rating_summary(), session.active == 0)
 		elif game.can_board() and ending_time >= EndingView.DAWN:
 			GhostEnding.draw_intro(self, font, ending_time - EndingView.DAWN)
 		else:

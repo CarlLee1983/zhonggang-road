@@ -27,7 +27,7 @@ func _run() -> void:
 		printerr("Old city visuals need a renderer. Run without --headless.")
 		quit(1)
 		return
-	root.add_child(scene)
+	preload("res://tests/test_game.gd").mount(root, scene)
 	scene.set_physics_process(false)
 	for id: String in CASES:
 		await _check_actor(id)

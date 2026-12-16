@@ -8,7 +8,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var main := preload("res://main.tscn").instantiate()
-	root.add_child(main)
+	preload("res://tests/test_game.gd").mount(root, main)
 	main.set_physics_process(false)
 	var failures := 0
 	for hz in [30, 60, 144]:

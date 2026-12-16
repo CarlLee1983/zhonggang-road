@@ -16,7 +16,7 @@ func _run() -> void:
 		printerr("Special charge visuals need a renderer. Run without --headless.")
 		quit(1)
 		return
-	root.add_child(scene)
+	preload("res://tests/test_game.gd").mount(root, scene)
 	scene.set_physics_process(false)
 	scene.sound.set_quiet(true)
 	# Window activation can clear a held key and pause a live fight on startup.

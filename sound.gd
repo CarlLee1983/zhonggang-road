@@ -92,6 +92,7 @@ const FINALE_LEAD: Array[int] = [0, 2, 4, 7, 12, -1, 9, 7, 9, 12, 16, 12, 12, -1
 @onready var _ambience := AudioStreamPlayer.new()
 @onready var _outgoing := AudioStreamPlayer.new()
 
+var _egg_score := AudioStreamSynchronized.new()
 var _city: Dictionary[String, Dictionary] = {}
 var _city_stop := ""
 var _pending_music: Array[AudioStream] = []
@@ -133,6 +134,10 @@ func _ready() -> void:
 	_outgoing.bus = &"Music"
 	_outgoing.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(_outgoing)
+	_egg_score.stream_count = 2
+	_egg_score.set_sync_stream_volume(1, SILENT_DB)
+	_egg_score.set_sync_stream(0, preload("res://assets/audio/fengchia/lanterns.ogg"))
+	_egg_score.set_sync_stream(1, preload("res://assets/audio/fengchia/festival.ogg"))
 	_prepare_city_scores()
 	_register_player("crane_reprise", _score_audio("crane_reprise"), &"Music")
 	_reprise = _players["crane_reprise"]
@@ -144,6 +149,31 @@ func _ready() -> void:
 	_apply_music_volume()
 
 	# Each note specifies the starting pitch, ending pitch, and duration in seconds.
+	_register_player("egg_0", _effect([Vector3(720, 82, 0.115)], Voice.BAT), &"Combat")
+	_register_player("egg_1", _effect([
+		Vector3(280, 790, 0.07), Vector3(420, 1260, 0.11),
+	], Voice.BELL), &"Combat")
+	_register_player("egg_2", _effect([
+		Vector3(360, 95, 0.08), Vector3(215, 56, 0.14),
+	], Voice.IMPACT), &"Combat")
+	_register_player("egg_3", _effect([
+		Vector3(890, 310, 0.055), Vector3(1200, 390, 0.05), Vector3(715, 95, 0.12),
+	], Voice.BAT), &"Combat")
+	_register("egg_warn", [Vector3(740, 880, 0.09), Vector3(740, 988, 0.13)])
+	_register("egg_tick", [Vector3(1175, 1175, 0.075)])
+	_register("egg_miss", [Vector3(330, 247, 0.1), Vector3(220, 110, 0.2)])
+	_register_player("egg_bear", _effect([
+		Vector3(587, 587, 0.09), Vector3(740, 740, 0.09), Vector3(880, 880, 0.09),
+		Vector3(1175, 1175, 0.46),
+	], Voice.BELL), &"Combat")
+	_register_player("egg_perfect", _effect([
+		Vector3(294, 294, 0.10), Vector3(370, 370, 0.10), Vector3(440, 440, 0.10),
+		Vector3(587, 587, 0.22), Vector3(494, 494, 0.10), Vector3(587, 587, 0.55),
+	], Voice.BRASS), &"Combat")
+	_register_player("menu_move", _effect([Vector3(660, 880, 0.045)]), &"Combat")
+	_register_player("menu_accept", _effect([Vector3(660, 660, 0.055), Vector3(990, 990, 0.11)], Voice.BELL), &"Combat")
+	_register_player("menu_back", _effect([Vector3(660, 440, 0.09)]), &"Combat")
+	_register_player("menu_stamp", _effect([Vector3(300, 55, 0.22)], Voice.IMPACT), &"Combat")
 	_register_impact("punch", [
 		Vector3(240, 108, 0.11), Vector3(281, 120, 0.105), Vector3(214, 95, 0.12),
 	])
@@ -321,13 +351,32 @@ func cue(id: String) -> void:
 	player.stream_paused = _paused
 
 
+func egg_music(streak: int, paused: bool = false) -> void:
+	var drums := 0.0 if streak >= 5 else SILENT_DB
+	if _egg_score.get_sync_stream_volume(1) != drums:
+		_egg_score.set_sync_stream_volume(1, drums)
+	if _music.stream != _egg_score:
+		set_scene(1, "fengchia", true)
+	var speed := 1.12 if streak >= 8 else 1.0
+	if not is_equal_approx(_music.pitch_scale, speed):
+		_music.pitch_scale = speed
+	if paused != _paused:
+		set_paused(paused)
+
+
+func egg_stop() -> void:
+	if _music.stream == _egg_score:
+		set_paused(false)
+		set_scene(1, "station", true)
+
+
 func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	var stop := mode
 	var west: bool = WEST_STOPS.has(chapter) and WEST_STOPS[chapter].has(mode)
 	if west:
 		stop = WEST_STOPS[chapter][mode]
 	var city := west or (chapter == 1 and CITY_STOPS.has(mode)) or (chapter == 2 and NIGHT_DISTRICT_STOPS.has(mode))
-	if chapter < 1 or chapter > CHAPTERS.size() or (not city and mode not in ["title", "fight", "rest", "boss", "won", "lost"]):
+	if chapter < 1 or chapter > CHAPTERS.size() or (not city and mode not in ["title", "fengchia", "fight", "rest", "boss", "won", "lost"]):
 		return
 	var key := "%d/%s" % [chapter, mode]
 	if key == _scene_key and not retry:
@@ -348,6 +397,7 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_outgoing.stop()
 		_outgoing.stream = null
 		_fade = 0.0
+	_music.pitch_scale = 1.0
 	_scene_key = key
 	_city_stop = stop if city else ""
 	_pending_music.clear()
@@ -375,6 +425,12 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 			_music.stream = entry.stream
 		_music.play(position)
 		_ambience.stream = entry.ambience
+		_ambience.play()
+		_ambience.stream_paused = _paused
+	elif mode == "fengchia":
+		_music.stream = _egg_score
+		_music.play()
+		_ambience.stream = preload("res://assets/audio/fengchia/crowd.ogg")
 		_ambience.play()
 		_ambience.stream_paused = _paused
 	elif key == "8/won":
@@ -561,6 +617,8 @@ func _apply_music_volume() -> void:
 	if _shop_open:
 		duck = minf(duck, -3.0)
 	var base := CITY_VOLUME_DB if _city_stop != "" or _scene_key == "8/won" else MUSIC_VOLUME_DB
+	if _music.stream == _egg_score:
+		base = -10.0
 	var entry: Dictionary = _city.get(_city_stop, {})
 	if not entry.is_empty() and _music.stream == entry.stream and not _music.stream is AudioStreamSynchronized:
 		base = entry.trim_db

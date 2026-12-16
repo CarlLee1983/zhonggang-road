@@ -5,7 +5,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var main := preload("res://main.tscn").instantiate()
-	root.add_child(main)
+	preload("res://tests/test_game.gd").mount(root, main)
 	var font := main.font as FontFile
 	if font == null or font.allow_system_fallback:
 		push_error("The game must use a bundled font with system fallback disabled.")

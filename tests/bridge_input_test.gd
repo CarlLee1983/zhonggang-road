@@ -14,7 +14,7 @@ func _initialize() -> void:
 func _run() -> void:
 	for ticket in [false, true]:
 		var main := preload("res://main.tscn").instantiate()
-		root.add_child(main)
+		preload("res://tests/test_game.gd").mount(root, main)
 		await process_frame
 		if not await _play_bridge(main, ticket):
 			failed += 1

@@ -26,7 +26,7 @@ static func fade_out_battle(canvas: CanvasItem, time: float) -> void:
 
 
 static func draw_full(canvas, font: Font, time: float, run_time: float,
-		defeated: int, deaths: int, cash: int) -> void:
+		defeated: int, deaths: int, cash: int, show_stats := true) -> void:
 	if time < DAWN:
 		_rescue(canvas, font, time)
 		return
@@ -36,7 +36,7 @@ static func draw_full(canvas, font: Font, time: float, run_time: float,
 	_label(canvas, font, "全線突破", Vector2(81, 279), 44, GOLD)
 	_label(canvas, font, Route.STOPS[Route.FINAL_STAGE].line, Vector2(84, 332), 23, CREAM)
 	_label(canvas, font, "「走啦，回第二市場吃早餐。我請客！」", Vector2(84, 367), 23, CREAM)
-	if time >= SCORE_REVEAL:
+	if show_stats and time >= SCORE_REVEAL:
 		var opacity := smoothstep(SCORE_REVEAL, SCORE_REVEAL + 0.4, time)
 		var seconds := int(run_time)
 		@warning_ignore("integer_division")
@@ -48,7 +48,7 @@ static func draw_full(canvas, font: Font, time: float, run_time: float,
 		_stat(canvas, font, Vector2(308, 524), "剩餘金錢", "$%d" % cash, opacity)
 		canvas.draw_rect(Rect2(84, 604, 30, 30), Color(GOLD, opacity))
 		_label(canvas, font, "R", Vector2(92, 626), 19, Color(DUSK, opacity))
-		_label(canvas, font, "從車站再出發", Vector2(127, 626), 21, Color(CREAM, opacity))
+		_label(canvas, font, "回開始選單", Vector2(127, 626), 21, Color(CREAM, opacity))
 	var fade := 1.0 - smoothstep(DAWN, DAWN + 0.65, time)
 	if fade > 0.0:
 		canvas.draw_rect(FRAME, Color(DUSK, fade))

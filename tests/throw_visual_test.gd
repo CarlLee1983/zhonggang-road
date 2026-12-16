@@ -19,7 +19,7 @@ func _run() -> void:
 		printerr("Throw visuals require a renderer. Run without --headless.")
 		quit(1)
 		return
-	root.add_child(scene)
+	preload("res://tests/test_game.gd").mount(root, scene)
 	scene.set_physics_process(false)
 	var game := Combat.new()
 	scene.game = game

@@ -6,7 +6,17 @@
 
 ## 開始遊戲
 
-在這台 Mac 上雙擊 Play.command。其他電腦可用 Godot 4.8 匯入 project.godot 後按 F5。遊戲內建[繁體中文字型子集](assets/fonts/README.md)。開場按移動或攻擊鍵就會開始。
+在這台 Mac 上雙擊 Play.command。其他電腦可用 Godot 4.8 匯入 project.godot 後按 F5。遊戲內建[繁體中文字型子集](assets/fonts/README.md)。在標題畫面按 ↑、↓ 選擇，J 確認，Esc 返回。選「開始遊戲」後用 ←、→ 選一欄，再按 J 開始。「繼續遊戲」直接讀取最近遊玩且還沒達成結局的存檔。
+
+### 存檔與續玩
+
+三欄各自保留一輪進度。進站、進入頭目戰或船上各戰、購物、戰敗及接受援助時自動存檔。按 P 暫停後按 B，可看最近的存檔位置並確認返回標題。戰鬥中離開，下次從該場起點續玩。敵人編排不變，金錢、血量、能量和評級回到進場狀態，擊敗數、死亡、連敗與援助紀錄保留。
+
+要從頭玩或刪掉一欄，請在「開始遊戲」選取該欄，再選「重新開始」或「刪除存檔」。兩者都預設取消。破關紀錄與設定由三欄共用。設定可調整音量、靜音、畫面震動與支援平台的全螢幕模式。
+
+資料存在本機 `user://saves`，各欄與破關紀錄都有獨立備份。若存檔失敗，按 F 重試。無法復原的欄位會顯示「存檔異常」，其他欄仍可使用。網頁版清除瀏覽器資料可能遺失存檔。請只開一個遊戲分頁。若瀏覽器無法保存進度，遊戲會顯示警告，離開頁面後就會失去本次進度。
+
+桌面版會防止其他視窗覆寫已更新的存檔。若遊戲在寫入時異常結束，重開仍無法寫入，請先關閉所有遊戲視窗並備份存檔資料夾。只移除 `user://saves` 內殘留的空鎖定目錄（`.slot1.lock`、`.slot2.lock`、`.slot3.lock`、`.records.lock` 或 `.settings.lock`），保留所有存檔與備份檔。
 
 | 操作 | 鍵盤 |
 | --- | --- |
@@ -29,7 +39,7 @@
 | 戰敗後重試 | C，從本站第一波重打街戰，或立即再戰當前頭目 |
 | 頭目戰敗後返回補給 | B，回到上一個補給點重新選購。幽靈船上則回到甲板 |
 | 接受援助 | 同場連敗三次後可按 E 滿血重試，該場受到傷害降低 15% |
-| 從車站重新開始 | R，清除本輪進度 |
+| 從車站重新開始 | R，確認後在原欄開新一輪 |
 
 頭目登場時雙方都不能移動或攻擊，通關計時暫停。「FIGHT!」出現時就能出招，戰敗直接重試會跳過演出。
 
@@ -173,7 +183,19 @@
 
 兩種戰術小吃可以同時生效，立即再戰會保留效果，通關後用完。
 
-擊敗黃金動力裝甲建商、救出阿凱後可查看通關時間、擊敗敵人數、死亡次數和剩餘金錢。通關時間包含探索、補給與劇情。失敗挑戰另計，暫停及等待重試的時間不計。按 R 從台中車站再出發，會清除本輪成績與成長，並重新抽選沿途的敵人編排。關閉遊戲後不會存檔。
+擊敗黃金動力裝甲建商、救出阿凱後可查看通關時間、擊敗敵人數、死亡次數和剩餘金錢。通關時間包含探索、補給與劇情。失敗挑戰另計，暫停及等待重試的時間不計。擊敗港口頭目即可取得台中彩蛋資格。若符合登船條件，續玩會從等待登船開始，保留第八章成績。只有實際達成的結局會列入「破關紀錄」。結算會顯示各章最高連擊、評級與[整輪總分](docs/start-menu.md#最終評價計算)，重看時可按 J 直接顯示結果。按 R 回到標題。
+
+## 台中彩蛋《逢甲夜市・射氣球》
+
+打贏第八章港口頭目後，三欄共用標題選單的「台中彩蛋」。進入後選「逢甲射氣球」，首次有三發不限時練習，之後可選「重看教學」。用方向鍵或 WASD 移動準星，輕點微調、按住加速，J 射擊。P 暫停或繼續，M 靜音。正式結算前按 Esc 回列表不計成績。遊戲失去焦點會自動暫停。
+
+每局十發，前 3 發每發 8 秒，中間 4 發各 6 秒，最後 3 發各 5 秒。逾時算打空，會中斷連擊。一般氣球 10 分。第 4 到 7 發依隨機順序各出現一顆特殊氣球，珍奶 20 分、大腸包小腸 30 分，各兩顆。最後三發各有一顆 50 分的黃金雞排。留意兩側燈泡與音效，預告後 0.8 秒目標入場，每發只經過一次。
+
+連中第 3、5、8 發起，每次命中分別加 5、10、20 分，只取當前最高一級。十發全中另加 100 分。滿分 480 分由氣球 280、連擊 100、全中 100 組成。結算按 J 略過演出，再選擇重玩或返回列表。
+
+完成一局獲得糖果，50 分解鎖逢甲地瓜球、100 分珍珠奶茶、180 分大隻熊熊、300 分傳說級黃金熊熊與「逢甲夜市之王」，達標時一併取得低階獎品。480 分可得「逢甲神射手」與皇冠。選「獎品收藏」用左右鍵選擇，J 查看介紹及首次取得日期，上下鍵切換短劇回放。多項同時達成時優先演出滿分、集滿、首次全中、刷新紀錄中順位最高的一段，其他段落仍可回放。
+
+教學完成狀態、收藏、短劇、最高分、局數與全中次數存入共用破關紀錄，不影響主線能力或進度。美術位於 `assets/fengchia/`。在遊戲目錄執行 `python3 -B assets/audio/fengchia/render.py` 可用 Python 3 與 FFmpeg 重建夜市配樂、打擊樂及合成環境音。
 
 ## 綠川彩蛋《雙十路，輸的請紅茶》
 
@@ -188,7 +210,7 @@
 | 水湳機場 | 沿跑道燈看清行李車的位置，繞開後找黃色箭頭加速帶。 |
 | 中華路夜市 | 穿過立體燈籠與騎樓街屋，在兩個反向彎間留意上方的障礙方位與距離，閃開鹽酥雞、糖葫蘆和烤玉米攤車。 |
 
-擦撞會減速，可以繼續追。P 或 Esc 暫停及繼續，M 靜音，V 切換減少動態。完賽按 C 重賽，第一名可按 E 看紀念底片。未暫停時按 B 隨時回綠川。拿過第一名後，再到石椅按 E 就能重看底片或按 C 重賽。按 R 仍會從台中車站重開整輪，清除本輪紀念。
+擦撞會減速，可以繼續追。P 或 Esc 暫停及繼續，M 靜音，V 切換減少動態。完賽按 C 重賽，第一名可按 E 看紀念底片。未暫停時按 B 隨時回綠川。拿過第一名後，再到石椅按 E 就能重看底片或按 C 重賽。按 R 並確認後會從台中車站重開整輪，清除本輪紀念。
 
 本關以 1995 年的雙十路紅茶店與車隊記憶、舊中清路的交通及水湳機場為靈感。地點的串接、障礙與比賽是遊戲虛構。[攝影者的雙十路記述](https://www.flickr.com/photos/httpwwwtsaimtcomphotos/albums/72157632227566905/)與[台中市政府的機場聯外道路紀錄](https://www.taichung.gov.tw/8868/8872/9962/921186)提供時代背景。
 
@@ -220,7 +242,7 @@
 
 第一廣場和中華路夜市各有一次回看機會，清場後按 E 記下玻璃裡的船影和銀幕上的黑白電影。另六條是朝馬車票、女鬼橋照片、大肚山船影、梧棲阿姨的警告、三井名冊與台中港燈塔第四閃。第四閃會自動記錄。倉庫識別證不列入計算。
 
-打完船上最後一戰，線索未齊會回到港口，集齊八條則能看到舊站與 300 號公車的結局。按 R 會清除本輪線索。
+打完船上最後一戰，線索未齊會回到港口，集齊八條則能看到舊站與 300 號公車的結局。按 R 回到標題。新一輪要重新收集線索。
 
 </details>
 
@@ -230,6 +252,16 @@
 
 ```sh
 godot --headless --import
+godot --headless --script tests/egg_round_test.gd
+godot --headless --script tests/egg_records_test.gd
+godot --headless --script tests/egg_audio_test.gd
+godot --headless --fixed-fps 60 --script tests/egg_cabinet_test.gd
+godot --headless --fixed-fps 60 --script tests/egg_flow_test.gd
+godot --headless --script tests/save_store_test.gd
+godot --headless --script tests/checkpoint_test.gd
+godot --headless --fixed-fps 60 --script tests/session_test.gd
+godot --headless --fixed-fps 60 --script tests/menu_test.gd
+godot --headless --script tests/run_records_test.gd
 godot --headless --script tests/camera_test.gd
 godot --headless --script tests/route_test.gd
 godot --headless --script tests/race_test.gd
@@ -285,7 +317,7 @@ godot --path .
 
 開發版在終端機以 `[station]` 記錄各站街戰開場、遭遇、清場、出口及戰敗。有效時間包含戰鬥與前進至新路段的時間，停留、折返及重試各自記錄。
 
-route.gd 的 ORDER 決定行進順序，STOPS 以固定站點編號索引地點與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。美術素材與生成提示詞位於 assets。
+route.gd 的 ORDER 決定行進順序，STOPS 以固定站點編號索引地點與台詞。combat.gd 掌管戰鬥、補給、重試和進度。main.gd 負責輸入、鏡頭、角色與介面。start_menu.gd 繪製選單與結算，run_session.gd 協調續玩，save_store.gd 處理本機寫入與復原，run_records.gd 負責計分與收藏。測試載入主場景前須指定隔離的 save_directory，可用 tests/test_game.gd。美術素材與生成提示詞位於 assets。
 
 ## 阿豪的角色與打擊回饋
 
@@ -334,7 +366,7 @@ godot --mute-audio --disable-vsync --script tests/baseball_visual_test.gd
 mkdir -p build/web
 godot --headless --import
 godot --headless --export-release Web build/web/index.html
-godot --headless --main-pack build/web/index.pck --quit-after 300
+godot --headless --main-pack build/web/index.pck --fixed-fps 60 --script "$PWD/tests/menu_test.gd"
 cp assets/fonts/OFL.txt build/web/
 cp assets/audio/peritune/CREDITS.txt build/web/music-credits.txt
 cp web/favicon.ico web/favicon.svg web/favicon-16x16.png web/favicon-32x32.png web/apple-touch-icon.png web/og-image.png build/web/

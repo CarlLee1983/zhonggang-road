@@ -314,7 +314,7 @@ func _check_cargo_handoff() -> void:
 	# Exercise the actual scene order. A box must not slip behind its own
 	# mast when the loader hands the drawing off to a moving projectile.
 	var scene := preload("res://main.tscn").instantiate()
-	root.add_child(scene)
+	preload("res://tests/test_game.gd").mount(root, scene)
 	scene.set_physics_process(false)
 	var game: Combat = scene.game
 	game.started = true

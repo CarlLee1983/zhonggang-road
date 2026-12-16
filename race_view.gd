@@ -44,7 +44,7 @@ func attach(canvas: Node2D) -> void:
 	_market.attach(canvas)
 
 
-func draw(canvas: Node2D, font: Font, race: Race, paused: bool, album: bool, reduced: bool) -> void:
+func draw(canvas: Node2D, font: Font, race: Race, paused: bool, album: bool, reduced: bool, shake_enabled := true) -> void:
 	canvas.draw_set_transform_matrix(SCREEN)
 	var modeled := (not album and not reduced and race.mode != "finish"
 		and MarketWorld.covers(race.p.s) and _market.is_attached(canvas))
@@ -55,7 +55,7 @@ func draw(canvas: Node2D, font: Font, race: Race, paused: bool, album: bool, red
 		_configure_camera(race.p, reduced)
 		if not reduced:
 			var bank := -float(race.p.roll)
-			var shake := pow(float(race.p.shake), 2.0) * 56.0
+			var shake := pow(float(race.p.shake), 2.0) * 56.0 if shake_enabled else 0.0
 			var shift := Vector2(sin(_phase * 93.0), cos(_phase * 81.0)) * shake
 			var scale := Vector2.ONE * (1.0 + absf(bank) * 1.96 + shake * 0.006)
 			var world := Transform2D(bank, scale, 0.0, CENTER + shift)

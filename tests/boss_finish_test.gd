@@ -17,7 +17,7 @@ func _expect(ok: bool, label: String) -> void:
 
 func _run() -> void:
 	var scene := preload("res://main.tscn").instantiate()
-	root.add_child(scene)
+	preload("res://tests/test_game.gd").mount(root, scene)
 	scene.set_physics_process(false)
 	var game: Combat = scene.game
 	for stage in [3, 6, 9, 12, 15, 18, 21, 24, 27]:

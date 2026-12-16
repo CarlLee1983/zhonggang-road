@@ -308,6 +308,7 @@ var attack_count := 0
 var kick_connected := false
 var enemies_defeated := 0
 var deaths := 0
+var used_assistance := false
 var attack_bonus := 0
 var supply_attack_scale := 1.0
 var supply_damage_scale := 1.0
@@ -355,6 +356,7 @@ func reset() -> void:
 	kick_connected = false
 	enemies_defeated = 0
 	deaths = 0
+	used_assistance = false
 	attack_bonus = 0
 	supply_attack_scale = 1.0
 	supply_damage_scale = 1.0
@@ -713,6 +715,120 @@ func _restore_progress(progress: Dictionary) -> void:
 	supply_damage_scale = progress.supply_damage_scale
 
 
+func checkpoint_data() -> Dictionary:
+	var progress := _progress_snapshot()
+	var entry := _station_entry if station != null else _boss_entry
+	if state not in ["rest", "won"] and not entry.is_empty():
+		for key: String in entry:
+			if not key.begins_with("has_"):
+				progress[key] = entry[key]
+		progress.rating = entry.rating.duplicate()
+		if is_assisted():
+			progress.hp = progress.max_hp
+	var fallback := _checkpoint.duplicate(true)
+	if not fallback.is_empty():
+		fallback.rating.hits = 0
+		fallback.rating.remaining = 0.0
+	progress.rating.hits = 0
+	progress.rating.remaining = 0.0
+	return {
+		"deaths": deaths, "enemies_defeated": enemies_defeated, "used_assistance": used_assistance,
+		"street_attempt": station.attempt + int(state == "lost") if station != null else 0,
+		"ghost_room": ghost_room, "won": state == "won",
+		"traffic": traffic != null, "traffic_failures": _traffic_failures, "traffic_assisted": _traffic_assisted,
+		"boss_failures": _boss_failures, "boss_assisted": boss_assisted,
+		"street_assisted": station != null and station.assisted,
+		"checkpoint_stage": checkpoint_stage, "checkpoint": fallback,
+		"stage": stage, "street_roll": str(_street_roll), "progress": progress,
+	}
+
+
+# JSON decodes whole numbers as floats. Reject invalid values before touching the run.
+static func _whole(value: Variant, minimum := 0, maximum := 2147483647) -> bool:
+	return (value is int or value is float) and value >= minimum and value <= maximum and value == int(value)
+
+
+static func _valid_progress(progress: Dictionary) -> bool:
+	for key in ["has_plaza_shadow", "has_movie", "has_fourth_flash", "has_ticket", "has_photo",
+			"has_ship_shadow", "has_wuqi_warning", "has_manifest", "has_warehouse_badge"]:
+		if not progress.get(key) is bool:
+			return false
+	if not _whole(progress.get("max_hp"), 1) or not _whole(progress.get("hp"), 1, int(progress.max_hp)) \
+			or not _whole(progress.get("energy"), 0, MAX_ENERGY) or not _whole(progress.get("cash")) \
+			or not _whole(progress.get("attack_bonus")) or not _whole(progress.get("meal_chapter"), 0, 8) \
+			or not _whole(progress.get("snack_chapter"), 0, 8) \
+			or progress.get("supply_attack_scale") not in [1.0, 1.2] \
+			or progress.get("supply_damage_scale") not in [1.0, 0.8] or not progress.get("rating") is Dictionary:
+		return false
+	var stats: Dictionary = progress.rating
+	return _whole(stats.get("hits"), 0, 0) and _whole(stats.get("remaining"), 0, 0) \
+		and _whole(stats.get("best")) and _whole(stats.get("points")) and stats.get("last_move") is String \
+		and _whole(stats.get("repeats"), 0, BattleRating.REPEAT_POINTS.size() - 1) \
+		and _whole(stats.get("rank"), 0, BattleRating.MAX_RANK) \
+		and _whole(stats.get("peak"), int(stats.rank), BattleRating.MAX_RANK)
+
+
+static func valid_checkpoint(data: Dictionary) -> bool:
+	for key in ["used_assistance", "won", "traffic", "traffic_assisted", "boss_assisted", "street_assisted"]:
+		if not data.get(key) is bool:
+			return false
+	for key in ["deaths", "enemies_defeated", "street_attempt", "traffic_failures", "boss_failures"]:
+		if not _whole(data.get(key)):
+			return false
+	if not _whole(data.get("stage"), 0, Route.STOPS.size() - 1) \
+			or not _whole(data.get("checkpoint_stage"), 0, Route.STOPS.size() - 1) \
+			or not _whole(data.get("ghost_room"), -1, 5) or not data.get("street_roll") is String \
+			or not data.street_roll.is_valid_int() or str(data.street_roll.to_int()) != data.street_roll \
+			or not data.get("progress") is Dictionary or not _valid_progress(data.progress) \
+			or not data.get("checkpoint") is Dictionary:
+		return false
+	var stop := int(data.stage)
+	if (data.traffic and stop != Traffic.STAGE) or (data.ghost_room >= 0 and stop != Route.FINAL_STAGE) \
+			or (data.won and (stop != Route.FINAL_STAGE or int(data.ghost_room) not in [-1, 5])) \
+			or Station.is_street(stop) != (data.street_attempt > 0):
+		return false
+	if data.checkpoint_stage == 0:
+		return data.checkpoint.is_empty() and (data.won or stop in [0, 1])
+	if data.ghost_room >= 0:
+		return data.checkpoint_stage == Route.FINAL_STAGE and _valid_progress(data.checkpoint)
+	var shop := 0
+	for index: int in Route.ORDER:
+		if Route.STOPS[index].type == "rest":
+			shop = index
+		if index == stop:
+			break
+	return data.checkpoint_stage == shop and _valid_progress(data.checkpoint)
+
+
+func resume_checkpoint(data: Dictionary) -> bool:
+	if not valid_checkpoint(data):
+		return false
+	deaths = data.deaths
+	enemies_defeated = data.enemies_defeated
+	used_assistance = data.used_assistance
+	checkpoint_stage = data.checkpoint_stage
+	_checkpoint = data.checkpoint.duplicate(true)
+	stage = data.stage
+	ghost_room = data.ghost_room
+	_street_roll = data.street_roll.to_int()
+	started = true
+	_traffic_failures = data.traffic_failures
+	_traffic_assisted = data.traffic_assisted
+	_boss_failures = data.boss_failures
+	boss_assisted = data.boss_assisted
+	_restore_progress(data.progress)
+	_load_encounter(false, data.traffic)
+	if data.won:
+		enemies.clear()
+		state = "won"
+	if station != null:
+		station.attempt = data.street_attempt
+		station.assisted = data.street_assisted
+	if Route.STOPS[stage].type == "boss":
+		_boss_entry = _progress_snapshot()
+	return true
+
+
 func is_assisted() -> bool:
 	if traffic != null:
 		return _traffic_assisted
@@ -734,6 +850,7 @@ func retry_boss(with_assistance := false) -> void:
 	if not can_retry_boss() or (with_assistance and not can_accept_boss_assistance()):
 		return
 	if with_assistance:
+		used_assistance = true
 		if traffic != null:
 			_traffic_assisted = true
 		else:
@@ -754,9 +871,11 @@ func retry_checkpoint(with_assistance := false) -> void:
 	if state != "lost" or (with_assistance and not can_accept_street_assistance()):
 		return
 	if station != null:
+		used_assistance = used_assistance or with_assistance
 		station.assisted = station.assisted or with_assistance
 		_restore_progress(_station_entry)
 		hero.hp = hero.max_hp if station.assisted else maxi(hero.hp, ceili(hero.max_hp * 0.7))
+		_station_entry.hp = hero.hp
 		_load_encounter(true)
 		return
 	if ghost_room >= 0:

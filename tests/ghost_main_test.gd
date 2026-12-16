@@ -13,7 +13,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var main := preload("res://main.tscn").instantiate()
-	root.add_child(main)
+	preload("res://tests/test_game.gd").mount(root, main, true)
+	main.begin_slot(1, false)
+	await physics_frame
+	await physics_frame
 	await process_frame
 	if not await _play(main):
 		failed += 1
@@ -27,7 +30,6 @@ func _run() -> void:
 
 func _play(main: Node) -> bool:
 	var game: Combat = main.game
-	game.started = true
 	for stage in [1, 4]:
 		game.stage = stage
 		game.station = preload("res://station.gd").new(stage)
@@ -100,8 +102,10 @@ func _play(main: Node) -> bool:
 		await process_frame
 		_expect(main.run_time > clock, "the first playable frame starts the clock")
 	await _tap(KEY_R)
+	await _tap(KEY_DOWN)
+	await _tap(KEY_J)
 	_expect(game.ghost_room == -1 and game.stage == 0 and not game.has_fourth_flash
-		and not game.has_movie and not game.has_plaza_shadow and main.run_time == 0.0, "R restarts the run")
+		and not game.has_movie and not game.has_plaza_shadow and main.run_time < 0.1, "R restarts the run")
 	return true
 
 

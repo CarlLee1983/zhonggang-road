@@ -19,11 +19,14 @@ func _initialize() -> void:
 func _run() -> void:
 	_expect(EndingView.SCORE_REVEAL > 4.88, "results wait for the rescue and the full escape before dawn")
 	var main := preload("res://main.tscn").instantiate()
-	root.add_child(main)
+	preload("res://tests/test_game.gd").mount(root, main, true)
 	var game: Combat = main.game
 	await physics_frame
 	await physics_frame
 	_expect(main.run_time == 0.0, "the title does not count toward completion time")
+	main.begin_slot(1, false)
+	await physics_frame
+	await physics_frame
 	Input.action_press("east")
 	for frame in 12:
 		await physics_frame
@@ -68,10 +71,12 @@ func _run() -> void:
 	_expect(game.enemies_defeated == 1 and game.deaths == 1, "retry keeps the actual play history")
 	_expect(main.run_time < 0.1, "C restarts the clear clock at the street entrance")
 	await _tap(KEY_R)
-	_expect(game.enemies_defeated == 0 and game.deaths == 0 and main.run_time == 0.0
+	await _tap(KEY_DOWN)
+	await _tap(KEY_J)
+	_expect(game.enemies_defeated == 0 and game.deaths == 0 and main.run_time < 0.1
 		and main.failed_attempt_time == 0.0,
 		"the replay key clears all completion statistics")
-	_expect(game.stage == 0 and game.cash == 0 and game.hero.max_hp == 100 and not game.started,
+	_expect(game.stage == 0 and game.cash == 0 and game.hero.max_hp == 100 and game.started,
 		"the replay key starts a fresh campaign")
 	game = null
 	main.queue_free()

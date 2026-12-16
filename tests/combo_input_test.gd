@@ -11,7 +11,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var main := preload("res://main.tscn").instantiate()
-	root.add_child(main)
+	preload("res://tests/test_game.gd").mount(root, main, true)
+	main.begin_slot(1, false)
+	await physics_frame
+	await physics_frame
 	var game: Combat = main.game
 	var foe := await _ready_target(game)
 	if foe == null:
@@ -194,9 +197,15 @@ func _run() -> void:
 	quit(1 if failed > 0 else 0)
 
 
-func _fresh_encounter(game: Combat) -> Combat.Fighter:
+func _restart() -> void:
 	await _tap_key(KEY_R)
-	# Let reset consume R and observe all keys released before walking.
+	await _tap_key(KEY_DOWN)
+	await _tap_key(KEY_J)
+
+
+func _fresh_encounter(game: Combat) -> Combat.Fighter:
+	await _restart()
+	# Let reset consume J and observe all keys released before walking.
 	await physics_frame
 	await physics_frame
 	return await _ready_target(game)
@@ -255,12 +264,12 @@ func _defense_keys(main: Node, game: Combat) -> void:
 		await physics_frame
 	_expect(game.hero.pose == "guard" and game.hero.pos == origin, "A plus Shift guards without dodging")
 	_key(KEY_A, false)
-	await _tap_key(KEY_R)
+	await _restart()
 	for frame in 4:
 		await physics_frame
 	_key(KEY_SHIFT, false)
 	await physics_frame
-	_expect(not game.started and game.hero.pose == "idle" and game.grabbed == null,
+	_expect(game.started and game.hero.pose == "idle" and game.grabbed == null,
 		"reset discards guard and ignores Shift held through restart")
 
 
@@ -371,7 +380,7 @@ func _dodge_keys(game: Combat) -> void:
 	await physics_frame
 	await _tap_key(KEY_LEFT)
 	_expect(game.hero.pose != "dodge", "pause clears the first tap")
-	await _tap_key(KEY_R)
+	await _restart()
 	await physics_frame
 	await physics_frame
 	await _tap_key(KEY_LEFT)
@@ -400,13 +409,16 @@ func _cancel_dodge_counter(main: Node, game: Combat) -> void:
 			return
 		main.hit_stop = 0.05
 		await _tap_key(KEY_J)
-		await _tap_key(cancel)
+		if cancel == KEY_R:
+			await _restart()
+		else:
+			await _tap_key(cancel)
 		await physics_frame
 		if cancel == KEY_P:
 			_expect(main.paused, "pause interrupts the buffered dodge counter")
 			await _tap_key(KEY_P)
 		else:
-			_expect(not game.started and game.dodge_counter_time == 0.0, "restart clears the dodge counter")
+			_expect(game.started and game.dodge_counter_time == 0.0, "restart clears the dodge counter")
 		for frame in 30:
 			await physics_frame
 		_expect(not main.paused and game.attack_count == 0, "no delayed counter after %s" % OS.get_keycode_string(cancel))

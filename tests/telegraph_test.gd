@@ -26,7 +26,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	root.add_child(view)
+	preload("res://tests/test_game.gd").mount(root, view)
 	view.set_physics_process(false)
 	game.started = true
 	for attack in [[9, "banknotes"], [12, "rampage"], [15, "gridlock"], [18, "hundred_fists"],
