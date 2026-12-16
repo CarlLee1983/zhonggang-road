@@ -25,8 +25,9 @@
 | 查看路線、暫停或繼續 | P 或 Esc。暫停時用 ↑、↓ 選音量，←、→ 調整 |
 | 靜音或恢復聲音 | M |
 | 略過頭目登場 | E |
+| 回看線索 | 第一廣場與中華路夜市清場後，離開前按 E |
 | 戰敗後重試 | C，從本站第一波重打街戰，或立即再戰當前頭目 |
-| 頭目戰敗後返回補給 | B，回到上一個補給點重新選購 |
+| 頭目戰敗後返回補給 | B，回到上一個補給點重新選購。幽靈船上則回到甲板 |
 | 接受援助 | 同場連敗三次後可按 E 滿血重試，該場受到傷害降低 15% |
 | 從車站重新開始 | R，清除本輪進度 |
 
@@ -208,9 +209,24 @@
 
 本作以現代台灣大道為靈感，沿用「中港路」作為遊戲路名。場景、距離、地標和角色均經過改編。
 
+## 隱藏第九章「有去無回」
+
+同一輪帶著朝馬單程車票、泛黃照片和乘客名冊救出阿凱，等片尾的燈塔閃到第四次，就會滿血登船，保留購物升級。車票和名冊分別在朝馬第零月台與三井 Outlet 清場後取得。女鬼橋停戰時，要按 1 問學姊「妳是不是在等人？」才會拿到照片。缺任一件就停在港口結局。
+
+從甲板往右走，穿過一等船艙的鏡像走廊、幽靈宴會廳和船底機房。進船長室後，先躲開幽靈船長的潮汐拳和船舵，再迎戰台中城之怨。半血時會使出「中港路走一遍」，依序重現前八章的招式。留意招式提示，上下換線避開攻擊。戰敗按 C 重試當前戰鬥，按 B 回到登船時。
+
+<details>
+<summary>真結局的八條線索</summary>
+
+第一廣場和中華路夜市各有一次回看機會，清場後按 E 記下玻璃裡的船影和銀幕上的黑白電影。另六條是朝馬車票、女鬼橋照片、大肚山船影、梧棲阿姨的警告、三井名冊與台中港燈塔第四閃。第四閃會自動記錄。倉庫識別證不列入計算。
+
+打完船上最後一戰，線索未齊會回到港口，集齊八條則能看到舊站與 300 號公車的結局。按 R 會清除本輪線索。
+
+</details>
+
 ## 驗證
 
-從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。主角、小怪、頭目與街景的畫面測試需要圖形視窗。街景測試會檢查科博館前廣場和第三至八章共 21 站的畫面與街道折返。全程鍵盤測試分別採用不購物、選擇性購物、買齊永久升級三種玩法。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
+從本目錄執行。將 godot 換成 Godot 4.8 執行檔。各測試應回傳 0，印出測試結果，且沒有腳本錯誤。主角、小怪、頭目與街景的畫面測試需要圖形視窗。街景測試會檢查科博館前廣場和第三至八章共 21 站的畫面與街道折返。全程鍵盤測試分別採用不購物、選擇性購物、買齊永久升級三種玩法，分別驗證港口結局、幽靈船普通結局與真結局。鏡頭測試列出三種更新頻率下的最低畫面速度和鏡頭位移。
 
 ```sh
 godot --headless --import
@@ -251,6 +267,10 @@ godot --headless --script tests/music_test.gd
 godot --headless --script tests/font_test.gd
 godot --headless --script tests/chapter_boss_test.gd
 godot --headless --fixed-fps 60 --script tests/ending_test.gd
+godot --headless --fixed-fps 60 --script tests/ghost_enemy_test.gd
+godot --headless --fixed-fps 60 --script tests/ghost_ship_test.gd
+godot --headless --fixed-fps 60 --script tests/ghost_view_test.gd
+godot --headless --fixed-fps 60 --script tests/ghost_main_test.gd
 godot --mute-audio --script tests/scenery_test.gd
 godot --mute-audio --script tests/throw_visual_test.gd
 godot --mute-audio --script tests/hero_visual_test.gd

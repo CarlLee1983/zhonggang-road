@@ -7,6 +7,7 @@ const MarketBoss = preload("res://market_boss.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const Traffic = preload("res://chaoma_traffic.gd")
+const GhostEnemy = preload("res://ghost_enemy.gd")
 const ChapterBoss = preload("res://chapter_boss.gd")
 
 enum GroundChain { NONE, JAB, CROSS, KICK, KNEE }
@@ -289,6 +290,11 @@ var team_time := -1.0
 var team_origin := Vector2.ZERO
 var team_targets: Array[Fighter] = []
 var team_starts: Array[Vector2] = []
+var ghost_room := -1
+var ghost_enemy: GhostEnemy
+var has_plaza_shadow := false
+var has_movie := false
+var has_fourth_flash := false
 var has_ticket := false
 var has_photo := false
 var has_ship_shadow := false
@@ -333,6 +339,11 @@ func reset() -> void:
 	stage = 0
 	energy = 0
 	cash = 0
+	ghost_room = -1
+	ghost_enemy = null
+	has_plaza_shadow = false
+	has_movie = false
+	has_fourth_flash = false
 	has_ticket = false
 	has_photo = false
 	has_ship_shadow = false
@@ -394,7 +405,10 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 		return
 	station = null
 	_station_entry.clear()
-	if Station.is_street(stage):
+	if ghost_room >= 0:
+		ghost_enemy = GhostEnemy.new(ghost_room)
+		enemies.append(Fighter.new(Vector2(1035, 600), ghost_enemy.health(), 3, -1))
+	elif Station.is_street(stage):
 		station = Station.new(stage, _street_roll >> stage)
 	elif enter_traffic:
 		traffic = Traffic.new()
@@ -425,6 +439,9 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 			return
 		started = true
 
+	if ghost_enemy != null and ghost_enemy.in_intro() and not enemies.is_empty():
+		ghost_enemy.step(enemies[0], hero, dt)
+		return
 	if station != null and _station_entry.is_empty():
 		_station_entry = _progress_snapshot()
 	if team_time >= 0.0 or super_time >= 0.0:
@@ -490,6 +507,9 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	if state == "clear" or state == "rest":
 		var exit_x := station.exit_x if station != null else EXIT_X
 		if hero.pos.x >= exit_x and move.x > 0.0:
+			if ghost_room >= 0:
+				_enter_ghost_room(ghost_room + 1)
+				return
 			if station != null:
 				station.finish("exit")
 			var leaving_boss: bool = Route.STOPS[stage].type == "boss"
@@ -519,14 +539,15 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 				has_ship_shadow = true
 			elif stage == Route.WUQI:
 				has_wuqi_warning = true
-			cash += 300
+			if ghost_room < 0 or is_chapter_end():
+				cash += 300
 			if is_chapter_end():
 				cash += rating.chapter_bonus()
 			hero.hp = mini(hero.max_hp, hero.hp + 30)
 			boss_assisted = false
 		supply_attack_scale = 1.0
 		supply_damage_scale = 1.0
-		state = "won" if stage == Route.FINAL_STAGE else "clear"
+		state = "won" if stage == Route.FINAL_STAGE and is_chapter_end() else "clear"
 		return
 
 	for enemy: Fighter in enemies:
@@ -549,7 +570,53 @@ func answer_ghost(ask: bool) -> void:
 	state = "clear"
 
 
+func review_clue() -> bool:
+	if state != "clear":
+		return false
+	match stage:
+		1: has_plaza_shadow = true
+		4: has_movie = true
+		_: return false
+	return true
+
+
+func can_board() -> bool:
+	return has_ticket and has_photo and has_manifest
+
+
+func record_flash() -> bool:
+	if ghost_room >= 0 or stage != Route.FINAL_STAGE or state != "won" or not can_board():
+		return false
+	has_fourth_flash = true
+	return true
+
+
+func all_clues() -> bool:
+	return can_board() and has_ship_shadow and has_wuqi_warning and has_plaza_shadow and has_movie and has_fourth_flash
+
+
+func board_ship() -> bool:
+	if ghost_room >= 0 or stage != Route.FINAL_STAGE or state != "won" or not can_board() or not has_fourth_flash:
+		return false
+	hero.hp = hero.max_hp
+	rating = BattleRating.new()
+	_enter_ghost_room(0)
+	_checkpoint = _progress_snapshot()
+	checkpoint_stage = stage
+	return true
+
+
+func _enter_ghost_room(room: int) -> void:
+	ghost_room = room
+	_boss_failures = 0
+	boss_assisted = false
+	_load_encounter()
+	_boss_entry = _progress_snapshot()
+
+
 func is_chapter_end() -> bool:
+	if ghost_room >= 0:
+		return ghost_room == 5
 	return stage == Route.FINAL_STAGE or Route.STOPS[Route.next_stage(stage)].chapter != Route.STOPS[stage].chapter
 
 
@@ -612,6 +679,9 @@ func buy(index: int) -> String:
 func _progress_snapshot() -> Dictionary:
 	return {
 		"rating": rating.snapshot(),
+		"has_plaza_shadow": has_plaza_shadow,
+		"has_movie": has_movie,
+		"has_fourth_flash": has_fourth_flash,
 		"has_ticket": has_ticket, "has_photo": has_photo, "has_ship_shadow": has_ship_shadow,
 		"has_wuqi_warning": has_wuqi_warning,
 		"has_manifest": has_manifest, "has_warehouse_badge": has_warehouse_badge,
@@ -623,6 +693,9 @@ func _progress_snapshot() -> Dictionary:
 
 func _restore_progress(progress: Dictionary) -> void:
 	rating.restore(progress.rating)
+	has_plaza_shadow = progress.has_plaza_shadow
+	has_movie = progress.has_movie
+	has_fourth_flash = progress.has_fourth_flash
 	has_ticket = progress.has_ticket
 	has_photo = progress.has_photo
 	has_ship_shadow = progress.has_ship_shadow
@@ -669,6 +742,8 @@ func retry_boss(with_assistance := false) -> void:
 	if is_assisted():
 		hero.hp = hero.max_hp
 	_load_encounter(false, traffic != null)
+	if ghost_enemy != null:
+		ghost_enemy.skip_intro()
 
 
 func can_accept_street_assistance() -> bool:
@@ -684,6 +759,10 @@ func retry_checkpoint(with_assistance := false) -> void:
 		hero.hp = hero.max_hp if station.assisted else maxi(hero.hp, ceili(hero.max_hp * 0.7))
 		_load_encounter(true)
 		return
+	if ghost_room >= 0:
+		_restore_progress(_checkpoint)
+		_enter_ghost_room(0)
+		return
 	if checkpoint_stage == 0:
 		reset()
 		return
@@ -698,6 +777,8 @@ func _calling_father() -> bool:
 
 
 func can_special() -> bool:
+	if ghost_enemy != null and ghost_enemy.in_intro():
+		return false
 	if chapter_boss != null and chapter_boss.in_handoff():
 		return false
 	return started and state == "fight" and not _calling_father() and hero.hp > 0 and energy >= ENERGY_BAR \
@@ -921,7 +1002,7 @@ func _sweep_impact(origin: Vector2, damage: int) -> void:
 			continue
 		var move := "team" if team_time >= 0.0 else "ultimate"
 		if enemy.kind == 3:
-			for controller in [market, museum, executive, chapter_boss]:
+			for controller in [market, museum, executive, chapter_boss, ghost_enemy]:
 				if controller != null:
 					controller.interrupt(enemy)
 			_damage_boss(enemy, damage, true)
@@ -1502,6 +1583,9 @@ func _damage_boss(enemy: Fighter, damage: int, bypass_armor := false) -> void:
 		if executive.phase == "call":
 			boss_stun = 0.0
 		return
+	if ghost_enemy != null:
+		enemy.hp = maxi(0, enemy.hp - ghost_enemy.damage_taken(damage, enemy.hp))
+		return
 	if bypass_armor or boss_stun > 0.0:
 		enemy.hp = maxi(0, enemy.hp - damage)
 		return
@@ -1531,6 +1615,8 @@ func _remove_defeated(index: int) -> void:
 		state = "dialogue"
 		return
 	if enemy.hp == 0:
+		if ghost_enemy != null:
+			ghost_enemy.defeat()
 		if chapter_boss != null and chapter_boss.has_successor():
 			chapter_boss = ChapterBoss.new(stage, chapter_boss.tier + 1)
 			enemies[index] = Fighter.new(enemy.pos, chapter_boss.health(), 3, enemy.facing)
@@ -2282,6 +2368,11 @@ func _step_enemy(enemy: Fighter, dt: float) -> void:
 	if enemy._pose_time > 0.0:
 		return
 	if enemy.kind == 3:
+		if ghost_enemy != null:
+			var damage := ghost_enemy.step(enemy, hero, dt)
+			if damage > 0:
+				_receive_hit(hero, damage, 24.0, ghost_enemy.direction, 0.75)
+			return
 		if market != null:
 			var damage := market.step(enemy, hero, dt)
 			if damage > 0:

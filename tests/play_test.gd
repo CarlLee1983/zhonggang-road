@@ -314,6 +314,7 @@ func _street_assistance(main: Node) -> void:
 func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 	var held: Array[Key] = []
 	var seen_styles: Dictionary = {}
+	var sidestep := 0
 	for i in 14400:
 		if game.state != "fight" or (stop_after_wave > 0 and game.station.cleared >= stop_after_wave):
 			break
@@ -356,6 +357,14 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 				inputs = ChapterBossTactics.inputs(game)
 			var movement: Vector2 = inputs[0]
 			buttons = [movement.x < 0, movement.x > 0, movement.y < 0, movement.y > 0, inputs[1], inputs[2]]
+		elif game.ghost_room >= 0:
+			# Follow the on-screen lane cue until the attack ends, then close in again.
+			if game.ghost_enemy.hint.is_empty():
+				sidestep = 0
+			else:
+				if sidestep == 0:
+					sidestep = -1 if feet.y >= 600 else 1
+				buttons = [false, false, sidestep < 0, sidestep > 0, false, false]
 		elif game.station != null and target.kind == Station.CART_KIND and target.pose in ["warn", "charge"]:
 			buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
 		for index in FIGHT_KEYS.size():
@@ -626,6 +635,11 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 			else:
 				_expect(game.supply_attack_scale == 1.0 and game.supply_damage_scale == 1.0,
 					"%s consumes any active tactical dishes" % label)
+			if strategy == "growth" and stage in [1, 4]:
+				await _tap(KEY_E)
+				if not _expect(game.has_plaza_shadow if stage == 1 else game.has_movie,
+						"E reviews the clue before leaving %s" % label):
+					return false
 			_report_stop("fight_clear", game)
 		if next_stage != -1:
 			var street = game.station if stage in [4, 7] else null
@@ -665,13 +679,20 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 		return false
 	if not _expect(main.ending_time >= EndingView.SCORE_REVEAL + 0.4 and main.run_time > 0.0
 			and game.deaths == expected_deaths and game.enemies_defeated == expected_defeated,
-			"credits show a completed run with its expected deaths and enemy count"):
+			"rescue preserves the expected deaths and enemy count"):
 		return false
 	var time: float = main.run_time
 	await _tap(KEY_D)
 	_expect(game.state == "won" and game.stage == Route.FINAL_STAGE and main.run_time == time,
 		"right stays at final victory with the finished clock")
 	_report_stop("ending", game)
+	if strategy == "skill":
+		for frame in 600:
+			await physics_frame
+		_expect(game.state == "won" and game.ghost_room == -1 and not game.has_fourth_flash,
+			"declining the photo leaves the original ending on screen")
+	elif not await _ship_route(main, strategy == "growth"):
+		return false
 	await _tap(KEY_R)
 	_expect(game.stage == 0 and game.state == "fight" and not game.started
 		and game.cash == 0 and game.attack_bonus == 0 and game.hero.hp == 100 and game.hero.max_hp == 100
@@ -680,6 +701,42 @@ func _campaign(main: Node, strategy: String, exercise_retries := true) -> bool:
 		"R resets the campaign after final victory")
 	_report_stop("replay", game)
 	return true
+
+func _ship_route(main: Node, complete: bool) -> bool:
+	var game = main.game
+	for frame in 900:
+		if game.ghost_room == 0:
+			break
+		await physics_frame
+	if not _expect(game.ghost_room == 0 and game.has_fourth_flash and game.all_clues() == complete,
+			"the lighthouse interrupts the credits for both three-item routes"):
+		return false
+	var before: int = game.enemies_defeated
+	var cash: int = game.cash
+	for room in 6:
+		if not _expect(game.state == "fight" and game.ghost_room == room, "entered ship room %d" % room):
+			return false
+		await _fight(game, true)
+		var expected := "won" if room == 5 else "clear"
+		if not _expect(game.state == expected and game.enemies_defeated == before + room + 1,
+				"ship room %d clears once (state=%s, hp=%d)" % [room, game.state, game.hero.hp]):
+			return false
+		if room != 5:
+			_key(KEY_D, true)
+			for frame in 420:
+				await physics_frame
+				if game.ghost_room != room:
+					break
+			_key(KEY_D, false)
+	if not _expect(game.cash == cash + 300 + 20 * game.rating.peak, "one final ship payout"):
+		return false
+	var end_time: float = main.run_time
+	for frame in 1500:
+		await physics_frame
+	print("Ship ending: complete=", game.all_clues(), " hp=", game.hero.hp)
+	return _expect(game.state == "won" and game.all_clues() == complete and main.run_time == end_time,
+		"ship ending preserves the selected branch and stops the run clock")
+
 
 func _run() -> void:
 	seed(2908)

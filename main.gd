@@ -11,6 +11,9 @@ const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
 const BossIntro = preload("res://boss_intro.gd")
 const BossFinish = preload("res://boss_finish.gd")
+const GhostView = preload("res://ghost_view.gd")
+const GhostEnding = preload("res://ghost_ending.gd")
+const SHIP_ROOMS := ["甲板", "鏡廊", "舞廳", "機房", "船長室", "台中城之怨"]
 const EndingView = preload("res://ending_view.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StationView = preload("res://station_view.gd")
@@ -80,6 +83,8 @@ var run_time := 0.0
 var failed_attempt_time := 0.0
 var _attempt_started_at := 0.0
 var ending_time := 0.0
+var _deck_started_at := 0.0
+var _fallen: Combat.Fighter
 var intro: BossIntro
 var finish: BossFinish
 var shopping := false
@@ -258,6 +263,9 @@ func _track_dash(event: InputEventKey) -> void:
 
 
 func _set_scene_music(retry: bool = false) -> void:
+	if game.ghost_room >= 0:
+		sound.set_scene(8, "boss" if game.ghost_room >= 4 else "outlet", retry)
+		return
 	var stop: Dictionary = Route.STOPS[game.stage]
 	var mode: String = stop.get("music", stop.type)
 	sound.set_scene(stop.chapter, mode, retry)
@@ -280,6 +288,8 @@ func _input(event: InputEvent) -> void:
 	if paused or wait_for_release or shopping or finish != null or game.state == "dialogue":
 		return
 	if intro != null and intro.time < BossIntro.FIGHT:
+		return
+	if game.ghost_enemy != null and game.ghost_enemy.in_intro():
 		return
 	if event is InputEventKey and game.state in ["fight", "clear"] and game.grabbed == null and not _guard_held:
 		_track_dash(event)
@@ -360,10 +370,13 @@ func _physics_process(dt: float) -> void:
 	var assisted_retry := (game.can_accept_street_assistance() or game.can_accept_boss_assistance()) \
 		and Input.is_action_just_pressed("interact")
 	var retry := assisted_retry or (Input.is_action_just_pressed("checkpoint") and game.state == "lost"
-		and (game.checkpoint_stage > 0 or game.station != null))
+		and (boss_retry or game.checkpoint_stage > 0 or game.station != null))
 	var return_to_shop := boss_retry and Input.is_action_just_pressed("return_to_shop")
 	if Input.is_action_just_pressed("retry") or retry or return_to_shop:
 		if return_to_shop:
+			if game.ghost_room >= 0:
+				run_time = _deck_started_at
+				_attempt_started_at = run_time
 			game.retry_checkpoint()
 		elif retry and boss_retry:
 			game.retry_boss(assisted_retry)
@@ -377,7 +390,9 @@ func _physics_process(dt: float) -> void:
 			run_time = 0.0
 			failed_attempt_time = 0.0
 			_attempt_started_at = 0.0
-			ending_time = 0.0
+			_deck_started_at = 0.0
+		ending_time = 0.0
+		_fallen = null
 		_clear_intro()
 		finish = null
 		_teammates.clear()
@@ -413,6 +428,14 @@ func _physics_process(dt: float) -> void:
 		return
 	if paused:
 		_adjust_volume()
+		return
+	if game.ghost_enemy != null and game.ghost_enemy.in_intro():
+		transition = maxf(0, transition - dt)
+		if Input.is_action_just_pressed("interact"):
+			game.ghost_enemy.skip_intro()
+			transition = 0.0
+		else:
+			game.step(dt, Vector2.ZERO, false, false, false)
 		return
 	if game.state == "dialogue":
 		run_time += dt
@@ -459,11 +482,28 @@ func _physics_process(dt: float) -> void:
 		wait_for_release = false
 	if not _race_held.is_empty():
 		return
+	if game.state == "clear" and Input.is_action_just_pressed("interact") and game.review_clue():
+		sound.cue("hour_chime")
 	if not shopping and _near_river_bench() and Input.is_action_just_pressed("interact"):
 		_enter_race()
 		return
 	if game.state == "won":
 		ending_time += dt
+		if game.ghost_room < 0 and game.can_board():
+			var time := ending_time - EndingView.DAWN
+			if time >= GhostEnding.FLASH and not game.has_fourth_flash and game.record_flash():
+				sound.cue("hour_chime")
+			if time >= GhostEnding.DURATION and game.board_ship():
+				_deck_started_at = run_time
+				_attempt_started_at = run_time
+				ending_time = 0.0
+				visit_time = 0.0
+				transition = 0.34
+				camera_x = 0.0
+				_reset_combat_input()
+				_set_scene_music()
+				sound.cue("station_whoosh")
+				return
 	elif game.started and game.state != "lost":
 		run_time += dt
 	if shopping:
@@ -553,6 +593,8 @@ func _physics_process(dt: float) -> void:
 		return
 	var first_step := not game.started
 	var previous := game.state
+	var room := game.ghost_room
+	var warned := room >= 0 and not game.ghost_enemy.hint.is_empty()
 	var stage := game.stage
 	var hp := game.hero.hp
 	var cash := game.cash
@@ -619,6 +661,18 @@ func _physics_process(dt: float) -> void:
 	var was_carrying := game.carrying_parcel
 	game.step(dt, move, punch, kick, jump, camera_x, charged, holding and _punch_hold > 0.0, repeat_kick, controls)
 	var crossed := crossing and game.traffic == null
+	if room != game.ghost_room:
+		_fallen = null
+		_set_scene_music()
+		sound.cue("station_whoosh")
+	elif room >= 0:
+		if previous == "fight" and game.state in ["clear", "won"]:
+			_fallen = targets[0]
+			_reset_combat_input()
+			if game.state == "clear":
+				sound.cue("station_won")
+		elif not warned and not game.ghost_enemy.hint.is_empty():
+			sound.cue("station_warn")
 	if game.traffic != null and game.traffic.passed < game.traffic.cars.size():
 		if game.traffic.warning > warning:
 			sound.cue("station_warn")
@@ -682,7 +736,7 @@ func _physics_process(dt: float) -> void:
 				sound.cue("boss_land")
 			_:
 				sound.cue("punch")
-	if (stage != game.stage or crossed) and game.state == "fight":
+	if (stage != game.stage or crossed or room != game.ghost_room) and game.state == "fight":
 		_attempt_started_at = run_time
 	if previous == "fight" and game.state == "lost":
 		failed_attempt_time += run_time - _attempt_started_at
@@ -727,7 +781,7 @@ func _physics_process(dt: float) -> void:
 		elif elite_defeated:
 			street_reward = "ELITE  +$%d" % Combat.ELITE_CASH
 			street_reward_time = 2.0
-	if previous == "fight" and game.state in ["clear", "won"] and Route.STOPS[stage].type == "boss":
+	if room < 0 and previous == "fight" and game.state in ["clear", "won"] and Route.STOPS[stage].type == "boss":
 		finish = BossFinish.new(stage, targets[0], game.hero.facing, game.cash - cash, game.hero.hp - hp)
 		for key: String in buffered:
 			buffered[key] = 0.0
@@ -769,7 +823,7 @@ func _physics_process(dt: float) -> void:
 					_hit(targets[i], "kick" if _kick_landed else "punch", dt, contacts[i])
 				hit_shown = true
 		# A lethal hit can leave the king splitting at zero HP until both minis appear.
-		if targets[i].pose == "defeated" and (targets[i].hp < health[i] or targets[i].kind == Station.JELLY_KIND):
+		if room < 0 and targets[i].pose == "defeated" and (targets[i].hp < health[i] or targets[i].kind == Station.JELLY_KIND):
 			var away: int = collision_directions.get(targets[i], game.hero.facing)
 			if team_before >= 0.0 or super_before >= 0.0:
 				var origin := game.super_origin if super_before >= 0.0 else game.team_origin
@@ -783,7 +837,10 @@ func _physics_process(dt: float) -> void:
 		buffered.kick = maxf(0.0, buffered.kick - _follow_up_extension)
 		_follow_up_extension = 0.0
 		if game.guard_flash <= 0.0:
-			_hit(game.hero, "hurt", dt, game.hero.pos + Vector2(game.hero.facing * 38, -92))
+			var contact := game.hero.pos + Vector2(game.hero.facing * 38, -92)
+			if room >= 0:
+				contact = Vector2(previous_x, game.hero.pos.y - 88 - game.hero.height)
+			_hit(game.hero, "hurt", dt, contact)
 	if first_step and game.started or stage != game.stage:
 		_set_scene_music()
 	if previous != game.state and game.state == "lost":
@@ -816,7 +873,7 @@ func _physics_process(dt: float) -> void:
 		_update_executive_sound(executive_phase, executive_dodge, dt)
 	if game.chapter_boss != null and game.state == "fight":
 		_update_chapter_boss_sound(chapter_boss_phase, chapter_boss_feedback, dt)
-	if stage != game.stage or crossed:
+	if stage != game.stage or crossed or room != game.ghost_room:
 		_kick_landed = false
 		_reset_combat_input()
 		station_view.reset()
@@ -824,7 +881,7 @@ func _physics_process(dt: float) -> void:
 		visit_time = 0
 		transition = 0.34
 		camera_x = 0
-		if Route.STOPS[game.stage].type == "boss" and game.traffic == null:
+		if game.ghost_room < 0 and Route.STOPS[game.stage].type == "boss" and game.traffic == null:
 			transition = 0.0
 			intro = BossIntro.new(game.stage)
 			_frame_boss_portrait()
@@ -1067,7 +1124,10 @@ func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2) -> v
 	# Legacy hits counted the contact tick toward their duration.
 	hit_stop = 0.045 - dt * 0.5
 	boss_hit_direction = 0
-	if target == game.hero and Route.STOPS[game.stage].type == "boss":
+	if target == game.hero and game.ghost_enemy != null:
+		boss_hit_direction = game.ghost_enemy.direction
+		spark.x -= boss_hit_direction * 38
+	elif target == game.hero and Route.STOPS[game.stage].type == "boss":
 		# Record the contact before knockback. The hero can be facing away.
 		for battle in [game.market, game.museum, game.executive, game.chapter_boss]:
 			if battle != null:
@@ -1240,7 +1300,9 @@ func _draw_scenery() -> void:
 			else:
 				StreetEnemiesView.draw_contact(scenery, enemy, left)
 		return
-	if game.stage >= 8:
+	if game.ghost_room >= 0:
+		GhostView.background(scenery, mini(game.ghost_room + 1, 5))
+	elif game.stage >= 8:
 		DistrictView.draw(scenery, game.stage, roundf(camera_x) - _shake(), elapsed)
 		if game.stage == Route.DADU_PEAK and game.state == "clear" and game.has_ship_shadow:
 			var reveal := smoothstep(BossFinish.LAND, BossFinish.DURATION, finish.time) if finish != null else 1.0
@@ -1379,16 +1441,26 @@ func _draw_grand_slam(origin: Vector2, age: float) -> void:
 	BaseballView.draw_ball(self, ball, 38, BaseballView.spin_frame(age))
 
 
+func _draw_port_ending() -> void:
+	EndingView.draw_full(self, font, ending_time, run_time, game.enemies_defeated, game.deaths, game.cash)
+	if ending_time >= EndingView.SCORE_REVEAL:
+		var opacity := smoothstep(EndingView.SCORE_REVEAL, EndingView.SCORE_REVEAL + 0.4, ending_time)
+		draw_string(font, Vector2(84, 674), _rating_summary(), HORIZONTAL_ALIGNMENT_LEFT,
+			-1, 20, Color(EndingView.GOLD, opacity))
+
+
 func _draw() -> void:
 	if race != null:
 		_race_view.draw(self, font, race, paused, race_album, race_reduced)
 		return
 	if game.state == "won" and ending_time >= EndingView.CUT:
-		EndingView.draw_full(self, font, ending_time, run_time, game.enemies_defeated, game.deaths, game.cash)
-		if ending_time >= EndingView.SCORE_REVEAL:
-			var opacity := smoothstep(EndingView.SCORE_REVEAL, EndingView.SCORE_REVEAL + 0.4, ending_time)
-			draw_string(font, Vector2(84, 674), _rating_summary(), HORIZONTAL_ALIGNMENT_LEFT,
-				-1, 20, Color(EndingView.GOLD, opacity))
+		if game.ghost_room >= 0:
+			GhostEnding.draw_ending(self, font, ending_time - EndingView.CUT, game.all_clues(),
+				run_time, game.enemies_defeated, game.deaths, game.cash, _rating_summary())
+		elif game.can_board() and ending_time >= EndingView.DAWN:
+			GhostEnding.draw_intro(self, font, ending_time - EndingView.DAWN)
+		else:
+			_draw_port_ending()
 		if paused:
 			_center("P  繼續", 688, 22, MINT)
 		return
@@ -1589,7 +1661,7 @@ func _draw() -> void:
 		var rise := 205.0 if game.market != null else 255.0
 		if game.stage == 12:
 			rise = 302.0
-		elif game.stage == Route.FINAL_STAGE and game.chapter_boss.tier == 2:
+		elif game.stage == Route.FINAL_STAGE and game.chapter_boss != null and game.chapter_boss.tier == 2:
 			rise = 335.0
 		TeamFx.stars(self, Vector2(boss_feet.x, maxf(125, boss_feet.y - rise)), game.boss_stun)
 	if impact > 0 and boss_hit_direction != 0:
@@ -1696,6 +1768,16 @@ func _draw_chief() -> void:
 	chief.material.set_shader_parameter("dissolve", BossFinish.Fall.fade(finish.time) if finish != null else 0.0)
 	if finish != null:
 		finish.draw_body(chief, roundf(camera_x) - _shake())
+		return
+	if game.ghost_room >= 0:
+		var foe: Combat.Fighter = game.enemies[0] if not game.enemies.is_empty() else _fallen
+		if foe != null:
+			var ghost := game.ghost_enemy
+			var feet := foe.pos - Vector2(roundf(camera_x) - _shake(), foe.height)
+			var opacity: float = [0.80, 0.68, 0.86, 0.80, 1.0, 1.0][game.ghost_room]
+			if game.ghost_room == 5 and ghost.key != "wrath":
+				GhostView.draw(chief, "wrath", 2, Vector2(1060, 524), foe.facing, 0.47)
+			GhostView.draw(chief, ghost.key, ghost.frame, feet, foe.facing, opacity)
 		return
 	if game.enemies.is_empty() or game.enemies[0].kind != 3:
 		return
@@ -1947,8 +2029,12 @@ func _hud() -> void:
 		draw_rect(Rect2(x, 65, fill * 21, 16), Color("ff473b"))
 		draw_rect(Rect2(x, 65, fill * 21, 4), Color("ffa376"))
 	var stop: Dictionary = Route.STOPS[game.stage]
-	_right("%d-%d  %s" % [stop.chapter, stop.number, stop.name], 1251, 50, 30)
-	_right(Route.TITLES[stop.chapter - 1], 1251, 81, 20, GOLD)
+	if game.ghost_room >= 0:
+		_right("9-%d  %s" % [game.ghost_room + 1, SHIP_ROOMS[game.ghost_room]], 1251, 50, 30)
+		_right("有去無回", 1251, 81, 20, GOLD)
+	else:
+		_right("%d-%d  %s" % [stop.chapter, stop.number, stop.name], 1251, 50, 30)
+		_right(Route.TITLES[stop.chapter - 1], 1251, 81, 20, GOLD)
 	if quiet:
 		_right("M  靜音中", 1251, 109, 17, MINT)
 	_draw_team_energy()
@@ -1993,7 +2079,13 @@ func _hud() -> void:
 		if not hint.is_empty():
 			phase_label += "  •  " + hint
 		var boss_name: String = Route.FATHER_NAME if game.executive != null and game.executive.father else stop.boss
-		if game.stage == Route.FINAL_STAGE:
+		if game.ghost_room >= 0:
+			boss_name = game.ghost_enemy.title
+			phase_label = ""
+			if not game.ghost_enemy.hint.is_empty() and game.state == "fight":
+				draw_rect(Rect2(305, 156, 670, 44), INK)
+				_center(game.ghost_enemy.hint, 187, 23, GOLD)
+		elif game.stage == Route.FINAL_STAGE:
 			boss_name = Route.PORT_BOSSES[game.chapter_boss.tier - 1]
 		_center(boss_name + phase_label, 46, 26, GOLD if angry else Color.WHITE)
 		draw_rect(Rect2(420, 60, 440, 22), INK)
@@ -2054,7 +2146,8 @@ func _hud() -> void:
 			_center("風神：看見船影了嗎？循著汽笛聲下山。", 164, 23, MINT)
 		elif game.stage == Route.WUQI and game.has_wuqi_warning:
 			_center(Route.WUQI_WARNING, 164, 23, MINT)
-		_right("往%s  →" % Route.STOPS[Route.next_stage(game.stage)].name, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
+		var destination: String = SHIP_ROOMS[game.ghost_room + 1] if game.ghost_room >= 0 else Route.STOPS[Route.next_stage(game.stage)].name
+		_right("往%s  →" % destination, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
 		var rest_hint := "靠近單車按 E 買小吃，或直接往右前進"
 		if game.stage == 26:
@@ -2063,7 +2156,7 @@ func _hud() -> void:
 			rest_hint = "E  看紀念圖　 →  繼續" if race_won else "E  看底片　 →  繼續"
 		_center(rest_hint, 694, 22)
 	var calling := game.executive != null and game.executive.phase == "call"
-	var opening := visit_time < 4.0 and (game.stage != Traffic.STAGE or game.traffic != null)
+	var opening := game.ghost_room < 0 and visit_time < 4.0 and (game.stage != Traffic.STAGE or game.traffic != null)
 	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (opening or calling):
 		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
 		if calling:
@@ -2097,8 +2190,8 @@ func _old_city_notice() -> String:
 			16, Station.OUTLET_STOP, 25: return Route.STOPS[game.stage].clear_line
 			Route.BRIDGE_STAGE:
 				return "收到學姊的泛黃照片。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
-			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？"
-			4: return "銀幕亮了。黑白電影裡，阿凱站在一座大鐘下。"
+			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？" if game.has_plaza_shadow else "E  回看玻璃上的倒影"
+			4: return "銀幕亮了。黑白電影裡，阿凱站在一座大鐘下。" if game.has_movie else "E  回看黑白電影"
 			Station.MUSEUM_PLAZA_STOP: return "大將敲完最後一響。館裡傳來一聲低吼……"
 		return ""
 	if not game.station.active:
@@ -2249,29 +2342,37 @@ func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) 
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	_label(value, Vector2(roundf(x - width), y), size, color)
 
+func _draw_route(stop: Dictionary) -> void:
+	_center("第 %d 章    %s     /     %s" % [stop.chapter, Route.TITLES[stop.chapter - 1], stop.name], 263, 28)
+	draw_line(Vector2(220, 333), Vector2(1060, 333), Color("566179"), 6)
+	draw_line(Vector2(220, 333), Vector2(220 + 120 * (stop.chapter - 1), 333), MINT, 6)
+	for i in Route.TITLES.size():
+		var x := 220 + 120 * i
+		var active: bool = i + 1 == stop.chapter
+		var color := GOLD if active else (MINT if i < stop.chapter else Color("8993a9"))
+		draw_circle(Vector2(x, 333), 12 if active else 7, color)
+		var name: String = Route.TITLES[i]
+		var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+		_label(name, Vector2(x - w / 2, 383), 19, color)
+
+
 func _overlay(stop: Dictionary) -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color("090c23c8"))
 	if paused:
 		_center("中港直直挵", 203, 54, GOLD)
-		_center("第 %d 章    %s     /     %s" % [stop.chapter, Route.TITLES[stop.chapter - 1], stop.name], 263, 28)
-		draw_line(Vector2(220, 333), Vector2(1060, 333), Color("566179"), 6)
-		draw_line(Vector2(220, 333), Vector2(220 + 120 * (stop.chapter - 1), 333), MINT, 6)
-		for i in Route.TITLES.size():
-			var x := 220 + 120 * i
-			var active: bool = i + 1 == stop.chapter
-			var color := GOLD if active else (MINT if i < stop.chapter else Color("8993a9"))
-			draw_circle(Vector2(x, 333), 12 if active else 7, color)
-			var name: String = Route.TITLES[i]
-			var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-			_label(name, Vector2(x - w / 2, 383), 19, color)
+		if game.ghost_room >= 0:
+			_center("第 9 章    有去無回     /     " + SHIP_ROOMS[game.ghost_room], 263, 28)
+			_center("  →  ".join(SHIP_ROOMS), 345, 23, MINT)
+		else:
+			_draw_route(stop)
 		_draw_volume_menu()
 		_center("P  繼續      M  %s      R  從車站重玩" % ("解除靜音" if quiet else "靜音"), 635, 22, MINT)
 	else:
 		_center("再來一場！", 346, 56, GOLD)
 		var hint := "R  從車站開始"
 		if game.can_retry_boss():
-			_center("C  立即再戰     B  返回%s補給     R  從車站開始" % Route.STOPS[game.checkpoint_stage].name,
-				408, 26)
+			var back: String = "甲板" if game.ghost_room >= 0 else Route.STOPS[game.checkpoint_stage].name + "補給"
+			_center("C  立即再戰     B  返回%s     R  從車站開始" % back, 408, 26)
 			if game.can_accept_boss_assistance():
 				_center("E  接受援助   /   滿血再戰、本場減傷 15%", 461, 23, MINT)
 			return
