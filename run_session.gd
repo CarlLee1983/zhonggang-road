@@ -30,6 +30,11 @@ func _init(directory: String) -> void:
 		var snapshot := _store.snapshot(key)
 		statuses.append(snapshot.status)
 		slots[i] = snapshot.get("data", {})
+		if not slots[i].is_empty() and not slots[i].checkpoint.has("street_layout") \
+				and slots[i].checkpoint.get("segment_wave", 0) > 0:
+			slots[i].checkpoint.segment_wave = 0
+			slots[i].checkpoint.segment_advance = 0
+			slots[i].location = Route.STOPS[slots[i].checkpoint.stage].name
 		_saved_locations[i] = slots[i].get("location", "")
 		_notice(notices, "FILE 0%d" % (i + 1), statuses[i])
 	var preferences := _store.snapshot("settings")
@@ -44,7 +49,7 @@ func _init(directory: String) -> void:
 		notices.append("彩蛋紀錄異常，無法復原")
 	# A crash can leave a completed slot ahead of the shared record book.
 	var before := records.duplicate(true)
-	var completed := slots.filter(func(run): return not run.is_empty() and (run.checkpoint.won or run.chapter == 9))
+	var completed := slots.filter(func(run): return not run.is_empty() and (run.checkpoint.won or run.chapter == 9 or run.has("journal")))
 	completed.sort_custom(func(a, b): return a.updated < b.updated)
 	for run in completed:
 		Records.apply(records, run)
@@ -78,7 +83,14 @@ static func _valid_settings(data: Dictionary) -> bool:
 	return data.get("quiet") is bool and data.get("shake") is bool and data.get("fullscreen") is bool
 
 
+static func _valid_journal(data: Dictionary) -> bool:
+	var entries = data.get("journal", [])
+	return entries is Array and entries.all(func(item): return item is String and Records.JOURNAL.has(item))
+
+
 static func _valid_records(data: Dictionary) -> bool:
+	if not _valid_journal(data):
+		return false
 	if not data.get("endings") is Dictionary or not data.get("settled") is Dictionary \
 			or not data.get("total") is int or data.total != data.settled.size():
 		return false
@@ -98,6 +110,8 @@ static func _valid_records(data: Dictionary) -> bool:
 
 
 static func _valid_run(run: Dictionary) -> bool:
+	if not _valid_journal(run):
+		return false
 	for key in ["chapter", "cash", "clues", "deaths", "kills", "score", "grade"]:
 		if not run.get(key) is int or run[key] < 0:
 			return false
@@ -149,7 +163,7 @@ func saved_location(slot: int) -> String:
 
 func _can_discard(slot: int) -> bool:
 	var run: Dictionary = slots[slot - 1]
-	if run.is_empty() or not (run.checkpoint.won or run.chapter == 9):
+	if run.is_empty() or not (run.checkpoint.won or run.chapter == 9 or run.has("journal")):
 		return true
 	var key := "slot%d" % slot
 	if _pending.has(key):
@@ -236,10 +250,31 @@ func erase(slot: int) -> bool:
 
 
 func _events(game: Combat) -> Array:
-	return [game.stage, game.ghost_room, game.traffic != null, game.state == "won", game.state == "lost",
+	return [game.stage, game.station.segment_wave if game.station != null else 0,
+		game.luggage_count() if game.stage == 0 and game.station != null and game.station.segment_wave == 3 else 0,
+		game.stage == 0 and game.state == "clear", game.ghost_room, game.traffic != null, game.state == "won", game.state == "lost",
 		game.deaths, game.enemies_defeated, game.is_assisted(), game.cash if game.state == "rest" else 0,
 		game.has_ticket, game.has_photo, game.has_manifest, game.has_movie, game.has_plaza_shadow,
 		game.has_ship_shadow, game.has_wuqi_warning, game.has_fourth_flash, game.has_warehouse_badge]
+
+
+func _discover(game: Combat, run: Dictionary) -> bool:
+	if game.stage != 0 or game.station == null:
+		return false
+	var entries: Array = run.get("journal", [])
+	var count := entries.size()
+	if game.noodle_time > 0 and "巷口炒麵" not in entries:
+		entries.append("巷口炒麵")
+	if game.luggage_count() == Combat.LUGGAGE.size() and "遺失的行李" not in entries:
+		entries.append_array(["遺失的行李", "舊車站明信片"])
+	if game.station.cleared >= 9 and "白牌車阿財" not in entries:
+		entries.append("白牌車阿財")
+	if game.state == "clear" and "站前搬運王" not in entries:
+		entries.append("站前搬運王")
+	if count == entries.size():
+		return false
+	run.journal = entries
+	return true
 
 
 func observe(main: Node) -> void:
@@ -247,13 +282,18 @@ func observe(main: Node) -> void:
 		return
 	var game: Combat = main.game
 	var events := _events(game)
-	if events == _previous:
+	if not _discover(game, slots[active - 1]) and events == _previous:
 		return
 	_previous = events
 	var run: Dictionary = slots[active - 1]
 	var data := game.checkpoint_data()
+	if data.stage != game.stage or data.segment_wave > run.checkpoint.get("segment_wave", 0) \
+			or data.luggage != run.checkpoint.get("luggage", 0):
+		main._attempt_started_at = main.run_time
 	run.checkpoint = data
-	run.location = Route.STOPS[game.stage].name
+	run.location = Route.STOPS[data.stage].name
+	if data.segment_wave > 0:
+		run.location += " 第%d波" % (data.segment_wave + 1)
 	var chapter: int = Route.STOPS[game.stage].chapter
 	if game.ghost_room >= 0:
 		run.location = main.SHIP_ROOMS[game.ghost_room]
@@ -304,7 +344,7 @@ func _write(key: String, data: Dictionary) -> void:
 			var index := key.right(1).to_int() - 1
 			statuses[index] = "ok"
 			_saved_locations[index] = data.location
-			if data.checkpoint.won or (data.chapter == 9 and "台中彩蛋" not in records.get("unlocks", [])):
+			if data.checkpoint.won or data.has("journal") or (data.chapter == 9 and "台中彩蛋" not in records.get("unlocks", [])):
 				var before := records.duplicate(true)
 				Records.apply(records, data)
 				if records != before:

@@ -7,12 +7,20 @@ var failures := 0
 
 
 func _initialize() -> void:
+	_test_station_route()
+	_test_station_bounds()
+	_test_station_cargo()
+	for wave in [5, 7]:
+		var cars := _wave(0, wave)
+		cars.hero.pos.y = 530
+		cars.step(FRAME, Vector2.UP, false, false, false)
+		_expect(cars.hero.pos.y >= 570.0, "taxi leaves the lower lanes open at wave %d" % wave)
 	var game := _wave(0, 3)
 	_tick(game, 75)
 	_expect(game.enemies[1].old_city == "tourist", "the lost tourist arrives on the station walkway")
 	game = _wave(0, 4)
 	_expect(game.enemies[0].old_city == "commuter", "a commuter rushes the intersection")
-	game = _wave(0, 7)
+	game = _wave(0, 9)
 	var driver := game.enemies[0]
 	_expect(driver.old_city == "driver" and driver.pose == "entry", "the driver calls for a cart on entry")
 	_expect(driver.hp == 108 and driver.max_hp == 108, "the driver survives two 45 damage combos")
@@ -20,8 +28,8 @@ func _initialize() -> void:
 	_tick(game, 45)
 	_expect(game.enemies.size() == 2 and game.enemies[1].kind == Station.CART_KIND
 		and game.enemies[1].pos.y == 557, "the summoned cart targets the hero's lane")
-	_tick(game, 40)
-	_expect(game.enemies.size() == 2 and game.enemies[1].pose == "warn", "the summoned cart warns before charging")
+	_tick(game, 45)
+	_expect(game.enemies.size() >= 2 and game.enemies[1].pose == "warn", "the summoned cart warns before charging")
 	game.hero.hp = 0
 	_tick(game, 1)
 	game.retry_checkpoint()
@@ -140,3 +148,78 @@ func _test_advance() -> void:
 			move = (game.enemies[0].pos - game.hero.pos).sign()
 		game.step(FRAME, move, false, true, false)
 	_expect(game.state == "clear" and game.cash == 300, "the replay pays the advance once within the street total")
+
+
+func _test_station_route() -> void:
+	var station := Station.new()
+	var stops := ["舊站出口", "站前廣場", "站前步道", "站前路口", "接送區", "商店騎樓",
+		"公車站", "地下道", "候車亭", "行李寄放區", "轉運廣場", "站前大廣場"]
+	_expect(station.exit_x - Station.START_X >= 12800, "station spans ten screens")
+	_expect(station.waves.size() == stops.size(), "four three-wave segments")
+	if station.waves.size() != stops.size():
+		return
+	for i in stops.size():
+		var wave: Dictionary = station.waves[i]
+		_expect(wave.landmark == stops[i], "visit %s in order" % stops[i])
+		_expect(Station.is_segment_start(0, i) == (i in [3, 6, 9]), "checkpoint at %s" % stops[i])
+		var count: int = wave.foes.size() + int(wave.has("rear"))
+		if i in [0, 11]:
+			_expect(count == 1, "solo opening and finale")
+		elif i == 10:
+			_expect(count == 5, "five fighters in the transfer plaza")
+		else:
+			_expect(count in [3, 4], "mixed encounter at %s" % stops[i])
+	var finale: Dictionary = station.waves.back()
+	_expect(finale.get("porter", false) and finale.foes[0][1] == 300 and finale.foes[0][2] == Station.CART_KIND,
+		"the station ends with the 300 HP porter")
+
+
+func _test_station_bounds() -> void:
+	var station := Station.new()
+	for i in station.waves.size():
+		var at: float = station.waves[i].at
+		var camera := Station.camera_target(at, station.world_right)
+		_expect(at - camera >= 450 and at - camera <= 750, "camera follows to %s" % station.waves[i].landmark)
+		_expect(station.arrive(at, camera), "arrival at %s" % station.waves[i].landmark)
+		if i < 10:
+			_expect(station.hero_left() == station.segment_left and station.forward_limit() > at + 500,
+				"ordinary fights allow backtracking and forward movement")
+		else:
+			_expect(station.hero_left() == camera + Station.EDGE_MARGIN and
+				station.forward_limit() == camera + Station.VIEW_WIDTH - Station.EDGE_MARGIN,
+				"the crowd and porter fights stay inside the view")
+		var previous := station.segment_left
+		station.clear_wave()
+		station.tick(0.5, at, at)
+		if station.cleared in [3, 6, 9]:
+			station.segment_wave = station.cleared
+			_expect(station.hero_left() == previous, "backtracking remains open before the next encounter")
+		elif station.cleared in [4, 7, 10]:
+			_expect(station.hero_left() == station.waves[i - 1].at, "entering a segment closes the return route")
+
+
+func _test_station_cargo() -> void:
+	for number in [3, 10]:
+		var game := _wave(0, number)
+		_expect(game.cargo_has_top and game.cargo_is_cart == (number == 3), "loaded cargo at wave %d" % number)
+		_expect(game.enemies[0].pos.x - game.cargo_pos.x >= 110, "cargo leaves the first arrival room")
+		_tick(game, 150)
+		game.hero.pos = game.cargo_pos - Vector2(70, 0)
+		game.hero.facing = 1
+		for i in game.enemies.size():
+			var foe := game.enemies[i]
+			foe.pos = game.cargo_pos + Vector2(130 + i * 120, 0)
+			foe.pose = "hurt"
+			foe._pose_time = 2.0
+		var controls := Combat.Controls.new()
+		controls.grab_pressed = true
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		_tick(game, 50)
+		_expect(game.enemies[0].hp < game.enemies[0].max_hp, "pushing cargo hits the first target")
+		_expect((game.enemies[1].hp < game.enemies[1].max_hp) == (number == 3),
+			"only the walkway cart continues through the first target")
+		_expect(game.cargo_pos == Vector2.ZERO and not game.cargo_has_top and game.noodle_alley == Vector2.ZERO,
+			"spent cargo stays gone and cannot repeat the opening event")
+		game.enemies.clear()
+		_tick(game, 30)
+		_expect(game.station.cleared == number and game.cargo_pos == Vector2.ZERO, "clear leaves no cargo behind")

@@ -28,12 +28,14 @@ func _run() -> void:
 		printerr("Scenery test needs a renderer. Run without --headless.")
 		quit(1)
 		return
+	await _check_walker()
 	_viewport.size = VIEW
 	_viewport.transparent_bg = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(_viewport)
 	_viewport.add_child(_canvas)
 	_canvas.draw.connect(_draw_scenery)
+	await _check_station_route()
 	await _check_street_scale()
 	await _check_music_clock()
 	await _check_city_hall()
@@ -78,12 +80,180 @@ func _run() -> void:
 	quit(int(_failures > 0))
 
 
+func _check_walker() -> void:
+	const STARTLED := [[0, -92, "583e45"], [2, -54, "d2922a"],
+			[10, -30, "2f3562"], [-3, -4, "e4d7c4"]]
+	const PHONE := [[2, -92, "5e3e49"], [0, -70, "e2a82a"],
+			[-5, -14, "424974"], [-4, -4, "e7d2b9"]]
+	var scene := preload("res://main.tscn").instantiate()
+	preload("res://tests/test_game.gd").mount(root, scene)
+	scene.set_physics_process(false)
+	scene.game.started = true
+	var entrance := await _street_frame(scene)
+	_expect(_walker_x(entrance, [[2, -97, "492f3c"], [-3, -70, "fdc756"], [7, -13, "444874"],
+			[15, -4, "e6d4be"]], 1) in [549, 550], "100 px commuter walks outside the station")
+	var start := Rect2i(510, 330, 80, 101)
+	scene.paused = true
+	_advance(scene, 60)
+	scene.paused = false
+	scene.shopping = true
+	_advance(scene, 60)
+	scene.shopping = false
+	_expect(entrance.get_region(start).get_data() ==
+			(await _street_frame(scene)).get_region(start).get_data(),
+			"pause and shop freeze the commuter")
+	_advance(scene, 85)
+	var phone := _walker_x(await _street_frame(scene), PHONE, 1)
+	_expect(abs(phone - 626) <= 2, "commuter stops after walking to check her phone")
+	scene.game.hero.pos.x = 760
+	_advance(scene, 13)
+	var startled := _walker_x(await _street_frame(scene), STARTLED, -1)
+	_expect(scene.game.station.active and abs(startled + 0.7 * scene.camera_x - phone) < 3,
+			"first encounter startles the commuter in place as the camera tracks the player")
+	scene.game.hero.invuln = 10
+	_advance(scene, 37)
+	var fleeing := _walker_x(await _street_frame(scene), [[5, -92, "482d3a"], [-13, -55, "f8c49e"],
+			[-12, -30, "373a66"], [26, -14, "e4d1b5"]], -1)
+	_expect(fleeing > 320 and fleeing < 370, "commuter sprints to the nearer edge")
+	_advance(scene, 124)
+	var sidewalk := Rect2i(0, 330, 460, 23) # Above the taxi roof.
+	var empty := (await _street_frame(scene)).get_region(sidewalk)
+	_advance(scene, 30)
+	_expect(scene.game.station.active and empty.get_data() == (await _street_frame(scene)).get_region(sidewalk).get_data(),
+			"sidewalk stays empty during the fight")
+	var edge := Rect2i(1190, 330, 90, 100)
+	var before_clear := (await _street_frame(scene)).get_region(edge)
+	scene.game.enemies.clear()
+	_advance(scene, 15)
+	_expect(not scene.game.station.active and before_clear.get_data() == (await _street_frame(scene)).get_region(edge).get_data(),
+			"commuter waits offscreen immediately after the fight")
+	_advance(scene, 90)
+	var returned := _walker_x(await _street_frame(scene), PHONE, -1)
+	_expect(not scene.game.station.active and returned > 1230,
+			"commuter comes back from the right after the wave clears")
+	scene.game.hero.pos.x = 300
+	_advance(scene, 100)
+	var reverse := _walker_x(await _street_frame(scene), PHONE, 1)
+	_expect(reverse > 130 and reverse < 200, "walking back brings a commuter in from the newly revealed edge")
+	scene.game.hero.pos.x = 1660
+	scene.camera_x = 1170
+	_advance(scene, 85)
+	scene.game.hero.pos.x = 1700
+	_advance(scene, 13)
+	_expect(scene.game.station.active and _walker_x(await _street_frame(scene), STARTLED, 1) > 1160,
+			"second encounter sends the commuter toward the right edge")
+	scene.game.state = "lost"
+	Input.action_press("checkpoint")
+	await physics_frame
+	_advance(scene, 1)
+	Input.action_release("checkpoint")
+	_expect(scene.game.state == "fight" and entrance.get_region(start).get_data() ==
+			(await _street_frame(scene)).get_region(start).get_data(), "retry restores the walking commuter")
+	scene.queue_free()
+
+
+func _advance(scene: Node, ticks: int) -> void:
+	for tick in ticks:
+		scene._physics_process(1.0 / 60)
+
+
+func _street_frame(scene: Node) -> Image:
+	scene.paused = false
+	scene.transform = Transform2D.IDENTITY
+	scene.scenery.queue_redraw()
+	scene.queue_redraw()
+	await RenderingServer.frame_post_draw
+	return root.get_texture().get_image()
+
+
+# Opaque samples from approved 1x cels relative to the feet on the sidewalk.
+func _walker_x(image: Image, samples: Array, direction: int) -> int:
+	for x in range(30, VIEW.x - 30):
+		var matches := true
+		for sample in samples:
+			var dx: int = sample[0] if direction > 0 else -1 - sample[0]
+			var pixel := image.get_pixel(x + dx, 431 + sample[1])
+			var expected := Color(sample[2])
+			if abs(pixel.r8 - expected.r8) + abs(pixel.g8 - expected.g8) + abs(pixel.b8 - expected.b8) > 22:
+				matches = false
+				break
+		if matches:
+			return x
+	return -1
+
+
+func _check_station_route() -> void:
+	_stage = 0
+	# The taxi crossed its old loop boundary at t=1.57, in full view here.
+	_left = 2300
+	_elapsed = 1.6
+	var taxi := await _image()
+	_elapsed = 1.8
+	_expect(_moving_height(taxi, await _image(), 250, 600) >= 110, "taxi keeps moving beyond the first block")
+	_elapsed = 8.0
+	var landmarks := {}
+	# Compare the same crop of each panorama, so a repeated station cannot pass.
+	for camera in [1210, 4770, 8330, 11890]:
+		_left = camera
+		var view := await _image()
+		_expect(_covered(view), "station covers the camera at %d" % camera)
+		var signature := hash(view.get_region(Rect2i(0, 0, 1280, 320)).get_data())
+		_expect(not landmarks.values().has(signature), "station landmarks change at %d" % camera)
+		landmarks[camera] = signature
+	for camera in [2600, 6150, 9700]:
+		_left = camera
+		var before := await _image()
+		_left += 100
+		var after := await _image()
+		_expect(_shared_pixels(before, after, 70, 120, 360),
+				"station skyline scrolls continuously across the join at %d" % camera)
+		_expect(_shared_pixels(before, after, 100, 520, 680),
+				"station road tracks the combat lane across the join at %d" % camera)
+	_left = 0
+	var trees := await _image()
+	var shadow := 0
+	for y in range(460, 490):
+		for x in range(90):
+			if trees.get_pixel(x, y).r < 0.31:
+				shadow += 1
+	_expect(shadow > 300, "station tree still casts a shadow below the curb")
+	_left = 100
+	var advanced := await _image()
+	var canopy := 0
+	var lane := 0
+	for y in range(0, 145, 2):
+		for x in range(570, 940, 2):
+			# Foliage is translucent over a slower sky. Match the green silhouette.
+			var before := trees.get_pixel(x + 125, y)
+			var after := advanced.get_pixel(x, y)
+			if after.g8 > after.b8 + 35:
+				var road := trees.get_pixel(x + 100, y)
+				canopy += int(before.g8 > before.b8 + 35)
+				lane += int(road.g8 > road.b8 + 35)
+	print("Canopy: %d green samples at foreground speed, %d at lane speed" % [canopy, lane])
+	_expect(canopy > 2000 and canopy > lane, "a broad foreground branch passes faster than the lane")
+	_left = 0
+	_elapsed += 1.1
+	_expect(trees.get_region(Rect2i(620, 0, 520, 300)).get_data() !=
+			(await _image()).get_region(Rect2i(620, 0, 520, 300)).get_data(),
+			"wind continues overhead while standing still")
+	_elapsed = 8.0
+	_left = 1210
+	_expect(hash((await _image()).get_region(Rect2i(0, 0, 1280, 320)).get_data()) == landmarks[_left],
+			"returning to the station restores the entrance")
+	_left = 0
+
+
 func _check_street_scale() -> void:
 	_stage = 0
 	_elapsed = 8.0
 	var station := await _image()
 	_elapsed += 0.2
 	_expect(_moving_height(station, await _image(), 300, 800) >= 110, "station taxi fills the traffic lane")
+	for camera in [-4, 2480, 6500, int(Combat.Station.new(0).world_right) - VIEW.x + 4]:
+		_left = camera
+		_expect(_covered(await _image()), "station fills expanded route at %d" % camera)
+	_left = 0
 	for stage in [10, 19]:
 		_stage = stage
 		_elapsed = 0.0
@@ -179,13 +349,15 @@ func _covered(image: Image) -> bool:
 	return true
 
 
-func _shared_pixels(before: Image, after: Image) -> bool:
+func _shared_pixels(before: Image, after: Image, shift := 32, top := 40, bottom := 700) -> bool:
 	var matches := 0
-	for y in range(40, 700, 40):
-		for x in range(0, 1248, 40):
-			if before.get_pixel(x + 32, y).is_equal_approx(after.get_pixel(x, y)):
+	var samples := 0
+	for y in range(top, bottom, 40):
+		for x in range(0, VIEW.x - shift, 40):
+			samples += 1
+			if before.get_pixel(x + shift, y).is_equal_approx(after.get_pixel(x, y)):
 				matches += 1
-	return matches >= 460
+	return matches >= samples * 0.90
 
 
 func _expect(result: bool, description: String) -> void:

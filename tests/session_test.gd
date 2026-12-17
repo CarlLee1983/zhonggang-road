@@ -200,6 +200,51 @@ func _run() -> void:
 	main = _open()
 	_expect(main.session.settings == original, "writing after recovery keeps the good backup")
 	main.free()
+	temp = DirAccess.create_temp("segment-session")
+	main = _open()
+	_expect(main.session.start(main, 1), "start segment session")
+	game = main.game
+	game.hero.hp = 12
+	for frame in 1200:
+		if game.station.cleared == 3:
+			break
+		game.hero.pos.x = game.station.waves[game.station.cleared].at
+		game.step(1.0 / 60, Vector2.RIGHT, false, false, false)
+		game.enemies.clear()
+		main.run_time += 1.0 / 60
+		main.session.observe(main)
+	_expect(main.session.slots[0].cash == 100, "save wave three without extra kills")
+	for point in game.remaining_luggage():
+		game.hero.pos = point
+		game.step(1.0 / 60, Vector2.ZERO, false, false, false)
+		main.run_time += 1.0 / 60
+		main.session.observe(main)
+	var saved_time: float = main.run_time
+	var saved_hp: int = game.hero.hp
+	_expect(main.session.saved_location(1) == "台中車站 第4波", "the save label names the next wave")
+	main.free()
+	main = _open()
+	_expect(main.session.resume_run(main, 1) and main.game.station.cleared == 3
+		and main.game.cash == 160 and main.game.hero.hp == saved_hp
+		and is_equal_approx(main.run_time, saved_time), "save late exploration payout before quitting")
+	game = main.game
+	_expect(game.luggage_count() == 3 and game.remaining_luggage().is_empty(), "completed bags stay collected")
+	game.step(1.0 / 60, Vector2.ZERO, false, false, false)
+	game.state = "lost"
+	game.retry_checkpoint()
+	_expect(game.cash == 160 and game.luggage_count() == 3, "retry keeps the settled bonus once")
+	for frame in 3600:
+		if game.state == "clear":
+			break
+		game.hero.pos.x = game.station.waves[game.station.cleared].at
+		game.step(1.0 / 60, Vector2.RIGHT, false, false, false)
+		game.enemies.clear()
+		main.run_time += 1.0 / 60
+		main.session.observe(main)
+	var reopened := preload("res://run_session.gd").new(temp.get_current_dir())
+	_expect(reopened.saved_location(1) == "第一廣場" and reopened.resume_run(main, 1)
+		and main.game.stage == 1 and main.game.cash == 450, "save passage and one bonus before walking out")
+	main.free()
 	await process_frame
 	OS.delay_msec(100)
 	await process_frame

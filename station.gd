@@ -12,6 +12,7 @@ const VIEW_WIDTH := 1280.0
 const EDGE_MARGIN := 70.0
 const ATTACK_LIMIT := 1
 const ENTRY_PROTECTION := 0.5
+const PORTER_FALL_TIME := 1.12
 const CART_KIND := 4
 const SPEAKER_KIND := 5
 const STALL_KIND := 6
@@ -76,26 +77,49 @@ const MELEE_WARN := 0.4
 
 # A wave owns one landmark and its front arrivals.
 const WAVES := [
-	{"at": 760.0, "landmark": "舊站", "foes": [
+	{"at": 760.0, "landmark": "舊站出口", "foes": [
 		[Vector2(1080, 580), 58, 1],
 	]},
-	{"at": 1330.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
-		[Vector2(1630, 600), 114, CART_KIND],
+	{"at": 1700.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
+		[Vector2(2050, 600), 114, CART_KIND],
+		[Vector2(2250, 540), 48, 1], [Vector2(2250, 660), 48, 1],
 	]},
-	{"at": 1530.0, "landmark": "站前步道", "foes": [
-		[Vector2(1760, 640), 68, 2], [Vector2(1810, 575), 56, 1, "melee", false, "tourist"],
+	{"at": 2750.0, "landmark": "站前步道", "foes": [
+		[Vector2(3100, 640), 68, 2], [Vector2(3100, 575), 56, 1, "melee", false, "tourist"],
+		[Vector2(3310, 605), 48, 1],
 	]},
-	{"at": 1670.0, "landmark": "站前路口", "foes": [
-		[Vector2(1900, 600), 66, 1, "dash", false, "commuter"],
+	{"at": 3850.0, "landmark": "站前路口", "foes": [
+		[Vector2(4200, 600), 66, 1, "dash", false, "commuter"],
+		[Vector2(4410, 660), 56, 1], [Vector2(4410, 540), 62, 1, "dash", false, "commuter"],
 	]},
-	{"at": 1810.0, "landmark": "接送區", "foes": [
-		[Vector2(2050, 571), 62, 1, "dash", false, "commuter"], [Vector2(2110, 642), 68, 2],
+	{"at": 4950.0, "landmark": "接送區", "foes": [
+		[Vector2(5300, 571), 62, 1, "dash", false, "commuter"], [Vector2(5300, 642), 68, 2],
+	], "rear": [[Vector2(0, 560), 50, 1], [Vector2(0, 640), 50, 1]]},
+	{"at": 6050.0, "landmark": "商店騎樓", "foes": [
+		[Vector2(6400, 565), 70, 2, "heavy", false, "shield"], [Vector2(6400, 635), 70, 2, "heavy", false, "shield"],
+		[Vector2(6700, 600), 76, LOADER_KIND, "loader"],
 	]},
-	{"at": 1950.0, "landmark": "公車站", "foes": [
-		[Vector2(2180, 640), 62, 1], [Vector2(2230, 577), 66, 1, "dash", false, "commuter"],
+	{"at": 7150.0, "landmark": "公車站", "foes": [
+		[Vector2(7500, 640), 62, 1], [Vector2(7500, 577), 66, 1, "dash", false, "commuter"],
+		[Vector2(7700, 600), 68, 2],
+	], "rear": [[Vector2(0, 560), 52, 1], [Vector2(0, 640), 52, 1]]},
+	{"at": 8250.0, "landmark": "地下道", "foes": [
+		[Vector2(8600, 580), 68, 2, "heavy"], [Vector2(8800, 620), 54, 1],
+	], "rear": [[Vector2(0, 580), 56, 1, "dash"], [Vector2(0, 620), 56, 1, "dash"]]},
+	{"at": 9350.0, "landmark": "候車亭", "foes": [
+		[Vector2(9700, 650), 108, 1, "dash", true, "driver"], [Vector2(9700, 600), 96, CART_KIND],
+		[Vector2(9910, 560), 58, 2],
 	]},
-	{"at": 2090.0, "landmark": "候車亭", "foes": [
-		[Vector2(2290, 650), 108, 1, "dash", true, "driver"], [Vector2(2270, 600), 96, CART_KIND],
+	{"at": 10450.0, "landmark": "行李寄放區", "cargo": "box", "foes": [
+		[Vector2(10800, 600), 82, 2, "heavy"], [Vector2(11000, 565), 74, 2, "heavy"],
+		[Vector2(11000, 635), 56, 1],
+	]},
+	{"at": 11550.0, "landmark": "轉運廣場", "foes": [
+		[Vector2(11900, 570), 70, 2, "heavy"], [Vector2(11900, 640), 58, 1, "dash"],
+		[Vector2(12100, 600), 54, 1], [Vector2(12200, 540), 72, LOADER_KIND, "loader"],
+	], "rear": [[Vector2(0, 565), 54, 1], [Vector2(0, 635), 54, 1]]},
+	{"at": 12650.0, "landmark": "站前大廣場", "intro": "站前搬運王", "porter": true, "foes": [
+		[Vector2(13000, 600), 300, CART_KIND],
 	]},
 ]
 
@@ -285,12 +309,20 @@ const LONG_LAYOUTS := {
 var exit_x := EXIT_X
 var world_right := WORLD_RIGHT
 var arena_left := 0.0
+var arena_locked: bool:
+	get:
+		return active and (stage != 0 or cleared >= 10)
 var enemy_left: float:
 	get:
 		return hero_left() if active else (EDGE_MARGIN if world_right == LONG_WORLD_RIGHT else START_X)
 var enemy_right: float:
 	get:
-		return (arena_left + VIEW_WIDTH if active else world_right) - EDGE_MARGIN
+		if arena_locked:
+			return arena_left + VIEW_WIDTH - EDGE_MARGIN
+		if active:
+			# Leave space for reinforcements while keeping the next encounter ahead.
+			return waves[cleared].at + (600.0 if cleared % 3 == 2 else 900.0)
+		return world_right - EDGE_MARGIN
 var attack_limit := ATTACK_LIMIT
 var enemy_limit := ENEMY_LIMIT
 var noise := 0
@@ -315,11 +347,15 @@ var phone_facing := 1
 var phone_phase := ""
 var _phone_elapsed := 0.0
 var cleared := 0
+var segment_wave := 0
+var segment_advance := 0
+var segment_left := START_X
 var active := false
 var midnight: bool:
 	get:
 		return stage == SOGO_STOP and (cleared == waves.size() or (active and cleared == waves.size() - 1))
 var flash := 0.0
+var porter_fall := 0.0
 var attempt := 1
 var assisted := false
 var elapsed := 0.0
@@ -346,6 +382,10 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 		return
 	var layout := WAVES
 	match stop:
+		0:
+			exit_x = START_X + 12800.0
+			world_right = exit_x + 300.0
+			enemy_limit = 5
 		1: layout = PLAZA_WAVES
 		4: layout = NIGHT_WAVES
 		SOGO_STOP: layout = SOGO_WAVES
@@ -400,6 +440,8 @@ func _spawn(code: String, x: float, y: float, elite := false) -> Array:
 
 
 static func camera_target(hero_x: float, right: float = WORLD_RIGHT) -> float:
+	if right > LONG_WORLD_RIGHT:
+		return clampf(hero_x - 490.0, 0.0, right - VIEW_WIDTH)
 	var follow := 0.807 if right == LONG_WORLD_RIGHT else 0.70
 	return clampf((hero_x - 490.0) * follow, 0.0, right - VIEW_WIDTH)
 
@@ -417,11 +459,20 @@ func keep_hero_visible(view_x: float, hero_x: float) -> float:
 
 
 func rear_from_left(hero_x: float) -> bool:
-	return hero_x - enemy_left >= 215.0
+	return hero_x - enemy_left >= 450.0
+
+
+func taxi_x() -> float:
+	if stage == 0:
+		if cleared == 4:
+			return waves[4].at + 60.0
+		if cleared == 6:
+			return waves[6].at + 1100.0 - fposmod(1100.0 + elapsed * 210.0, 2750.0)
+	return -INF
 
 
 func hero_left() -> float:
-	return arena_left + EDGE_MARGIN if active else START_X
+	return arena_left + EDGE_MARGIN if arena_locked else segment_left
 
 
 func forward_limit() -> float:
@@ -433,6 +484,7 @@ func tick(dt: float, before_x: float, after_x: float) -> void:
 		_opened = true
 		_record("open")
 	flash = maxf(0, flash - dt)
+	porter_fall = maxf(0.0, porter_fall - dt)
 	elapsed += dt
 	if coach_time >= 0.0:
 		coach_time += dt
@@ -459,6 +511,8 @@ func arrive(hero_x: float, visible_left := -1.0) -> bool:
 	# Park inside the captured view and keep the world position when the camera unlocks.
 	if stage == CHAOMA_STOP and cleared == waves.size() - 1:
 		coach_x = arena_left + 840.0
+	if segment_wave > 0 and cleared == segment_wave:
+		segment_left = waves[cleared - 1].at
 	active = true
 	rear_pending = waves[cleared].has("rear")
 	rear_notice = REAR_NOTICE if rear_pending else 0.0
@@ -520,11 +574,27 @@ func clear_wave() -> void:
 	_record("clear")
 
 
+static func has_segments(stop: int) -> bool:
+	return stop == 0
+
+
+static func is_segment_start(stop: int, wave: int) -> bool:
+	return has_segments(stop) and wave > 0 and wave < WAVES.size() and wave % 3 == 0
+
+
+func resume_segment(wave: int, advance: int) -> void:
+	segment_wave = wave
+	segment_advance = advance
+	cleared = wave
+	clear_advance = advance
+	segment_left = START_X if wave == 0 else waves[wave - 1].at
+	_frontier = segment_left
+
+
 func restart() -> void:
 	_record("retry")
 	noise = 0
 	projectiles.clear()
-	clear_advance = 0
 	coach_time = -1.0
 	coach_x = 0.0
 	ticket_time = 0.0
@@ -538,18 +608,18 @@ func restart() -> void:
 	phone_facing = 1
 	phone_phase = ""
 	_phone_elapsed = 0.0
-	cleared = 0
 	active = false
 	arena_left = 0.0
 	rear_notice = 0.0
 	rear_pending = false
 	flash = 0.0
+	porter_fall = 0.0
 	attempt += 1
 	elapsed = 0.0
 	effective = 0.0
 	idle = 0.0
 	backtrack = 0.0
-	_frontier = START_X
+	resume_segment(segment_wave, segment_advance)
 	_opened = false
 
 

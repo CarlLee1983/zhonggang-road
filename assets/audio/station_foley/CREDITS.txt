@@ -1,0 +1,28 @@
+台中車站音效
+
+遊戲直接播放 24 kHz、16 位元、單聲道 PCM WAV。各檔皆不循環。
+
+腳步及物件
+tile_1、tile_2 是地磚，asphalt_1、asphalt_2 是柏油路，tunnel_1、tunnel_2 是地下道。
+crate 是木箱破裂，parcel 是紙包撞擊，cart 是金屬車架與腳輪彈跳。
+以上九個音檔使用固定種子的雜訊與共振合成。用 Python 3 執行 make_foley.py
+可在腳本所在目錄重製。若要保留原檔，先將腳本複製到空目錄。
+
+廣播
+pa.wav　各位旅客，歡迎來到台中車站。
+pa_train.wav　各位旅客，請先下車，再上車。
+台詞自行撰寫並標音。三音鈴、限頻及短反射由 render_pa.py 合成。
+製作時以 Kokoro-82M-v1.1-zh 的 zf_001 合成語音。遊戲不含模型或車站現場錄音。
+
+模型卡與製作端資源（Apache-2.0）
+https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
+https://huggingface.co/onnx-community/Kokoro-82M-v1.1-zh-ONNX/tree/6cc0f0d2ebe369a68b0df87c2b65c1af8c0ac3e3
+音素對照參考
+https://github.com/hexgrad/misaki/blob/main/misaki/zh_frontend.py
+
+重製廣播時，在獨立目錄放入 render_pa.py 及上述 ONNX 版本的 onnx/model_int8.onnx、
+voices/zf_001.bin、tokenizer.json 三個檔案。三個檔案都與腳本放在同一層。
+使用 Python 3.12、NumPy 2.5.5、ONNX Runtime 1.32.0，在該目錄執行
+python3 render_pa.py
+python3 render_pa.py --train
+語音長度每次可能略有不同。腳本不會覆蓋既有廣播。

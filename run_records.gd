@@ -1,5 +1,12 @@
 extends RefCounted
 
+const JOURNAL := {
+	"巷口炒麵": ["地方美食", "把敵人撞上貨箱，沿著巷口的香味找到一盤熱炒麵。"],
+	"遺失的行李": ["隱藏事件", "在舊站出口、站前廣場和步道找回旅客的三件行李。"],
+	"舊車站明信片": ["地標明信片", "旅客送的謝禮。紅磚鐘樓下，人潮來來去去。"],
+	"白牌車阿財": ["地方敵人", "在候車亭帶著行李車衝來。先換線避開車頭。"],
+	"站前搬運王": ["小頭目", "蓄力拳能打斷推車。血量低於一半後，小心回頭再撞。"],
+}
 const TARGET_MINUTES := {"port": 60, "ghost": 75, "true": 85}
 const CUT_OFFS := [30, 45, 60, 70, 80, 90, 98]
 
@@ -7,6 +14,12 @@ const CUT_OFFS := [30, 45, 60, 70, 80, 90, 98]
 static func apply(records: Dictionary, run: Dictionary) -> Dictionary:
 	records.merge({"total": 0, "endings": {}, "unlocks": [], "badges": [], "settled": {}})
 	var result := {"seen": records.endings.has(run.ending), "notices": []}
+	for entry in run.get("journal", []):
+		if not records.has("journal"):
+			records.journal = []
+		_award(records.journal, entry, result.notices)
+	if run.has("checkpoint") and not run.checkpoint.won and run.chapter < 9:
+		return result
 	if run.ending != "":
 		_score(run)
 	if records.settled.has(run.run_id):

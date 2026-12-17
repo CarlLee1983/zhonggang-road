@@ -17,7 +17,51 @@ const DURATION := 0.52
 const SHARDS := [Vector2(-58, 45), Vector2(-27, 72), Vector2(16, 53),
 	Vector2(49, 88), Vector2(81, 40), Vector2(110, 64), Vector2(136, 22)]
 
+# The last wreck extends 15 px across the nominal grid boundary.
+const SUPPLY := [
+	Rect2i(66, 78, 419, 402), Rect2i(553, 67, 420, 413), Rect2i(1052, 81, 418, 400),
+	Rect2i(65, 569, 420, 397), Rect2i(554, 568, 422, 397), Rect2i(1051, 570, 423, 395),
+	Rect2i(149, 1160, 257, 201), Rect2i(517, 1027, 440, 447), Rect2i(1009, 1199, 497, 274),
+]
+const CRATES := [
+	Rect2i(71, 98, 391, 321), Rect2i(570, 201, 393, 218), Rect2i(1042, 194, 436, 239),
+	Rect2i(72, 682, 388, 218), Rect2i(557, 590, 395, 319), Rect2i(1007, 626, 485, 324),
+]
+static var supply: Array[ImageTexture] = []
+static var crates: Array[ImageTexture] = []
+var station_scale := false
 var impacts: Array[Dictionary] = []
+
+
+static func prepare() -> void:
+	if supply.is_empty() and DisplayServer.get_name() != "headless":
+		supply = preload("res://station_cels.gd")._cutout(preload("res://assets/props/station_supply.png"), SUPPLY)
+		crates = preload("res://station_cels.gd")._cutout(preload("res://assets/props/station_crates.png"), CRATES)
+
+
+static func _at_feet(canvas: CanvasItem, texture: Texture2D, scale: float, opacity := 1.0) -> void:
+	var size := (texture.get_size() * scale).round()
+	var dest := Rect2(Vector2(-floorf(size.x / 2), -size.y), size)
+	canvas.draw_texture_rect(texture, dest, false, Color(Color.WHITE, opacity))
+
+
+static func _wreck(canvas: CanvasItem, hit: Dictionary, feet: Vector2, opacity: float) -> void:
+	var age: float = hit.age
+	if hit.cart:
+		if not hit.has_top:
+			_at_feet(canvas, supply[8], 0.26, opacity)
+		elif age < 0.15:
+			_at_feet(canvas, supply[7], 0.26, opacity)
+		else:
+			_at_feet(canvas, crates[5], 0.26, opacity)
+		return
+	var frame := 3 if age < 0.067 else (4 if age < 0.15 else 2)
+	_at_feet(canvas, crates[frame], 0.225, opacity)
+	if hit.has_top:
+		var t := minf(1.0, age / 0.25)
+		var offset := Vector2(hit.direction * 56 * t, lerpf(-56, -22, t) - 112 * t * (1 - t))
+		canvas.draw_set_transform((feet + offset).round(), hit.direction * t * PI / 2)
+		canvas.draw_texture_rect(supply[6], Rect2(-22, -17, 44, 34), false, Color(Color.WHITE, opacity))
 
 
 func add(event: Dictionary) -> void:
@@ -46,6 +90,7 @@ func add(event: Dictionary) -> void:
 		elif hit.cargo:
 			baseline = maxf(baseline, hit.baseline + 36)
 	impacts.append({"pos": event.pos, "direction": event.direction, "cargo": event.cargo,
+		"cart": event.get("cart", false), "has_top": event.get("has_top", false),
 		"cart_hit": event.has("cart_hit"), "parcel": event.get("parcel", false),
 		"age": 0.0, "fall": fall, "text": text, "baseline": baseline})
 
@@ -64,26 +109,34 @@ func cart_bumped() -> bool:
 	return false
 
 
-static func pile(canvas: CanvasItem, feet: Vector2, has_top: bool, cart: bool, direction: int,
+func pile(canvas: CanvasItem, feet: Vector2, has_top: bool, cart: bool, direction: int,
 		bumped := false) -> void:
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 0.21))
 	canvas.draw_circle(Vector2.ZERO, 49, Color("15112699"))
 	canvas.draw_set_transform(feet.round(), 0, Vector2(-1 if direction < 0 else 1, 1))
 	if cart:
 		var frame := 2 if bumped else int(direction != 0)
-		var dest := Rect2(-55, -94, 111, 94) if has_top else Rect2(-55, -84, 111, 84)
-		canvas.draw_texture_rect_region(CARGO, dest, CART_FULL[frame] if has_top else CART_LOW[frame])
+		if station_scale:
+			_at_feet(canvas, supply[frame if has_top else frame + 3], 0.26)
+		else:
+			var dest := Rect2(-55, -94, 111, 94) if has_top else Rect2(-55, -84, 111, 84)
+			canvas.draw_texture_rect_region(CARGO, dest, CART_FULL[frame] if has_top else CART_LOW[frame])
+	elif station_scale:
+		_at_feet(canvas, crates[0 if has_top else 1], 0.225)
 	else:
 		var dest := Rect2(-40, -71, 81, 71) if has_top else Rect2(-40, -42, 81, 42)
 		canvas.draw_texture_rect_region(FIXTURES, dest, STACK if has_top else STACK_LOW)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func held_parcel(canvas: CanvasItem, center: Vector2) -> void:
-	canvas.draw_texture_rect_region(CARGO, Rect2(center - Vector2(19, 17), Vector2(38, 34)), PARCEL)
+func held_parcel(canvas: CanvasItem, center: Vector2) -> void:
+	if station_scale:
+		canvas.draw_texture_rect(supply[6], Rect2(center - Vector2(22, 17), Vector2(44, 34)), false)
+	else:
+		canvas.draw_texture_rect_region(CARGO, Rect2(center - Vector2(19, 17), Vector2(38, 34)), PARCEL)
 
 
-static func parcel(canvas: CanvasItem, feet: Vector2, height := 0.0, direction := 0) -> void:
+func parcel(canvas: CanvasItem, feet: Vector2, height := 0.0, direction := 0) -> void:
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 0.22))
 	canvas.draw_circle(Vector2.ZERO, 23, Color("15112699"))
 	var center := (feet - Vector2(0, 17 + height)).round()
@@ -100,7 +153,10 @@ func draw(canvas: CanvasItem, font: Font, offset: Vector2) -> void:
 			if not hit.parcel and age < 0.36:
 				var opacity := 1.0 - smoothstep(0.2, 0.36, age)
 				canvas.draw_set_transform(point + Vector2(0, hit.fall), 0, Vector2(hit.direction, 1))
-				canvas.draw_texture_rect_region(FIXTURES, Rect2(-49, -55, 98, 55), BROKEN, Color(Color.WHITE, opacity))
+				if station_scale:
+					_wreck(canvas, hit, point + Vector2(0, hit.fall), opacity)
+				else:
+					canvas.draw_texture_rect_region(FIXTURES, Rect2(-49, -55, 98, 55), BROKEN, Color(Color.WHITE, opacity))
 				canvas.draw_set_transform(Vector2.ZERO)
 			if age < 0.36:
 				_debris(canvas, point, hit.direction, age / 0.36, hit.fall)

@@ -389,7 +389,39 @@ func _check_cargo_handoff() -> void:
 		await _check_cargo_jump(scene, game, facing, 12.0, 30.0)
 		await _check_cargo_jump(scene, game, facing, 12.0, 0.0, "kick")
 		await _check_cargo_jump(scene, game, facing, 24.0)
+	for facing in [-1, 1]:
+		await _check_porter_release(scene, facing)
 	scene.queue_free()
+
+
+func _check_porter_release(scene: Node2D, facing: int) -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.station.cleared = 11
+	game.hero.pos.x = game.station.waves[11].at
+	game.step(DT, Vector2.RIGHT, false, false, false)
+	scene.camera_x = game.station.arena_left
+	var foe := game.enemies[0]
+	foe.pos = Vector2(scene.camera_x + 640, 600)
+	foe.facing = facing
+	foe.pose = "warn"
+	foe.street_move = "loader"
+	foe._visible_time = Station.ENTRY_PROTECTION
+	foe._pose_time = DT * 0.5
+	game.hero.pos = foe.pos + Vector2(facing * 300, 0)
+	game.step(DT, Vector2.ZERO, false, false, false, scene.camera_x)
+	_expect(game.station.projectiles.size() == 1, "porter releases one parcel")
+	# The last painted box is above the trolley, 145 px above the road.
+	var hand := Rect2i(640 + facing * 48 - 14, 443, 28, 24)
+	scene.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var released := root.get_texture().get_image().get_region(hand)
+	game.station.projectiles.clear()
+	scene.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var empty := root.get_texture().get_image().get_region(hand)
+	_expect(released.get_data() != empty.get_data(), "porter parcel leaves the raised hand facing %d" % facing)
+	scene.camera_x = 0
 
 
 func _check_cargo_jump(scene: Node2D, game: Combat, facing: int, forward_depth: float,

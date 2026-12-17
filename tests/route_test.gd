@@ -13,8 +13,8 @@ const CHAPTER_STOPS := [
 	["三井Outlet", "台中港入口", "海港倉庫", "貨櫃碼頭"],
 ]
 
-const STREET_TOTALS := {0: 11, 1: 13, 4: 9, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 8, 29: 20, 30: 1}
-const REAR_TOTALS := {4: 1, 7: 1, 10: 1, 13: 1, 16: 1, 19: 2, 22: 1, 25: 2, 29: 1}
+const STREET_TOTALS := {0: 35, 1: 13, 4: 9, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 8, 29: 20, 30: 1}
+const REAR_TOTALS := {0: 4, 4: 1, 7: 1, 10: 1, 13: 1, 16: 1, 19: 2, 22: 1, 25: 2, 29: 1}
 
 var passed := 0
 var failed := 0
@@ -112,11 +112,11 @@ func _test_streets() -> void:
 		var station := Station.new(index, 0)
 		var count := 5 if stop.chapter <= 2 else (6 if stop.chapter <= 5 else 8)
 		if index in [0, 1]:
-			count = 7
+			count = 12 if index == 0 else 7
 		elif index == Route.BRIDGE_STAGE:
 			count = 1
 		_expect(station.waves.size() == count, "%s has %d waves" % [stop.name, count])
-		_expect(station.attack_limit == 1 and station.enemy_limit == 2, "%s limits simultaneous pressure" % stop.name)
+		_expect(station.attack_limit == 1 and station.enemy_limit == (5 if index == 0 else 2), "%s limits simultaneous pressure" % stop.name)
 		var reroll := Station.new(index, 15)
 		_expect(station.waves[0].foes.size() == 1 and station.waves[0] == reroll.waves[0],
 			"%s preserves its solo introduction on every run" % stop.name)
@@ -127,6 +127,8 @@ func _test_streets() -> void:
 		for lineup in [station, reroll]:
 			_test_street_roster(lineup, stop.name)
 		var exit := 2220.0 if stop.chapter <= 2 else 3180.0
+		if index == 0:
+			exit = 13100.0
 		_test_street_boundaries(station, stop.name, 1440.0 if index == Route.BRIDGE_STAGE else exit)
 
 
@@ -137,7 +139,7 @@ func _test_street_roster(station: Station, name: String) -> void:
 	for wave: Dictionary in station.waves:
 		var rear := int(wave.has("rear"))
 		var count: int = wave.foes.size() + rear
-		_expect(not wave.foes.is_empty() and count <= 3, "%s keeps encounters small at %s" % [name, wave.landmark])
+		_expect(not wave.foes.is_empty() and count <= (5 if station.stage == 0 else 3), "%s keeps encounters small at %s" % [name, wave.landmark])
 		total += count
 		rears += rear
 		for foe: Array in wave.foes:
@@ -159,8 +161,12 @@ func _test_street_boundaries(station: Station, name: String, exit: float) -> voi
 		_expect(not station.arrive(wave.at - 1.0) and station.arrive(wave.at),
 			"%s starts its encounter on reaching %s" % [name, wave.landmark])
 		var left := Station.camera_target(wave.at, station.world_right)
-		_expect(station.hero_left() == left + 70 and station.forward_limit() == left + 1210,
-			"%s uses the visible street at %s" % [name, wave.landmark])
+		if station.stage == 0 and station.cleared < 10:
+			_expect(station.hero_left() == Station.START_X and station.forward_limit() > wave.at,
+				"the station allows free movement before the finale")
+		else:
+			_expect(station.hero_left() == left + 70 and station.forward_limit() == left + 1210,
+				"%s uses the visible street at %s" % [name, wave.landmark])
 		for spawn: Array in wave.foes:
 			_expect(spawn[0].x > wave.at and spawn[0].x <= left + Station.VIEW_WIDTH - 60.0,
 				"%s front arrivals start within the visible street at %s" % [name, wave.landmark])
@@ -176,8 +182,9 @@ func _test_street_boundaries(station: Station, name: String, exit: float) -> voi
 func _test_landmark_encounters() -> void:
 	var entrance := Station.new(0, 0).waves
 	_expect(entrance[0].foes[0][2] == 1, "台中車站 opens with a solo goon")
-	_expect(entrance[1].foes.size() == 1 and entrance[1].foes[0][2] == Station.CART_KIND
-		and entrance.back().foes[0][5] == "driver" and entrance.back().foes[1][2] == Station.CART_KIND, "台中車站 introduces the baggage cart alone and brings it back for the finish")
+	_expect(entrance[1].foes.size() == 3 and entrance[1].foes[0][2] == Station.CART_KIND
+		and entrance[8].foes[0][5] == "driver" and entrance[8].foes[1][2] == Station.CART_KIND
+		and entrance.back().porter, "the cart returns with the driver before the porter finale")
 	for roll in [0, 2, 4, 6]:
 		var plaza := Station.new(1, roll).waves
 		_expect(plaza.back().foes[1][3] == "kingpin", "only the last plaza wave ends with the kingpin")

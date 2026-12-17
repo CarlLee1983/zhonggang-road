@@ -35,6 +35,14 @@ const SCORES := {
 		"wind_spirit": 56, "captain": 64, "crane": 72,
 	}},
 }
+const PA_DELAY := 0.6
+const PA_WELCOME = preload("res://assets/audio/station_foley/pa.wav")
+const PA_TRAIN = preload("res://assets/audio/station_foley/pa_train.wav")
+const STATION_FOLEY_DB := {
+	"tile_1": -25.0, "tile_2": -25.0, "asphalt_1": -24.0, "asphalt_2": -24.0,
+	"tunnel_1": -24.0, "tunnel_2": -24.0,
+	"crate": -17.0, "parcel": -17.0, "cart": -15.0,
+}
 const SILENT_DB := -80.0
 const WALK_TRIM_DB := -4.0
 const FIRST_ACCENT_DB := -14.0
@@ -92,6 +100,11 @@ const FINALE_LEAD: Array[int] = [0, 2, 4, 7, 12, -1, 9, 7, 9, 12, 16, 12, 12, -1
 @onready var _ambience := AudioStreamPlayer.new()
 @onready var _outgoing := AudioStreamPlayer.new()
 
+var _pa_played: AudioStream
+var _pa_wait := PA_DELAY
+var _pa_duck_db := 0.0
+var _station_finale: AudioStreamPlayer
+var _finale_blend := 0.0
 var _egg_score := AudioStreamSynchronized.new()
 var _city: Dictionary[String, Dictionary] = {}
 var _city_stop := ""
@@ -139,6 +152,13 @@ func _ready() -> void:
 	_egg_score.set_sync_stream(0, preload("res://assets/audio/fengchia/lanterns.ogg"))
 	_egg_score.set_sync_stream(1, preload("res://assets/audio/fengchia/festival.ogg"))
 	_prepare_city_scores()
+	var finale := AudioStreamSynchronized.new()
+	var parts := ["lead", "bass", "drums", "guitar", "reinforcement", "pulse"]
+	finale.stream_count = parts.size()
+	for i in parts.size():
+		finale.set_sync_stream(i, _city_audio("station", parts[i]))
+	_register_player("station_finale", finale, &"Music")
+	_station_finale = _players["station_finale"]
 	_register_player("crane_reprise", _score_audio("crane_reprise"), &"Music")
 	_reprise = _players["crane_reprise"]
 	_reprise.max_polyphony = 1
@@ -214,6 +234,15 @@ func _ready() -> void:
 	_register("station_whoosh", [Vector3(135, 405, 0.13)])
 	_register("perfect_dodge", [Vector3(880, 1319, 0.055), Vector3(1760, 1661, 0.105)])
 	_register("station_dodge", [Vector3(697, 982, 0.10)])
+	_register_player("station_pa", PA_WELCOME, &"Ambience")
+	_players["station_pa"].max_polyphony = 1
+	for clip: String in STATION_FOLEY_DB:
+		var id := "station_" + clip
+		_register_player(id, load("res://assets/audio/station_foley/%s.wav" % clip), &"Combat")
+		_players[id].volume_db = STATION_FOLEY_DB[clip]
+		_players[id].max_polyphony = 1
+	_register_player("station_enter_left", _arrival_steps(true), &"Combat")
+	_register_player("station_enter_right", _arrival_steps(false), &"Combat")
 	_register("street_rear", [Vector3(445, 745, 0.12), Vector3(445, 910, 0.17)])
 	_register("street_pulse", [Vector3(165, 66, 0.28)])
 	_register("station_defeat", [Vector3(440, 104, 0.10), Vector3(200, 78, 0.15)])
@@ -419,6 +448,15 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_outgoing.stop()
 		_outgoing.stream = null
 		_fade = 0.0
+	if _city_stop == "station":
+		_players["station_pa"].stop()
+		_pa_played = null
+		_pa_wait = PA_DELAY
+		_pa_duck_db = 0.0
+		for clip: String in STATION_FOLEY_DB:
+			_players["station_" + clip].stop()
+	_station_finale.stop()
+	_finale_blend = 0.0
 	_music.pitch_scale = 1.0
 	_scene_key = key
 	_city_stop = stop if city else ""
@@ -503,6 +541,52 @@ func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float, 
 		else:
 			accent_db = -8.0 if cleared > 0 else FIRST_ACCENT_DB
 	_mix_score(0.0 if active else WALK_TRIM_DB, accent_db, health_ratio, dt)
+	if _city_stop == "station":
+		if wave_count == 12:
+			_update_announcement(active, cleared, dt)
+		var finale := active and wave_count == 12 and cleared == 11
+		if finale or _finale_blend > 0.0:
+			_mix_station_finale(finale, dt)
+
+
+# The title shares the station score. Only gameplay advances the street mix.
+func _update_announcement(active: bool, cleared: int, dt: float) -> void:
+	if _paused:
+		return
+	var pa := _players["station_pa"]
+	var announcement: AudioStream
+	if cleared < 3:
+		announcement = PA_WELCOME
+	elif cleared >= 6 and cleared < 9:
+		announcement = PA_TRAIN
+	if announcement == null:
+		_pa_wait = PA_DELAY
+		if pa.playing:
+			pa.stop()
+	elif not _quiet:
+		pa.volume_db = -13.0 if active else -10.0
+		_pa_wait = maxf(0.0, _pa_wait - dt)
+		if _pa_played != announcement and _pa_wait == 0.0 and not active and _cue_time == 0.0:
+			pa.stream = announcement
+			cue("station_pa")
+			_pa_played = announcement
+	var target := -3.5 if pa.playing and _volumes[3] > 0 else 0.0
+	if _pa_duck_db != target:
+		_pa_duck_db = move_toward(_pa_duck_db, target, dt * 16.0)
+		_apply_music_volume()
+
+
+func _mix_station_finale(active: bool, dt: float) -> void:
+	var score := _station_finale.stream as AudioStreamSynchronized
+	score.set_sync_stream_volume(score.stream_count - 1, 0.0 if _low_health else SILENT_DB)
+	if active and _finale_blend == 0.0:
+		_station_finale.volume_db = SILENT_DB
+		_station_finale.play()
+		_station_finale.stream_paused = _paused
+	_finale_blend = move_toward(_finale_blend, 1.0 if active else 0.0, dt / 0.4)
+	if _finale_blend == 0.0:
+		_station_finale.stop()
+	_apply_music_volume()
 
 
 func set_boss_mix(enraged: bool, ultimate_warning: bool, health_ratio: float, dt: float) -> void:
@@ -649,7 +733,10 @@ func _apply_music_volume() -> void:
 		_reprise.volume_db = CITY_VOLUME_DB + duck + linear_to_db(reprise_gain)
 	if _fade > 0.0:
 		base += linear_to_db(maxf(0.0001, 1.0 - _fade / TRANSITION_SECONDS))
-	_music.volume_db = base + duck
+	if _finale_blend > 0.0:
+		_station_finale.volume_db = base + duck + linear_to_db(_finale_blend)
+		base += linear_to_db(maxf(0.0001, 1.0 - _finale_blend))
+	_music.volume_db = base + minf(duck, _pa_duck_db)
 
 func _make_track(chapter: int, mode: String) -> AudioStreamWAV:
 	var score: Dictionary = CHAPTERS[chapter - 1]
@@ -734,6 +821,21 @@ func _register_impact(id: String, notes: Array[Vector3], voice: Voice = Voice.ST
 	for note in notes:
 		takes.add_stream(-1, _effect([note], voice))
 	_register_player(id, takes, &"Combat")
+
+
+func _arrival_steps(from_left: bool) -> AudioStreamWAV:
+	var clip := _effect([Vector3(245, 95, 0.14), Vector3(205, 72, 0.19)], Voice.IMPACT)
+	var mono := clip.data
+	var stereo := PackedByteArray()
+	stereo.resize(mono.size() * 2)
+	for offset in range(0, mono.size(), 2):
+		var sample := mono.decode_s16(offset)
+		var far := roundi(sample * 0.25)
+		stereo.encode_s16(offset * 2, sample if from_left else far)
+		stereo.encode_s16(offset * 2 + 2, far if from_left else sample)
+	clip.stereo = true
+	clip.data = stereo
+	return clip
 
 
 func _effect(notes: Array[Vector3], voice: Voice = Voice.PULSE) -> AudioStreamWAV:

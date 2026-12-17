@@ -4,6 +4,18 @@ const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const HumanFx = preload("res://mob_human_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
+const StationCels = preload("res://station_cels.gd")
+const SHIELD := preload("res://assets/characters/station_shield.png")
+# Full cels bounded at alpha 115. Use each stance's planted hips, not the panel's center.
+const SHIELD_FRAMES := [
+	Rect2i(94, 16, 196, 229), Rect2i(468, 17, 212, 228), Rect2i(858, 17, 201, 228), Rect2i(1233, 33, 200, 212),
+	Rect2i(89, 271, 197, 229), Rect2i(499, 271, 158, 229), Rect2i(860, 272, 181, 228), Rect2i(1233, 272, 193, 228),
+	Rect2i(74, 535, 236, 222), Rect2i(442, 522, 261, 235), Rect2i(790, 529, 299, 227), Rect2i(1209, 529, 238, 228),
+	Rect2i(82, 780, 226, 232), Rect2i(456, 786, 250, 226), Rect2i(816, 801, 261, 182), Rect2i(1172, 838, 298, 168),
+]
+const SHIELD_HIPS := [85, 83, 83, 85, 81, 60, 76, 87, 117, 115, 128, 93, 86, 87, 125, 145]
+const SHIELD_EDGE := [Vector2(28, -73), Vector2(-58, -105), Vector2(126, -93), Vector2(106, -76)]
+static var _shield: Array[ImageTexture] = []
 const KID := preload("res://assets/characters/station_kid.png")
 const BIG := preload("res://assets/characters/station_big.png")
 const DRIVER := preload("res://assets/characters/station_driver.png")
@@ -25,17 +37,36 @@ const BIG_HANDS := [Vector2(-54, -52), Vector2(-43, -139), Vector2(96, -104), Ve
 const DEFEAT_TIME := 0.82
 
 
+static func prepare() -> void:
+	if _shield.is_empty() and DisplayServer.get_name() != "headless":
+		_shield = StationCels._cutout(SHIELD, SHIELD_FRAMES)
+
+
 static func applies(stop: int, kind: int) -> bool:
 	return stop == 0 and kind in [1, 2]
 
 
 static func _sheet(kind: int, style: String) -> Texture2D:
+	if style == "shield":
+		return SHIELD
 	if kind == 1 and style == "dash":
 		return DRIVER
 	return BIG if kind == 2 else KID
 
 
 static func _body(canvas: CanvasItem, feet: Vector2, facing: int, sheet: Texture2D, frame: int, tint: Color) -> void:
+	if sheet == SHIELD:
+		if _shield.is_empty():
+			prepare()
+			if _shield.is_empty():
+				return
+		var ratio := 170.0 / 229.0
+		var size := (_shield[frame].get_size() * ratio).round()
+		var pivot := Vector2(roundf(SHIELD_HIPS[frame] * ratio), size.y)
+		canvas.draw_set_transform(feet.round(), 0.0, Vector2(facing, 1))
+		canvas.draw_texture_rect(_shield[frame], Rect2(-pivot, size), false, tint)
+		canvas.draw_set_transform(Vector2.ZERO)
+		return
 	if sheet == DRIVER and frame < DRIVER_GRIPS.size():
 		# Mirror only the grip position so the lettering always reads correctly.
 		var grip: Vector2 = DRIVER_GRIPS[frame] * Vector2(facing, 1)
@@ -49,7 +80,7 @@ static func _body(canvas: CanvasItem, feet: Vector2, facing: int, sheet: Texture
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
-	var sheet := _sheet(foe.kind, foe._style)
+	var sheet := _sheet(foe.kind, "shield" if foe.old_city == "shield" else foe._style)
 	var driver := sheet == DRIVER
 	var big := foe.kind == 2
 	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
@@ -59,6 +90,8 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	var fx := -1
 	var socket := Vector2.ZERO
 	match foe.pose:
+		"brace":
+			frame = 2 if foe.block_time > 0.0 else 1
 		"walk":
 			var fps := 12.0 if driver else 8.0
 			frame = 4 + posmod(floori(time * fps), 4)
@@ -83,7 +116,9 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			frame = 12 if foe._pose_time > 0.12 else 13
 			tint = Color("ffb9a2")
 		"idle":
-			if big and foe._recovery > 0.15:
+			if sheet == SHIELD:
+				frame = 3 if foe._recovery > 0.15 else 0
+			elif big and foe._recovery > 0.15:
 				frame = 3 if foe._recovery > 0.45 else 2
 			elif not driver and foe._recovery > 0.48:
 				frame = 2 if foe._recovery > 0.72 else 3
@@ -96,7 +131,9 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			frame = 2 if elapsed < 0.22 else 3
 	_body(canvas, feet, foe.facing, sheet, frame, tint)
 	if fx >= 0:
-		if driver and foe.pose == "warn":
+		if sheet == SHIELD:
+			socket = SHIELD_EDGE[frame - 8]
+		elif driver and foe.pose == "warn":
 			socket = DRIVER_GRIPS[frame]
 			socket.x += 29 - 6 * (fx - 8)
 		elif foe.pose != "charge":
@@ -105,7 +142,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 
 
 static func draw_knockdown(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, away: int, flight: float) -> void:
-	var sheet := _sheet(foe.kind, foe._style)
+	var sheet := _sheet(foe.kind, "shield" if foe.old_city == "shield" else foe._style)
 	var anchor := feet - Vector2(0, 96 * sin(PI * flight))
 	var frame := 13 if flight < 0.15 else (14 if flight < 1.0 else 15)
 	_body(canvas, anchor, -away, sheet, frame, Color.WHITE)
@@ -129,7 +166,7 @@ static func spin_launch(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter) 
 	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
 	canvas.draw_circle(Vector2.ZERO, 49.0 - lift * 0.22, Color("15112699"))
 	var tint := Color("ffb9a2") if contact and age < Combat.SPIN_LAUNCH_DELAY else Color.WHITE
-	_body(canvas, feet - Vector2(0, lift), foe.facing, _sheet(foe.kind, foe._style), frame, tint)
+	_body(canvas, feet - Vector2(0, lift), foe.facing, _sheet(foe.kind, "shield" if foe.old_city == "shield" else foe._style), frame, tint)
 
 
 static func defeat(canvas: CanvasItem, feet: Vector2, kind: int, style: String, away: int, age: float) -> void:

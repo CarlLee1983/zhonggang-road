@@ -628,7 +628,8 @@ func _dash_jump(game: Combat) -> void:
 			if await _fresh_encounter(game) == null:
 				return
 			var direction := -1 if key == KEY_A else 1
-			game.hero.pos.x = 650.0
+			# Keep the full dash jump away from either edge of the captured view.
+			game.hero.pos.x = game.station.arena_left + game.station.VIEW_WIDTH * 0.5
 			await _tap_key(key)
 			_key(key, true)
 			for frame in delay:

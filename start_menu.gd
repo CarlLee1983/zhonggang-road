@@ -22,6 +22,7 @@ var egg := preload("res://egg_controller.gd").new()
 var stamped := false
 var released := {"台中彩蛋": _open_egg}
 var page := "title"
+var journal_open := false
 var cursor := 0
 var slot := 1
 var clock := 0.0
@@ -80,7 +81,10 @@ func step(main, dt: float) -> bool:
 		return true
 	var dx := int(Input.is_action_just_pressed("east")) - int(Input.is_action_just_pressed("west"))
 	var dy := int(Input.is_action_just_pressed("south")) - int(Input.is_action_just_pressed("north"))
-	if page == "slots" and dx:
+	if page == "records" and dx:
+		journal_open = not journal_open
+		main.sound.cue("menu_move")
+	elif page == "slots" and dx:
 		slot = 1 + posmod(slot - 1 + dx, 3)
 		main.sound.cue("menu_move")
 	elif page == "settings" and dx:
@@ -156,7 +160,9 @@ func _accept(m) -> void:
 			slot = 1
 			page = "slots"
 		"繼續遊戲": m.begin_slot(m.session.latest() if page == "title" else slot, true)
-		"破關紀錄": page = "records"
+		"破關紀錄":
+			journal_open = false
+			page = "records"
 		"設定":
 			page = "settings"
 			cursor = 0
@@ -360,6 +366,22 @@ func _draw_settings(m) -> void:
 func _draw_records(m) -> void:
 	var book: Dictionary = m.session.records
 	m.draw_rect(Ending.FRAME, Color("071127cc"))
+	if journal_open:
+		var found: Array = book.get("journal", [])
+		_text(m, "中港路見聞錄", 68, 79, 42, GOLD)
+		_text(m, "台中車站    %d / %d" % [found.size(), Records.JOURNAL.size()], 960, 75, 26, AQUA)
+		var y := 111
+		for entry: String in Records.JOURNAL:
+			var info: Array = Records.JOURNAL[entry]
+			var known := entry in found
+			_box(m, 64, y, 1152, 88, AQUA if known else MUTED)
+			_text(m, info[0], 88, y + 52, 20, AQUA if known else MUTED)
+			_text(m, entry if known else "？？？", 271, y + 54, 24, GOLD if known else MUTED)
+			if known:
+				_text(m, info[1], 489, y + 52, 20)
+			y += 103
+		_footer(m, "← →  破關紀錄")
+		return
 	_text(m, "破關紀錄", 68, 79, 42, GOLD)
 	_text(m, "累計通關  %d  次" % book.get("total", 0), 962, 75, 26, AQUA)
 	for i in 3:
@@ -393,7 +415,7 @@ func _draw_records(m) -> void:
 		_text(m, "已取得解鎖資格・敬請期待     " + "  /  ".join(pending), 68, 561, 22, AQUA)
 	_text(m, "徽章", 68, 609, 24, GOLD)
 	_text(m, "  /  ".join(book.get("badges", [])) if book.get("badges", []) else "－", 222, 609, 22)
-	_footer(m, "收藏冊")
+	_footer(m, "← →  中港路見聞錄")
 
 
 func _results_time(m) -> float:

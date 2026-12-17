@@ -14,7 +14,7 @@ const MUSEUM_PLAZA := 28
 const OUTLET := 29
 # Expected waves, defeated foes (including rear arrivals), and cash (including elites).
 const STREET_RESULTS := {
-	0: {"waves": 7, "foes": 11, "cash": 300},
+	0: {"waves": 12, "foes": 35, "cash": 390},
 	1: {"waves": 7, "foes": 13, "cash": 300},
 	4: {"waves": 5, "foes": 9, "cash": 300},
 	MUSEUM_PLAZA: {"waves": 5, "foes": 8, "cash": 300},
@@ -119,6 +119,10 @@ func _expect_stop_audio(main: Node, stage: int, label: String) -> void:
 			var score := "battle_fun" if stage in DAYTIME_STREETS else "cyberpunk_city"
 			_expect_track(music, AUDIO_PATH + "peritune/" + score + ".ogg", label, true)
 
+func _luggage_reward(game: RefCounted) -> int:
+	return 60 if game.luggage_count() == 3 else 0
+
+
 func _play(main: Node) -> bool:
 	var game = main.game
 	_key(KEY_D, true)
@@ -140,10 +144,28 @@ func _play(main: Node) -> bool:
 	await physics_frame
 	await physics_frame
 	_key(KEY_P, false)
-	# With a full-width arena, holding right can carry the hero past the target.
-	await _fight(game, false)
-	if not _expect(game.state == "clear" and game.station.cleared == 7, "fighting clears all seven station waves"):
+	await _fight(game, false, 3, true)
+	if not _expect(game.station.cleared == 3 and game.luggage_count() == 3 and game.cash == 160,
+			"collecting three bags adds $60 to the first segment's $100"):
 		return false
+	var checkpoint_hp: int = game.hero.hp
+	_key(KEY_D, true)
+	for frame in 300:
+		await physics_frame
+		if game.station.active:
+			break
+	_key(KEY_D, false)
+	if not await _wait_for_defeat(game):
+		return false
+	await _tap(KEY_C)
+	if not _expect(game.state == "fight" and game.station.cleared == 3 and game.cash == 160
+			and game.luggage_count() == 3 and game.hero.hp == maxi(checkpoint_hp, 70),
+			"C resumes at wave four with the luggage reward and checkpoint health floor"):
+		return false
+	await _fight(game, false)
+	if not _expect(game.state == "clear" and game.station.cleared == 12, "fighting clears all twelve station waves"):
+		return false
+	var river_cash := 390 + 60 + 300
 	_key(KEY_RIGHT, true)
 	for i in 300:
 		await physics_frame
@@ -174,9 +196,9 @@ func _play(main: Node) -> bool:
 	_expect(main.run_time > shopping_time, "shopping counts toward the clear clock")
 	await _tap(KEY_2)
 	await _tap(KEY_3)
-	_expect(game.cash == 40 and game.attack_bonus == 3 and game.hero.max_hp == 115, "buy two upgrades")
+	_expect(game.cash == river_cash - 560 and game.attack_bonus == 3 and game.hero.max_hp == 115, "buy two upgrades")
 	await _tap(KEY_3)
-	_expect(game.cash == 40 and game.attack_bonus == 3, "repeat purchase rejected")
+	_expect(game.cash == river_cash - 560 and game.attack_bonus == 3, "repeat purchase rejected")
 	await _tap(KEY_ESCAPE)
 	_expect(not main.shopping and not main.paused, "escape closes shop")
 	await _right_until(game, 3)
@@ -188,7 +210,7 @@ func _play(main: Node) -> bool:
 	_expect(game.state == "lost", "boss punishes idle hero")
 	await _tap(KEY_C)
 	_expect(absf(main.run_time - market_entry_time) < 0.1, "C preserves the time through market entry")
-	if not _expect(game.state == "fight" and game.stage == 3 and game.cash == 40
+	if not _expect(game.state == "fight" and game.stage == 3 and game.cash == river_cash - 560
 			and game.attack_bonus == 3 and game.hero.hp == 115 and game.enemies[0].hp == 510,
 			"C immediately restarts the market with purchases intact"):
 		return false
@@ -198,7 +220,7 @@ func _play(main: Node) -> bool:
 			break
 	await _tap(KEY_B)
 	_expect(absf(main.run_time - market_entry_time) < 0.1, "B discards only the boss attempt and retains previous shopping")
-	_expect(game.state == "rest" and game.cash == 600 and game.attack_bonus == 0, "B returns to the river and restores the pre-purchase wallet")
+	_expect(game.state == "rest" and game.cash == river_cash and game.attack_bonus == 0, "B returns to the river and restores the pre-purchase wallet")
 	await _walk_to_stall(game)
 	await _tap(KEY_E)
 	await _tap(KEY_2)
@@ -315,11 +337,11 @@ func _street_assistance(main: Node) -> void:
 	_expect(assisted_hit > 0 and assisted_hit == roundi(ordinary_hit * 0.85),
 		"assistance reduces incoming damage by 15% with integer rounding")
 	await _fight(game, false)
-	_expect(game.state == "clear" and game.cash == 300, "assistance preserves all street rewards")
+	_expect(game.state == "clear" and game.cash == 390 + _luggage_reward(game), "assistance preserves all street rewards")
 	_expect(not game.station.assisted, "street assistance ends when the last wave is defeated")
 
 
-func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
+func _fight(game: RefCounted, boss: bool, stop_after_wave := 0, collect_luggage := false) -> Dictionary:
 	var held: Array[Key] = []
 	var seen_styles: Dictionary = {}
 	var sidestep := 0
@@ -332,7 +354,15 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0) -> Dictionary:
 			for key in held:
 				_key(key, false)
 			held = [KEY_D]
-			_key(KEY_D, true)
+			if collect_luggage and not game.remaining_luggage().is_empty():
+				var delta: Vector2 = game.remaining_luggage()[0] - game.hero.pos
+				held.clear()
+				if absf(delta.x) > 20:
+					held.append(KEY_D if delta.x > 0 else KEY_A)
+				if absf(delta.y) > 20:
+					held.append(KEY_S if delta.y > 0 else KEY_W)
+			for key in held:
+				_key(key, true)
 			await physics_frame
 			continue
 		var target = game.enemies[0]
@@ -642,8 +672,9 @@ func _campaign(main: Node, strategy: String, slot: int, exercise_retries := true
 			if is_street:
 				for style in LOCAL_ENEMIES.get(stage, []):
 					_expect(seen_styles.has(style), "%s encounters the %s during combat" % [label, style])
-				_expect(street.cleared == street_result.waves and game.cash == cash_before + street_result.cash,
-					"%s clears every wave and earns $%d" % [label, street_result.cash])
+				var reward: int = street_result.cash + (_luggage_reward(game) if stage == 0 else 0)
+				_expect(street.cleared == street_result.waves and game.cash == cash_before + reward,
+					"%s clears every wave and earns $%d" % [label, reward])
 				_expect(game.enemies_defeated == defeated_before + street_result.foes,
 					"%s counts all %d defeated enemies, including rear arrivals" % [label, street_result.foes])
 				expected_defeated += street_result.foes

@@ -34,7 +34,37 @@ const CONTACT := {
 	"general": [Vector2(56, -50), Vector2(55, -75), Vector2(53, -115), Vector2(57, -144), Vector2(61, -65), Vector2(75, -31)],
 }
 const DEFEAT_TIME := 0.82
+const Cels = preload("res://station_cels.gd")
+# The briefcase and backpack shift the silhouette. Anchor each cel at the belt line's x.
+const FALLS := {
+	"commuter": {
+		"sheet": preload("res://assets/characters/commuter_fall.png"),
+		"frames": [
+			Rect2i(142, 74, 274, 372), Rect2i(602, 74, 324, 366), Rect2i(1097, 60, 355, 336),
+			Rect2i(68, 596, 364, 315), Rect2i(536, 613, 418, 295), Rect2i(1070, 613, 375, 327),
+			Rect2i(31, 1194, 412, 255), Rect2i(518, 1194, 443, 252), Rect2i(1036, 1232, 467, 214),
+		],
+		"hips": [148, 163, 185, 197, 220, 208, 220, 231, 242],
+	},
+	"tourist": {
+		"sheet": preload("res://assets/characters/tourist_fall.png"),
+		"frames": [
+			Rect2i(126, 94, 251, 356), Rect2i(598, 85, 298, 365), Rect2i(1096, 85, 355, 324),
+			Rect2i(80, 613, 333, 278), Rect2i(546, 641, 412, 266), Rect2i(1073, 663, 379, 265),
+			Rect2i(56, 1230, 386, 231), Rect2i(546, 1242, 391, 223), Rect2i(1039, 1265, 450, 210),
+		],
+		"hips": [125, 155, 180, 184, 218, 205, 204, 209, 238],
+	},
+}
+static var _falls := {}
 const CELL := Vector2(256, 208)
+
+
+static func prepare_falls() -> void:
+	if not _falls.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	for id in FALLS:
+		_falls[id] = Cels._cutout(FALLS[id].sheet, FALLS[id].frames)
 
 
 static func entry_feet(feet: Vector2, foe: Combat.Fighter) -> Vector2:
@@ -45,6 +75,10 @@ static func entry_feet(feet: Vector2, foe: Combat.Fighter) -> Vector2:
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+	if FALLS.has(foe.old_city) and foe.pose == "hurt":
+		var pose := fall_pose(foe.old_city, feet, -foe.facing, 0, foe)
+		_draw_fall(canvas, foe.old_city, pose, Color("ffb9a2"))
+		return
 	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
 	var radius := 32.0 if foe.old_city == "pom" else 55.0
 	canvas.draw_circle(Vector2.ZERO, radius, Color("15112699"))
@@ -173,7 +207,12 @@ static func _body(canvas: CanvasItem, feet: Vector2, facing: int, id: String, fr
 
 
 static func knockdown(canvas: CanvasItem, feet: Vector2, away: int, flight: float, id: String,
-		alpha := 1.0) -> void:
+		alpha := 1.0, foe: Combat.Fighter = null) -> void:
+	if FALLS.has(id):
+		var pose := fall_pose(id, feet, away, flight, foe)
+		pose.alpha = alpha
+		_draw_fall(canvas, id, pose)
+		return
 	if id == "ghost_driver":
 		ChaomaView.draw(canvas, feet - Vector2(0, 96 * sin(PI * flight)), -away, 0,
 			7 if flight < 0.62 else 8, Color(Color.WHITE, alpha))
@@ -197,6 +236,53 @@ static func knockdown(canvas: CanvasItem, feet: Vector2, away: int, flight: floa
 
 
 static func defeat(canvas: CanvasItem, feet: Vector2, away: int, age: float, id: String) -> void:
+	if FALLS.has(id):
+		_draw_fall(canvas, id, defeat_pose(id, feet, away, age))
+		return
 	var flight := clampf(age / 0.46, 0.0, 1.0)
 	var landing := feet + Vector2(away * 116 * flight, 0)
 	knockdown(canvas, landing, away, flight, id, 1.0 - smoothstep(0.58, DEFEAT_TIME, age))
+
+
+static func defeat_pose(id: String, feet: Vector2, away: int, age: float) -> Dictionary:
+	var flight := clampf(age / 0.46, 0.0, 1.0)
+	var ground := feet + Vector2(away * 116 * flight, 0)
+	var pose := fall_pose(id, ground, away, age / 0.52)
+	pose.alpha = 1.0 - smoothstep(0.58, DEFEAT_TIME, age)
+	return pose
+
+
+static func fall_pose(id: String, ground: Vector2, away: int, progress: float, foe: Combat.Fighter = null) -> Dictionary:
+	var sheet: Dictionary = FALLS[id]
+	var frame := 0
+	for start in [0.10, 0.21, 0.36, 0.51, 0.70, 0.79, 0.91, 1.0]:
+		if progress >= start:
+			frame += 1
+	var lift := 96.0 * sin(PI * clampf((progress - 0.10) / 0.60, 0, 1))
+	if progress >= 0.70:
+		lift = 10.0 * sin(PI * clampf((progress - 0.76) / 0.15, 0, 1))
+	if foe != null:
+		# Live launches must meet the lane exactly when combat registers the landing.
+		var height := 156.0 if foe.thrown else 96.0
+		lift = height * sin(PI * progress)
+		frame = mini(frame, 4)
+		if progress >= 1.0:
+			lift = 0.0
+			frame = 7
+			if foe._pose_time <= 0.14:
+				var step := clampi(floori((0.14 - foe._pose_time) * 36), 0, 4)
+				frame = [5, 6, 3, 1, 0][step]
+				lift = 6.0 if step == 1 else 0.0
+	var scale: Vector2 = Vector2(-away, 1) * (145.0 / sheet.frames[0].size.y)
+	var anchor := Vector2(sheet.hips[frame], sheet.frames[frame].size.y)
+	return {"frame": frame, "ground": ground, "origin": ground - anchor * scale - Vector2(0, lift),
+		"scale": scale, "alpha": 1.0}
+
+
+static func _draw_fall(canvas: CanvasItem, id: String, pose: Dictionary, tint := Color.WHITE) -> void:
+	if not _falls.has(id):
+		return
+	Cels.shadow(canvas, pose.ground, 55 if pose.frame < 5 else 75, 0.55 * pose.alpha)
+	canvas.draw_set_transform(pose.origin.round(), 0, pose.scale)
+	canvas.draw_texture(_falls[id][pose.frame], Vector2.ZERO, Color(tint, pose.alpha))
+	canvas.draw_set_transform(Vector2.ZERO)

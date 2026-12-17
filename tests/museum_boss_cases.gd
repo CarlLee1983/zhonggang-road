@@ -87,6 +87,8 @@ func _counter_and_enrage() -> void:
 	var changed: Combat = _enter.call()
 	var normal: Combat = _enter.call()
 	for game: Combat in [changed, normal]:
+		# Random street encounters can leave different HP before the same stomp.
+		game.hero.hp = game.hero.max_hp
 		game.hero.pos = game.enemies[0].pos - Vector2(145, 0)
 		_tick(game)
 	var boss := changed.enemies[0]

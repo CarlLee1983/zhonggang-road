@@ -55,7 +55,7 @@ func _test_mirror() -> void:
 		var game := _midnight()
 		var queen := game.enemies[0]
 		_tick(game, 40)
-		_expect(queen.mirror_active and queen.pose == "warn" and queen.pos.x - game.hero.pos.x > 130,
+		_expect(queen.mirror_active and queen.pose == "warn" and absf(queen.pos.x - game.hero.pos.x) > 130,
 			"the queen telegraphs from beyond melee range")
 		_expect(game.enemies.size() == 2 and game.enemies[1].boost_time > 0.0,
 			"the queen orders the mannequin forward")
@@ -75,7 +75,7 @@ func _test_mirror() -> void:
 			_tick(game, 5)
 			_expect(game.hero.hp == hp, "re-entering the lane during follow-through is safe")
 		else:
-			_expect(game.hero.hp < hp and game.hero.pos.x > feet.x, "the mirror hits from behind")
+			_expect(game.hero.hp < hp and (game.hero.pos.x - feet.x) * queen.mirror_facing > 0, "the mirror hits from behind")
 
 
 func _test_interrupt() -> void:
@@ -110,6 +110,8 @@ func _test_grab_and_slam() -> void:
 			game.step(FRAME, Vector2.ZERO, false, false, false, -1.0, false, false, false, controls)
 			_expect(game.grabbed == queen, "the queen can be grabbed while casting")
 		else:
+			# Close to the slam radius after the long-range cast begins.
+			game.hero.pos = queen.pos + Vector2(queen.facing * 240, 0)
 			game.energy = Combat.ENERGY_BAR
 			_expect(game.use_special(0.0, Vector2.DOWN, 1), "the slam starts during the cast")
 			_tick(game, 18)

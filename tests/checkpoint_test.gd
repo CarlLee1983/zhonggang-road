@@ -7,7 +7,7 @@ var failures := 0
 
 
 func _initialize() -> void:
-	for test in [_route, _invalid, _ship, _traffic, _assistance, _shop, _third_wave]:
+	for test in [_route, _invalid, _ship, _traffic, _assistance, _shop, _third_wave, _segments, _legacy_street, _luggage, _passage]:
 		if test.call() != true:
 			failures += 1
 	print("Checkpoints: %d failures" % failures)
@@ -216,8 +216,128 @@ func _route() -> bool:
 			break
 		game.enemies.clear()
 		game.state = "clear"
+		if game.station != null:
+			game.station.cleared = game.station.waves.size()
 		_advance(game)
 	var wrong_shop := game.checkpoint_data()
 	wrong_shop.checkpoint_stage = 2
 	_expect(not Combat.valid_checkpoint(wrong_shop), "reject unrelated shop as B destination")
+	return true
+
+
+func _clear_until(game: Combat, target: int) -> void:
+	for frame in 3600:
+		if game.station.cleared >= target:
+			return
+		game.hero.pos.x = game.station.waves[game.station.cleared].at
+		game.step(DT, Vector2.RIGHT, false, false, false)
+		game.enemies.clear()
+	_expect(false, "reach wave %d" % target)
+
+
+func _segments() -> bool:
+	var game := Combat.new()
+	game.hero.hp = 8
+	game.energy = 5
+	game.supply_attack_scale = 1.2
+	for cleared in [3, 6, 9]:
+		_clear_until(game, cleared)
+		var hp := game.hero.hp
+		var wallet := game.cash
+		var fresh := _resume(game)
+		_expect(fresh.station.cleared == cleared and fresh.hero.pos.x == game.station.waves[cleared - 1].at,
+			"load next segment at its entrance")
+		_expect(fresh.hero.hp == hp and fresh.cash == wallet, "save exactly the settled resources")
+		for frame in 40:
+			game.step(DT, Vector2.LEFT, false, false, false)
+		_expect(game.hero.pos.x < game.station.waves[cleared - 1].at, "backtrack before entering")
+		_clear_until(fresh, cleared + 1)
+		for frame in 360:
+			fresh.step(DT, Vector2.LEFT, false, false, false)
+		_expect(fresh.hero.pos.x == game.station.waves[cleared - 1].at, "cannot return after crossing")
+		fresh.cash += 300
+		fresh.energy = 0
+		fresh.supply_attack_scale = 1.0
+		fresh.state = "lost"
+		fresh.retry_checkpoint()
+		_expect(fresh.station.cleared == cleared and fresh.cash == wallet and fresh.energy == 5
+			and fresh.supply_attack_scale == 1.2 and fresh.hero.hp == 70, "retry restores segment and HP floor")
+		var again := _resume(fresh)
+		_expect(again.cash == wallet and again.hero.hp == hp, "reload cannot retain retry healing or extra payout")
+		for loss in 2:
+			again.step(DT, Vector2.ZERO, false, false, false)
+			again.state = "lost"
+			if loss == 0:
+				again = _resume(again)
+		_expect(again.can_accept_street_assistance(), "three defeats at segment still unlock assistance")
+		again.retry_checkpoint(true)
+		_expect(again.hero.hp == again.hero.max_hp and again.station.cleared == cleared,
+			"assisted retry starts at same segment with full HP")
+		again = _resume(again)
+		_expect(again.is_assisted() and again.hero.hp == hp, "aid persists without free healing on reload")
+	return true
+
+
+func _legacy_street() -> bool:
+	var game := Combat.new()
+	game.hero.max_hp = 115
+	game.hero.hp = 23
+	game.cash = 175
+	game.attack_bonus = 3
+	game.has_photo = true
+	var data := game.checkpoint_data()
+	data.erase("street_layout")
+	data.erase("segment_wave")
+	data.erase("segment_advance")
+	var fresh := Combat.new()
+	_expect(fresh.resume_checkpoint(data) and fresh.station.cleared == 0 and fresh.hero.hp == 23
+		and fresh.hero.max_hp == 115 and fresh.cash == 175 and fresh.attack_bonus == 3 and fresh.has_photo,
+		"legacy street keeps growth, cash, clues and unhealed HP at station entrance")
+	for wave in [3, 6]:
+		data.segment_wave = wave
+		data.segment_advance = 50
+		_expect(fresh.resume_checkpoint(data) and fresh.station.cleared == 0 and fresh.cash == 175
+			and fresh.station.clear_advance == 0 and fresh.has_photo, "seven-wave saves restart the street")
+	for wave in [-1, 1, 2.5, 7, 9, "3"]:
+		data.segment_wave = wave
+		_expect(not Combat.valid_checkpoint(data), "reject invalid segment %s" % wave)
+	data = game.checkpoint_data()
+	for wave in [1, 4, 7, 10, 12]:
+		data.segment_wave = wave
+		_expect(not Combat.valid_checkpoint(data), "only settled segment boundaries are valid")
+	data.segment_wave = 9
+	data.luggage = 8
+	_expect(not Combat.valid_checkpoint(data), "invalid bag mask")
+	data.luggage = 0
+	data.street_layout = "unknown"
+	_expect(not Combat.valid_checkpoint(data), "unknown layouts cannot resume current segments")
+	data = _enter_after(0).checkpoint_data()
+	data.segment_wave = 3
+	_expect(not Combat.valid_checkpoint(data), "do not apply the pilot layout to another street")
+	return true
+
+
+func _luggage() -> bool:
+	var game := Combat.new()
+	game.started = true
+	for i in Combat.LUGGAGE.size():
+		_clear_until(game, i)
+		game.hero.pos = Combat.LUGGAGE[i]
+		var previous := game.cash
+		game.step(DT, Vector2.ZERO, false, false, false)
+		game.step(DT, Vector2.ZERO, false, false, false)
+		_expect(game.cash == previous + (60 if i == 2 else 0), "three different bags give one bonus")
+	_expect(_resume(game).cash == 0, "before wave three the bonus is provisional")
+	game.state = "lost"
+	game.retry_checkpoint()
+	_expect(game.cash == 0 and game.remaining_luggage().size() == 3, "retry rolls back provisional bonus")
+	return true
+
+
+func _passage() -> bool:
+	var game := Combat.new()
+	_clear_until(game, 12)
+	var next := _resume(game)
+	_expect(game.state == "clear" and next.stage == 1 and next.station.cleared == 0
+		and next.cash == 390 and next.hero.hp == game.hero.hp, "wave twelve settles the next stop before exit")
 	return true

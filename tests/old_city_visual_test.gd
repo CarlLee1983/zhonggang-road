@@ -5,7 +5,7 @@ const Station = preload("res://station.gd")
 const FEET := Vector2i(764, 600)
 # Stop, wave, move and contact cel in the approved right-facing sheets.
 const CASES := {
-	"driver": [0, 7, "dash", 10],
+	"driver": [0, 9, "dash", 10],
 	"commuter": [0, 4, "dash", 3],
 	"tourist": [0, 3, "melee", 3],
 	"dancer": [1, 5, "dash", 4],
@@ -31,10 +31,11 @@ func _run() -> void:
 	scene.set_physics_process(false)
 	for id: String in CASES:
 		await _check_actor(id)
+	await _check_porter()
 	await _check_midnight_hud()
 	await _check_street_warnings()
 	await _check_traffic()
-	print("Old city visuals: %d actors, %d failures" % [CASES.size(), failures])
+	print("Old city visuals: %d actors, %d failures" % [CASES.size() + 1, failures])
 	quit(int(failures > 0))
 
 
@@ -77,9 +78,14 @@ func _check_actor(id: String) -> void:
 
 
 func _image(label := "") -> Image:
-	scene.scenery.queue_redraw()
-	scene.queue_redraw()
-	await RenderingServer.frame_post_draw
+	# A second game window can trigger the pause menu before drawing.
+	for attempt in 2:
+		scene.paused = false
+		scene.scenery.queue_redraw()
+		scene.queue_redraw()
+		await RenderingServer.frame_post_draw
+		if not scene.paused:
+			break
 	var image := root.get_texture().get_image()
 	var args := OS.get_cmdline_user_args()
 	if label and not args.is_empty() and image.save_png(args[0].path_join(label + ".png")) != OK:
@@ -109,6 +115,100 @@ func _check_frame(image: Image, foe: Combat.Fighter, frame: int) -> void:
 	if samples < 300 or matches < samples * 0.75:
 		failures += 1
 		printerr("%s %s frame %d: %d/%d matching pixels" % [foe.old_city, foe.pose, frame, matches, samples])
+
+
+func _check_porter() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.station.cleared = 11
+	game.hero.pos.x = game.station.waves[11].at
+	game.step(1.0 / 60.0, Vector2.RIGHT, false, false, false)
+	var foe := game.enemies[0]
+	scene.camera_x = game.station.arena_left
+	foe.pos = Vector2(FEET) + Vector2(scene.camera_x, 0)
+	game.hero.pos = foe.pos - Vector2(390, 0)
+	var sheet := preload("res://assets/characters/station_porter.png").get_image()
+	var intro := await _image("porter-entry")
+	_check_porter_cel(intro, sheet, Rect2i(0, 0, 440, 402), 91, -1)
+	foe.pose = "warn"
+	foe.street_move = "cart"
+	foe._pose_time = 0.04
+	var warning := await _image("porter-warn")
+	_check_porter_cel(warning, sheet, Rect2i(440, 0, 425, 402), 72, -1)
+	var road := Rect2i(505, 585, 150, 31)
+	if intro.get_region(road).get_data() != warning.get_region(road).get_data():
+		failures += 1
+		printerr("Porter must leave the street clear")
+	foe.pose = "charge"
+	foe._pose_time = Station.CART_CHARGE_TIME
+	_check_porter_cel(await _image("porter-charge"), sheet, Rect2i(865, 0, 445, 402), 76, -1)
+	foe.facing = 1
+	foe.rush_return = true
+	foe._pose_time -= 0.10
+	_check_porter_cel(await _image("porter-return"), sheet, Rect2i(1310, 0, 464, 402), 94, 1)
+
+	foe.facing = -1
+	foe.pose = "warn"
+	foe.street_move = "loader"
+	foe._visible_time = Station.ENTRY_PROTECTION
+	foe._pose_time = Station.BOX_WARN
+	_check_porter_cel(await _image("porter-pickup"), sheet, Rect2i(0, 444, 440, 400), 91, -1)
+	foe._pose_time = 0.2
+	_check_porter_cel(await _image("porter-lift"), sheet, Rect2i(440, 444, 425, 400), 72, -1)
+	for shot in 3:
+		foe._pose_time = 0.04
+		_check_porter_cel(await _image("porter-throw%d" % shot), sheet, Rect2i(865, 444, 445, 400), 76, -1)
+		game.step(0.05, Vector2.ZERO, false, false, false, scene.camera_x)
+		_check_porter_cel(await _image("porter-release%d" % shot), sheet, Rect2i(1310, 444, 464, 400), 94, -1)
+
+	game.station.projectiles.clear()
+	var fall := preload("res://assets/characters/station_porter_fall.png").get_image()
+	foe.pose = "hurt"
+	_check_porter_cel(await _image("porter-hurt"), fall, Rect2i(161, 82, 438, 366), 69.25, -1, 0.51)
+	foe.pose = "launched"
+	foe._pose_time = Combat.SPIN_DOWN_TIME - Combat.SPIN_LAUNCH_DELAY - Combat.SPIN_FLIGHT_TIME * 0.5
+	_check_porter_cel(await _image("porter-launch"), fall, Rect2i(816, 80, 581, 368), 91.86, -1, 0.51, 96)
+	foe.pose = "knocked_down"
+	_check_porter_cel(await _image("porter-down"), fall, Rect2i(751, 717, 763, 235), 120.63, -1, 0.51)
+	foe.hp = 1
+	foe.pose = "idle"
+	game.hero.pos = foe.pos - Vector2(80, 0)
+	scene.buffered.punch = 0.1
+	scene._play_frame(1.0 / 60.0)
+	scene.impact = 0.0
+	scene.camera_x = foe.pos.x - FEET.x
+	game.hero.pos.x -= 300
+	scene.station_view.tick(0.18)
+	_check_porter_cel(await _image("porter-fall"), fall, Rect2i(816, 80, 581, 368), 91.86, -1, 0.51)
+	scene.station_view.tick(0.22)
+	_check_porter_cel(await _image("porter-flip"), fall, Rect2i(39, 572, 626, 345), 98.97, -1, 0.51)
+	scene.station_view.tick(0.20)
+	_check_porter_cel(await _image("porter-defeat"), fall, Rect2i(751, 717, 763, 235), 120.63, -1, 0.51)
+	scene.station_view.reset()
+
+
+func _check_porter_cel(image: Image, sheet: Image, crop: Rect2i, front: float, facing: int, scale := 0.58, lift := 0) -> void:
+	var expected := sheet.get_region(crop)
+	var size := Vector2(crop.size) * scale
+	var matches := 0
+	var samples := 0
+	for y in range(-floori(size.y), 0, 3):
+		for x in range(ceili(front - size.x), floori(front), 3):
+			var u := floori((x + 0.5 - front + size.x) / scale)
+			var v := floori((y + 0.5 + size.y) / scale)
+			if u < 0 or u >= crop.size.x:
+				continue
+			var pixel := expected.get_pixel(u, v)
+			if pixel.a < 0.98:
+				continue
+			samples += 1
+			var actual := image.get_pixel(FEET.x + (x if facing > 0 else -x - 1), FEET.y + y - lift)
+			if abs(pixel.r8 - actual.r8) + abs(pixel.g8 - actual.g8) + abs(pixel.b8 - actual.b8) <= 12:
+				matches += 1
+	if samples < 300 or matches < samples * 0.75:
+		failures += 1
+		printerr("Porter %s: %d/%d matching pixels" % [crop, matches, samples])
 
 
 func _check_midnight_hud() -> void:

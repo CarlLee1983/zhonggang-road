@@ -8,6 +8,7 @@ const MachineFx = preload("res://mob_machine_fx.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StreetMachineView = preload("res://street_machine_view.gd")
 const PearlSealerView = preload("res://pearl_sealer_view.gd")
+const StationPorterView = preload("res://station_porter_view.gd")
 const StationCartView = preload("res://station_cart_view.gd")
 const OldCityView = preload("res://old_city_view.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
@@ -19,10 +20,27 @@ const PlazaHeavyView = preload("res://plaza_heavy_view.gd")
 const PlazaSpeakerView = preload("res://plaza_speaker_view.gd")
 const PlazaNightView = preload("res://plaza_night_view.gd")
 const StationHumansView = preload("res://station_humans_view.gd")
+const StationWalker = preload("res://station_walker.gd")
+const StationLuggageView = preload("res://station_luggage_view.gd")
 const Station = preload("res://station.gd")
 const Route = preload("res://route.gd")
 const DistrictView = preload("res://district_view.gd")
 const STREET = preload("res://assets/station-street.png")
+const STATION_BLOCKS := [
+	STREET,
+	preload("res://assets/station-arcade.png"),
+	preload("res://assets/station-transit.png"),
+	preload("res://assets/station-sunset.png"),
+]
+const FOLIAGE_FRAMES := [
+	Rect2i(43, 22, 687, 326), Rect2i(806, 22, 688, 322),
+	Rect2i(33, 416, 695, 328), Rect2i(794, 416, 707, 297),
+	Rect2i(166, 859, 100, 101), Rect2i(526, 863, 117, 88),
+	Rect2i(916, 859, 96, 95), Rect2i(1271, 868, 117, 86),
+]
+const STEMS := [381, 385, 387, 386]
+const BLOCK_WIDTH := 2524.0
+const OVERLAP := 32.0
 const PLAZA = preload("res://assets/plaza-street.png")
 const NIGHT = preload("res://assets/night-street.png")
 const SPEAKER = preload("res://assets/neon-speaker.png")
@@ -38,6 +56,15 @@ const GOLD := Color("ffda52")
 const MINT := Color("68ffe0")
 const SMOKE := Color("eee0be")
 const BURST_LENGTH := 0.46
+const LOADER_FALL_TIME := 0.86
+const LOADER_FALL_FRAMES := [
+	Rect2i(74, 160, 398, 290), Rect2i(536, 113, 415, 336), Rect2i(1068, 63, 416, 369),
+	Rect2i(44, 642, 428, 303), Rect2i(522, 673, 446, 269), Rect2i(1012, 712, 489, 230),
+]
+static var _loader_fall: Array[ImageTexture] = []
+static var _foliage: Array[ImageTexture] = []
+var _walker := StationWalker.new()
+var _luggage := StationLuggageView.new()
 var plaza_bouncer := PlazaBouncerView.new()
 var bursts: Array[Dictionary] = []
 var _phone_feet := Vector2.ZERO
@@ -51,6 +78,8 @@ var _evade_direction := 1
 
 
 func reset() -> void:
+	_luggage = StationLuggageView.new()
+	_walker = StationWalker.new()
 	bursts.clear()
 	_phone_feet = Vector2.ZERO
 	_ticket_side = 0
@@ -64,13 +93,23 @@ func evade(feet: Vector2, direction: int) -> void:
 	_evade_time = 0.24
 
 
-func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool, stop := -1, roll := 0, old_city := "") -> void:
+func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool,
+		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0) -> void:
+	if porter:
+		bursts.append({"porter": true, "feet": feet, "direction": direction,
+			"duration": Station.PORTER_FALL_TIME, "age": 0.0})
+		return
 	if OldCityView.SHEETS.has(old_city):
 		bursts.append({"old_city": old_city, "feet": feet, "direction": direction,
-			"duration": OldCityView.DEFEAT_TIME, "age": 0.0})
+			"duration": OldCityView.DEFEAT_TIME, "age": 0.0,
+			"delay": contact_delay if OldCityView.FALLS.has(old_city) else 0.0})
 		return
 	if kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
 		return # Their exits play once the last reinforcement is down.
+	if stop == 0 and kind == Station.LOADER_KIND and not elite:
+		bursts.append({"station_loader": true, "feet": feet, "direction": direction,
+			"duration": LOADER_FALL_TIME, "age": 0.0, "delay": contact_delay})
+		return
 	if kind == Station.GUARDIAN_KIND:
 		bursts.append({"kind": kind, "feet": feet, "direction": direction,
 			"duration": 1.44, "age": 0.0})
@@ -80,6 +119,8 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 			"duration": 1.25 if kind == Station.KIOSK_KIND else 0.44, "age": 0.0})
 		return
 	var station_human := StationHumansView.applies(stop, kind)
+	if station_human and old_city == "shield":
+		style = old_city
 	var station_cart := StationCartView.applies(stop, kind)
 	var night_human := NightHumansView.variant(stop, kind, style)
 	var night_stall := NightStallView.applies(stop, kind)
@@ -138,7 +179,21 @@ func tick(dt: float) -> void:
 			bursts.remove_at(i)
 
 
-func street(canvas: CanvasItem, offset: float, time: float, stop: int) -> void:
+func _skyline(offset: float) -> float:
+	return roundf(100.0 + (offset - 100.0) * 0.7)
+
+
+func update_station(game: Combat, left: float, dt: float) -> void:
+	var skyline := _skyline(left)
+	_luggage.update(game, skyline, dt)
+	_walker.update(dt, skyline, game.station.active, game.hero.pos.x - left)
+
+
+func draw_pickup(canvas: CanvasItem, left: float, hero_x: float) -> void:
+	_luggage.draw_pickup(canvas, left, _skyline(left), hero_x)
+
+
+func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false) -> void:
 	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
 		DistrictView.draw_street(canvas, stop, offset, time)
 		if stop == Route.PROVIDENCE:
@@ -147,14 +202,31 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int) -> void:
 			for mount: Vector2 in [Vector2(288, 264), Vector2(1448, 260), Vector2(2757, 326)]:
 				CoastView.draw(canvas, CoastView.EXTRAS, frame, mount - Vector2(offset, 0), -1)
 		return
-	var background: Texture2D = PLAZA if stop == 1 else (NIGHT if stop == 4 else STREET)
-	canvas.draw_texture_rect(background, Rect2(-12.0 - offset, -10.0, Station.WORLD_RIGHT + 24.0, 742.0), false)
+	var skyline := offset
+	if stop == 0:
+		# Anchor the original title framing at x=100. Each three-wave stretch
+		# advances one panorama, with the next tree masking the previous edge.
+		skyline = _skyline(offset)
+		for i in STATION_BLOCKS.size():
+			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
+			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
+				_station_block(canvas, STATION_BLOCKS[i], x, i > 0)
+	else:
+		var background := PLAZA if stop == 1 else NIGHT
+		canvas.draw_texture_rect(background, Rect2(-12.0 - offset, -10.0, Station.WORLD_RIGHT + 24.0, 742.0), false)
 	# Keep sidewalk traffic behind cars as they cross.
-	var step := absf(roundf(sin(time * 13) * 2.0))
-	var passerby := Vector2(fposmod(650 + time * 44, Station.WORLD_RIGHT + 160) - 80 - offset, 431).round()
-	canvas.draw_rect(Rect2(passerby + Vector2(-14, -1), Vector2(28, 3)), Color("2a294442"))
-	canvas.draw_texture_rect_region(TRAFFIC, Rect2(passerby + Vector2(-22, -75 - step), Vector2(44, 75)), COMMUTER_FRAME)
-	var traffic := Vector2(fposmod(time * 118.0 + 2715.0, Station.WORLD_RIGHT + 400) - 180.0 - offset, 490).round()
+	if stop == 0 and not title:
+		_station_road(canvas, offset)
+		_station_wind(canvas, offset, time)
+		_station_lights(canvas, skyline, time)
+		_luggage.draw_sidewalk(canvas, skyline, time)
+		_walker.draw(canvas, skyline)
+	else:
+		var step := absf(roundf(sin(time * 13) * 2.0))
+		var passerby := Vector2(_traffic_x(650 + time * 44, skyline, 80, Station.WORLD_RIGHT + 160, stop), 431).round()
+		canvas.draw_rect(Rect2(passerby + Vector2(-14, -1), Vector2(28, 3)), Color("2a294442"))
+		canvas.draw_texture_rect_region(TRAFFIC, Rect2(passerby + Vector2(-22, -75 - step), Vector2(44, 75)), COMMUTER_FRAME)
+	var traffic := Vector2(_traffic_x(2715 + time * 118, offset, 180, Station.WORLD_RIGHT + 400, stop), 490).round()
 	var tint := Color("bb9dd5") if stop == 4 else Color.WHITE
 	DistrictView.draw_taxi(canvas, traffic, tint, false)
 	if stop == 1:
@@ -165,10 +237,84 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int) -> void:
 		_sign_lights(canvas, Vector2(218 - offset, 263), Color("ffe46a"), time)
 		_sign_lights(canvas, Vector2(1935 - offset, 314), Color("ffc870"), time + 0.7)
 		return
+	if title or stop != 0:
+		_station_lights(canvas, skyline, time)
+
+
+static func prepare() -> void:
+	OldCityView.prepare_falls()
+	StationHumansView.prepare()
+	if _foliage.is_empty() and DisplayServer.get_name() != "headless":
+		_loader_fall = preload("res://station_cels.gd")._cutout(
+				preload("res://assets/characters/station_loader_fall.png"), LOADER_FALL_FRAMES)
+		_foliage = preload("res://station_cels.gd")._cutout(
+				preload("res://assets/props/station_branches.png"), FOLIAGE_FRAMES)
+
+
+func _station_wind(canvas: CanvasItem, offset: float, time: float) -> void:
+	if _foliage.is_empty():
+		prepare()
+		if _foliage.is_empty():
+			return
+	var near := roundf(offset * 1.25)
+	for anchor: int in [919, 2090, 2980, 3910, 4820, 5860, 6980, 7890, 8970, 10280, 11420, 12610, 13710, 15360]:
+		var x := anchor - near
+		if x < -360 or x > Station.VIEW_WIDTH + 300:
+			continue
+		var phase := time + anchor * 0.007
+		var block := mini(3, anchor / 4300)
+		var branch := _foliage[block]
+		# The pivot sits on the cut end of the stem, safely above the visible frame.
+		var scale := 0.46 + 0.04 * cos(anchor)
+		canvas.draw_set_transform(Vector2(x, -17), 0.018 * sin(phase * 1.8), Vector2.ONE * scale)
+		canvas.draw_texture(branch, Vector2(-STEMS[block], 0))
+		var fall := fposmod(phase, 5.2) / 5.2
+		var drift := Vector2(-65 + 148 * fall + 32 * sin(10 * fall), 72 + 232 * fall)
+		var leaf := _foliage[4 + block]
+		var alpha := smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.72, 1.0, fall))
+		canvas.draw_set_transform(Vector2(x, 0) + drift, phase * 2.1, Vector2.ONE * 0.16)
+		canvas.draw_texture(leaf, -leaf.get_size() * 0.5, Color(Color.WHITE, alpha))
+		canvas.draw_set_transform(Vector2.ZERO)
+
+
+func _station_road(canvas: CanvasItem, offset: float) -> void:
+	# Eight full lane markings from the arcade, below the curb and clear of tree shadows.
+	# Use one world-space phase even when two panoramas overlap.
+	const ASPHALT := Rect2(220, 510, 1696, 214)
+	const WIDTH := 1971.0
+	var x := -fposmod(offset + 33.0, WIDTH)
+	while x < Station.VIEW_WIDTH:
+		canvas.draw_texture_rect_region(STATION_BLOCKS[1], Rect2(x, 512, WIDTH, 220), ASPHALT)
+		x += WIDTH
+
+
+func _station_lights(canvas: CanvasItem, skyline: float, time: float) -> void:
 	var flicker := Color("c8ffda") if fposmod(time, 1.8) < 1.4 else Color("469b9a")
-	canvas.draw_rect(Rect2(1792 - offset, 337, 42, 6), Color("1d363f"))
+	canvas.draw_rect(Rect2(1792 - skyline, 337, 42, 6), Color("1d363f"))
 	for i in 6:
-		canvas.draw_rect(Rect2(1795 + (i * 7) - offset, 339, 4, 2), flicker)
+		canvas.draw_rect(Rect2(1795 + (i * 7) - skyline, 339, 4, 2), flicker)
+
+
+func _traffic_x(travel: float, camera: float, margin: float, period: float, stop: int) -> float:
+	# On the long route wrap in screen space, so the reset always happens offscreen.
+	if stop == 0:
+		return fposmod(travel - camera, period) - margin
+	return fposmod(travel, period) - margin - camera
+
+
+func _station_block(canvas: CanvasItem, art: Texture2D, x: float, blend: bool) -> void:
+	if not blend:
+		canvas.draw_texture_rect(art, Rect2(x, -10, BLOCK_WIDTH, 742), false)
+		return
+	var split := OVERLAP / BLOCK_WIDTH
+	var clear := Color(Color.WHITE, 0.0)
+	canvas.draw_polygon(
+			PackedVector2Array([Vector2(x, -10), Vector2(x + OVERLAP, -10),
+					Vector2(x + OVERLAP, 732), Vector2(x, 732)]),
+			PackedColorArray([clear, Color.WHITE, Color.WHITE, clear]),
+			PackedVector2Array([Vector2.ZERO, Vector2(split, 0), Vector2(split, 1), Vector2.DOWN]), art)
+	canvas.draw_texture_rect_region(art, Rect2(x + OVERLAP, -10, BLOCK_WIDTH - OVERLAP, 742),
+			Rect2(Vector2(split * art.get_width(), 0), art.get_size() * Vector2(1.0 - split, 1)))
 
 
 func _sign_lights(canvas: CanvasItem, at: Vector2, tint: Color, time: float) -> void:
@@ -195,13 +341,15 @@ func book(canvas: CanvasItem, feet: Vector2, direction: int, remaining: float) -
 
 
 func cargo(canvas: CanvasItem, feet: Vector2, direction: int, time: float, distance := 0.0,
-		jump: HeroView.Silhouette = null) -> void:
+		jump: HeroView.Silhouette = null, porter := false) -> void:
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 6.0 / Station.BOX_HALF_WIDTH))
 	canvas.draw_circle(Vector2.ZERO, Station.BOX_HALF_WIDTH, Color(INK, 0.27), true, -1.0, true)
 	canvas.draw_circle(Vector2.ZERO, Station.BOX_HALF_WIDTH * 0.76, Color(INK, 0.38), true, -1.0, true)
 	canvas.draw_set_transform(Vector2.ZERO)
 	var flight := clampf(distance / 138.0, 0.0, 1.0)
-	var airborne := lerpf(StreetMachineView.LAUNCH_TRAY - PARCEL_HALF.y, -30.0, flight * flight)
+	# Match the last painted box in the overhand throw, above the cart.
+	var release_y := -145.0 if porter else StreetMachineView.LAUNCH_TRAY - PARCEL_HALF.y
+	var airborne := lerpf(release_y, -30.0, flight * flight)
 	airborne -= 10.0 * sin(PI * flight)
 	var center := (feet + Vector2(0, airborne + roundf(sin(time * 30.0) * 3.0 * flight))).round()
 	var parcel := Transform2D(0.0, Vector2(direction, 1), 0.0, center)
@@ -402,6 +550,9 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	if foe.porter:
+		StationPorterView.fall(canvas, feet - Vector2(0, 96 * sin(PI * flight)), away, flight * 0.54)
+		return
 	if foe.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
 		StreetEnemiesView.draw_enemy(canvas, feet - Vector2(0, 96 * sin(PI * flight)), foe, 0)
 		return
@@ -417,7 +568,7 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 		StreetEnemiesView.draw_enemy(canvas, feet - Vector2(0, 96 * sin(PI * flight)), foe, 0.0)
 		return
 	if OldCityView.SHEETS.has(foe.old_city):
-		OldCityView.knockdown(canvas, feet, away, flight, foe.old_city)
+		OldCityView.knockdown(canvas, feet, away, flight, foe.old_city, 1.0, foe)
 		return
 	if StationHumansView.applies(stop, foe.kind):
 		StationHumansView.draw_knockdown(canvas, feet, foe, away, flight)
@@ -534,6 +685,42 @@ func draw_phone(canvas: CanvasItem, progress: Station, left: float, hero_x: floa
 	return _phone_feet
 
 
+# Hold the recoil until the visible strike. Settle and fade at the original time.
+static func fall_age(burst: Dictionary) -> float:
+	var delay: float = burst.get("delay", 0.0)
+	var settle := 0.41 if burst.get("station_loader", false) else 0.52
+	if delay <= 0.0 or burst.age >= settle:
+		return burst.age
+	return maxf(burst.age - delay, 0.0) * settle / (settle - delay)
+
+
+static func loader_fall_frame(age: float) -> int:
+	var frame := 0
+	for cue in [0.06, 0.14, 0.26, 0.32, 0.41]:
+		if age >= cue:
+			frame += 1
+	return frame
+
+
+func _draw_loader_fall(canvas: CanvasItem, feet: Vector2, direction: int, age: float) -> void:
+	if _loader_fall.is_empty():
+		return
+	var frame := loader_fall_frame(age)
+	var flight := clampf(age / 0.26, 0.0, 1.0)
+	var bounce := clampf((age - 0.26) / 0.15, 0.0, 1.0)
+	var lift := 104.0 * flight * (1.0 - flight) + 20.0 * bounce * (1.0 - bounce)
+	var slide := 44.0 * flight + 9.0 * bounce * (2.0 - bounce)
+	var ground := (feet + Vector2(direction * slide, 0)).round()
+	var alpha := 1.0 - smoothstep(0.64, LOADER_FALL_TIME, age)
+	canvas.draw_set_transform(ground, 0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 72.0, Color("151126bb") * Color(Color.WHITE, alpha))
+	canvas.draw_set_transform(ground - Vector2(0, roundf(lift)), 0, Vector2(-direction, 1))
+	var texture := _loader_fall[frame]
+	var size := (texture.get_size() * 0.395).round()
+	canvas.draw_texture_rect(texture, Rect2(Vector2(-roundf(size.x * 0.46), -size.y), size), false, Color(Color.WHITE, alpha))
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
 func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> void:
 	if _evade_time > 0.0:
 		var center := _evade_feet - Vector2(left, 0)
@@ -546,6 +733,12 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.get("station_loader", false):
+			_draw_loader_fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))
+			continue
+		if burst.get("porter", false):
+			StationPorterView.fall(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
 		if burst.get("kind") == Station.GUARDIAN_KIND:
 			var tint := Color(Color.WHITE, 1.0 - smoothstep(1.1, burst.duration, burst.age))
 			var recoil := 47.0 * smoothstep(0.0, 0.4, burst.age)
@@ -565,7 +758,7 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		if burst.has("old_city"):
 			if phone_active and burst.old_city == "madam":
 				continue
-			OldCityView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.old_city)
+			OldCityView.defeat(canvas, feet - Vector2(left, 0), direction, fall_age(burst), burst.old_city)
 			continue
 		if burst.night_human:
 			NightHumansView.defeat(canvas, feet - Vector2(left, 0), direction, burst.age, burst.night_human)

@@ -45,6 +45,40 @@ Square transparent PNG 4x4 grid sprite atlas for pixel art brawler. EXACTLY SIXT
 station-street.png
 Using the original station art as a style reference, create one continuous 3:1 pixel-art backdrop with a horizontal curb and empty road in the bottom 40%. From left to right show Taichung's historic red brick rail station, the open forecourt with palms and wayfinding, a teal glass bus shelter, and commercial blocks. Warm sunny arcade palette. No fighters, interfaces, or foreground obstacles.
 
+Station V1 (ImageGen, prompt summaries)
+station-arcade.png / station-transit.png / station-sunset.png
+Match station-street.png in three 3:1 side-on Taichung panoramas. Maintain a straight red curb at 62% height, empty violet asphalt and thin white dashes. Afternoon tiled storefronts with shaded arcades, a recessed taxi bay and a curved corner department store. Golden hour bus interchange with a turquoise canopy, orange and white bus, glass shelters and underpass. Sunset brick luggage warehouse, clock tower and grand plaza under the elevated tracks.
+
+characters/station_porter.png / characters/station_porter_fall.png
+Use station_big.png and station_cart.png as style references. Original stocky older porter with a peaked cap, moustache, white gloves, orange vest and teal uniform. Complete right-facing character with a blue suitcase and green bag on a low trolley. Transparent 4 by 2 sheet for stance, crouch, running strides and overhand parcel throw. Companion 2 by 2 sheet for startled recoil, trolley tipping, backward flight and dazed landing with scattered luggage.
+
+Station V2 (ImageGen, prompt summaries)
+props/station_luggage.png
+Draw three rows of four isolated pixel-art items on transparency. A turquoise wheeled suitcase with a coral strap, a persimmon duffel with tan handles, a mustard leather trunk with brown buckles and a cream-bordered postcard of the red-brick station. Give each bag a mint travel tag. Draw each object upright and tipped in both directions, with a swinging tag and a highlight on the rebound.
+
+characters/station_traveler.png
+Draw twelve complete left-facing poses in a transparent 4 by 3 sheet. The traveler wears a coral beret, cream blouse, wide teal trousers, red shoes and a small backpack. Keep her feet planted as she scans the street, notices the bags, clasps her hands, bows, takes out a station postcard, offers it and waves.
+
+characters/station_walker.png
+Use the right-hand pedestrian in station-traffic.png as reference. Draw sixteen full-body poses in a transparent 4 by 4 sheet. Keep her dark bob, yellow shirt, navy trousers, cream shoes and green bag. Include eight walking poses, a phone check, a startled look up, a recoil, a push-off and four running poses with alternating contacts and flight.
+
+Station V3 (ImageGen, prompt summaries)
+characters/station_shield.png
+Use the station heavy as a reference. Draw sixteen complete right-facing poses in a transparent 4 by 4 sheet. Keep the buzz cut, chain, arm tattoo, white undershirt, dark striped trousers and red sandals. Give him a ribbed teal luggage trolley panel with steel trim and orange stripes. Include idle, brace, block, recovery, four walking frames, two windups, two shield strikes, two hurt frames, flight and landing.
+
+props/station_supply.png / props/station_crates.png
+Match the teal trolley, red wheel hubs and orange cartons on two transparent atlases. Draw a 3 by 3 sheet with three- and two-parcel loads at rest, rolling and bumping an enemy, a loose parcel, a tip-over and a light wreck. On a 3 by 2 companion sheet draw the wooden crate with and without the parcel, scattered planks, a dent, a split and the full trolley wreck with three parcels.
+
+props/station_branches.png
+Match the daylight and sunset panoramas. Paint four separate overhanging camphor boughs with indigo shadows, stepped leafy edges and sunlit green-to-amber clusters. Put the branches in two rows of two with short stems entering from above, then a row of four individual leaves. Keep the surrounding pixels fully transparent.
+
+Station V4 (ImageGen, prompt summaries)
+characters/commuter_fall.png / characters/tourist_fall.png
+Keep the approved commuter with his briefcase, glasses and necktie and the tourist with his sun hat and red backpack. Draw a separate transparent 3 by 3 atlas for each. Use nine whole-body poses facing right, recoiling backwards to the left. Show the hit, buckling knees, takeoff, back-first flight, landing, a small rebound and the final resting pose. Keep accessories attached and omit shadows, lettering and impact effects.
+
+characters/station_loader_fall.png
+Draw six transparent full poses of the small yellow tracked loader, three per row. Start with the body compressed against the treads. Lift the forks, tip backwards, fall onto the rear of the chassis, rebound and settle as a crushed wreck with bent forks and collapsed tracks. Match the existing machine's size, teal face and beacon.
+
 luggage-cart.png
 Use the original fighter atlas as a style reference. Give an anthropomorphic Taichung rail baggage cart dark teal wheel supports, an expressive warning-light head, a mustard suitcase body, a smaller red suitcase and metal grabs. Side-on facing right, crisp chunky pixels, isolated on a transparent background.
 

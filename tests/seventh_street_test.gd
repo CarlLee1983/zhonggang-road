@@ -42,7 +42,7 @@ func _test_pounce() -> void:
 		var game := _wave(5)
 		var dog := game.enemies[0]
 		var health := game.hero.hp
-		_tick(game, 35)
+		_tick(game, 40)
 		_expect(dog.old_city == "pom" and dog.pose == "warn" and dog.height == 0,
 			"the Pomeranian crouches before jumping")
 		_tick(game, 45, Vector2.UP if dodge else Vector2.ZERO)
@@ -55,15 +55,15 @@ func _test_handbag() -> void:
 	for offset: Vector2 in [Vector2(120, 0), Vector2(121, 0), Vector2(108, 43)]:
 		var game := _wave(6)
 		var madam := game.enemies[0]
-		for frame in 120:
+		for frame in 240:
 			if madam.pose == "warn":
 				break
 			_tick(game, 1)
 		_expect(madam.old_city == "madam" and madam.elite and madam.street_move == "handbag"
-			and madam.pose == "warn" and madam.pos.x - game.hero.pos.x <= 108.0,
+			and madam.pose == "warn" and absf(madam.pos.x - game.hero.pos.x) <= 108.0,
 			"the elite madam closes to swinging distance before raising her handbag")
 		var hp := game.hero.hp
-		game.hero.pos = madam.pos - offset
+		game.hero.pos = madam.pos + Vector2(madam.facing * offset.x, -offset.y)
 		_tick(game, 62)
 		_expect(game.hero.hp == hp and madam.pose == "warn", "the handbag warns for a full second")
 		_tick(game, 2)

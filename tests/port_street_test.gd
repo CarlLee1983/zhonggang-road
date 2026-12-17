@@ -166,7 +166,7 @@ func _entry(action: String) -> bool:
 	var game := _outlet()
 	game.hero.pos = game.station.waves.back().foes[0][0]
 	game.hero.facing = -1
-	var landing := game.hero.pos - Vector2(120, 0)
+	var landing := game.hero.pos - Vector2(350, 0)
 	for frame in 110:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 	_expect(game.enemies.is_empty(), "passenger waits for full door animation")
