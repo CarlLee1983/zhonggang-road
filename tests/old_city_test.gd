@@ -35,7 +35,8 @@ func _initialize() -> void:
 	game.retry_checkpoint()
 	_expect(game.enemies.is_empty() and game.station.cleared == 0, "retry clears driver and summoned cart")
 	_test_dancer()
-	_test_advance()
+	for stage in [1, 4, 28]:
+		_test_advance(stage)
 	game = _wave(4, 3)
 	_tick(game, 75)
 	_expect(game.enemies[0].old_city == "chef" and game.enemies[1].old_city == "ghost", "the chef and ghost join the night market")
@@ -78,10 +79,11 @@ func _test_dancer() -> void:
 			_expect(dancer.hp == 108 and dancer.max_hp == 108 and speaker.max_hp == 88,
 				"the dancer gets elite health while the speaker keeps its normal health")
 			for frame in 300:
-				if dancer.pose == "charge":
+				if dancer.pose == "charge" and game.enemies.size() == 3:
 					break
 				_tick(game, 1)
-			_expect(dancer.pose == "charge", "the dancer can rush while the speaker plays")
+			_expect(dancer.pose == "charge" and game.enemies.size() == 3,
+				"the dancer can rush with the speaker and guard still present")
 			dancer.pos.y = 665
 		speaker.pos = game.hero.pos + Vector2(60, 0)
 		speaker.hp = 1
@@ -107,7 +109,7 @@ func _test_change(stage: int, identity: String, sequence: Array) -> void:
 	game.step(FRAME, Vector2.ZERO, false, true, false)
 	_tick(game, 75)
 	var elite := game.enemies[0]
-	_expect(elite.old_city == identity and elite.elite, "%s is the final reinforcement" % identity)
+	_expect(elite.old_city == identity and elite.elite, "%s joins the fifth wave" % identity)
 	_expect(elite.hp == 120 and elite.max_hp == 120, "%s enters at full elite health" % identity)
 	for move in sequence:
 		for frame in 360:
@@ -127,27 +129,53 @@ func _test_change(stage: int, identity: String, sequence: Array) -> void:
 			_expect(elite.pose == "quake" and not game.station.projectiles.is_empty(), "the chime sends a ground wave")
 
 
-func _test_advance() -> void:
-	var game := _wave(1, 5)
-	_tick(game, 75)
-	var dancer := game.enemies[1]
-	dancer.hp = 1
-	dancer.pos = game.hero.pos + Vector2(60, 0)
-	game.step(FRAME, Vector2.ZERO, false, true, false)
-	_expect(game.cash == 50 and game.station.active, "an elite pays immediately while the speaker survives")
-	game.hero.hp = 0
-	_tick(game, 1)
-	game.retry_checkpoint()
-	_expect(game.cash == 0, "retry rolls back the advance")
-	for frame in 6000:
-		if game.state == "clear":
-			break
-		game.hero.hp = game.hero.max_hp
+func _clear_through(game: Combat, wave: int) -> void:
+	for frame in 18000:
+		if game.station.cleared >= wave or game.state != "fight":
+			return
+		game.hero.invuln = 1.0
 		var move := Vector2.RIGHT
 		if not game.enemies.is_empty():
 			move = (game.enemies[0].pos - game.hero.pos).sign()
 		game.step(FRAME, move, false, true, false)
-	_expect(game.state == "clear" and game.cash == 300, "the replay pays the advance once within the street total")
+
+
+func _enter_next(game: Combat, count: int) -> void:
+	game.hero.pos.x = game.station.waves[game.station.cleared].at
+	for frame in 180:
+		if game.enemies.size() >= count:
+			return
+		_tick(game, 1)
+
+
+func _test_advance(stage: int) -> void:
+	var game := _wave(stage, 1)
+	_clear_through(game, 4)
+	_expect(game.cash == 120, "four waves pay $120 at stop %d" % stage)
+	_enter_next(game, 2)
+	if game.enemies.size() < 2 or not game.enemies[1].elite:
+		_expect(false, "the fifth wave brings an elite at stop %d" % stage)
+		return
+	var elite := game.enemies[1]
+	elite.hp = 1
+	elite.pos = game.hero.pos + Vector2(60, 0)
+	game.hero.facing = 1
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(game.cash == 170 and game.station.active, "an elite pays while its guard survives at stop %d" % stage)
+	for checkpoint in [3, 6]:
+		if checkpoint == 6:
+			_enter_next(game, 1)
+		game.hero.hp = 0
+		_tick(game, 1)
+		_expect(game.state == "lost", "the attempt ends before retrying at stop %d" % stage)
+		game.retry_checkpoint()
+		var expected := 100 if checkpoint == 3 else 210
+		_expect(game.station.cleared == checkpoint and game.cash == expected,
+			"retry after wave %d restores $%d at stop %d" % [checkpoint, expected, stage])
+		_clear_through(game, checkpoint + 3)
+	_expect(game.cash == 270, "nine waves include just one advance at stop %d" % stage)
+	_clear_through(game, 12)
+	_expect(game.state == "clear" and game.cash == 390, "the replay pays exactly $390 at stop %d" % stage)
 
 
 func _test_station_route() -> void:

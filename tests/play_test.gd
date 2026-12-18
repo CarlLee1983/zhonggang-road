@@ -15,9 +15,9 @@ const OUTLET := 29
 # Expected waves, defeated foes (including rear arrivals), and cash (including elites).
 const STREET_RESULTS := {
 	0: {"waves": 12, "foes": 35, "cash": 390},
-	1: {"waves": 7, "foes": 13, "cash": 300},
-	4: {"waves": 5, "foes": 9, "cash": 300},
-	MUSEUM_PLAZA: {"waves": 5, "foes": 8, "cash": 300},
+	1: {"waves": 12, "foes": 35, "cash": 390},
+	4: {"waves": 12, "foes": 36, "cash": 390},
+	MUSEUM_PLAZA: {"waves": 12, "foes": 35, "cash": 390},
 	7: {"waves": 5, "foes": 8, "cash": 350},
 	MITSUKOSHI: {"waves": 6, "foes": 14, "cash": 410},
 	13: {"waves": 6, "foes": 14, "cash": 410},
@@ -30,7 +30,9 @@ const STREET_RESULTS := {
 }
 const RETRY_STREETS := [MUSEUM_PLAZA, MITSUKOSHI, OUTLET]
 const LOCAL_ENEMIES := {
-	MUSEUM_PLAZA: ["mummy"],
+	1: ["pulse", "dancer", "kingpin"],
+	4: ["stall", "chef", "ghost", "midnight"],
+	MUSEUM_PLAZA: ["mummy", "general"],
 	MITSUKOSHI: ["skater"],
 	13: ["ghost_driver"],
 	16: ["paper"],
@@ -165,7 +167,7 @@ func _play(main: Node) -> bool:
 	await _fight(game, false)
 	if not _expect(game.state == "clear" and game.station.cleared == 12, "fighting clears all twelve station waves"):
 		return false
-	var river_cash := 390 + 60 + 300
+	var river_cash := 390 + 60 + 390
 	_key(KEY_RIGHT, true)
 	for i in 300:
 		await physics_frame
@@ -174,7 +176,7 @@ func _play(main: Node) -> bool:
 	_key(KEY_RIGHT, false)
 	_expect(game.stage == 1, "right arrow enters plaza")
 	await _fight(game, false)
-	_expect(game.state == "clear" and game.station.cleared == 7, "advancing and fighting clear all seven plaza waves")
+	_expect(game.state == "clear" and game.station.cleared == 12, "advancing and fighting clear all twelve plaza waves")
 	await _right_until(game, 2)
 	await _tap(KEY_E)
 	_expect(not main.shopping, "river interaction requires proximity")
@@ -403,7 +405,10 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0, collect_luggage 
 				if sidestep == 0:
 					sidestep = -1 if feet.y >= 600 else 1
 				buttons = [false, false, sidestep < 0, sidestep > 0, false, false]
-		elif game.station != null and target.kind == Station.CART_KIND and target.pose in ["warn", "charge"]:
+		elif target.guardian and target.pose == "warn" and target.street_move == "sonic":
+			buttons = [offset.x >= 0, offset.x < 0, false, false, false, false]
+		elif (target.guardian and target.pose == "warn" and target.street_move != "summon") \
+				or (game.station != null and target.uses_cart() and target.pose in ["warn", "charge"]):
 			buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
 		for index in FIGHT_KEYS.size():
 			var key: Key = FIGHT_KEYS[index]

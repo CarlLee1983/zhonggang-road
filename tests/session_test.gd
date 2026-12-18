@@ -1,6 +1,9 @@
 extends SceneTree
 
 const Main = preload("res://main.tscn")
+const Session = preload("res://run_session.gd")
+const Route = preload("res://route.gd")
+const DT := 1.0 / 60.0
 
 var failed := 0
 var temp := DirAccess.create_temp("run-session")
@@ -57,7 +60,7 @@ func _run() -> void:
 	main.session.observe(main)
 	main.free()
 	main = _open()
-	_expect(main.session.resume_run(main, 1) and main.game.hero.hp == 70, "C saves new entry health floor")
+	_expect(main.session.resume_run(main, 1) and main.game.hero.hp == 35, "C healing does not overwrite settled HP")
 	game = main.game
 	game.stage = 27
 	game.station = null
@@ -245,6 +248,8 @@ func _run() -> void:
 	_expect(reopened.saved_location(1) == "第一廣場" and reopened.resume_run(main, 1)
 		and main.game.stage == 1 and main.game.cash == 450, "save passage and one bonus before walking out")
 	main.free()
+	if not _street_exits():
+		failed += 1
 	await process_frame
 	OS.delay_msec(100)
 	await process_frame
@@ -256,3 +261,80 @@ func _expect(ok: bool, label: String) -> void:
 	if not ok:
 		failed += 1
 		printerr(label)
+
+
+func _reload(main: Node) -> void:
+	main.session = Session.new(temp.get_current_dir())
+	_expect(main.session.resume_run(main, 1), "resume the saved street from disk")
+
+
+func _street_exits() -> bool:
+	temp = DirAccess.create_temp("street-exits")
+	var main := _open()
+	main.set_physics_process(false)
+	for stage in [1, 4, 28]:
+		for path in (["museum"] if stage == 28 else ["unseen", "seen", "skip"]):
+			_expect(main.session.start(main, 1), "start %s path" % path)
+			var game = main.game
+			game.cash = 500
+			game.hero.hp = 40
+			game.station = null
+			game.stage = {1: 0, 4: 1, 28: 4}[stage]
+			for transition in 3:
+				if game.stage == stage:
+					break
+				game.state = "clear"
+				game.hero.pos.x = game.EXIT_X
+				game.step(DT, Vector2.RIGHT, false, false, false)
+			_expect(game.stage == stage, "reach street %d" % stage)
+			# Start at the final segment with the elite advance already paid.
+			var data: Dictionary = game.checkpoint_data()
+			data.segment_wave = 9
+			data.segment_advance = 50
+			data.progress.cash = 770
+			_expect(game.resume_checkpoint(data), "enter wave ten")
+			main.session.observe(main)
+			var title: String = Route.STOPS[stage].name
+			_expect(main.session.saved_location(1) == title + " 第10波", "resume label names the next wave")
+			for frame in 1200:
+				if game.state == "clear":
+					break
+				game.hero.pos.x = game.station.waves[game.station.cleared].at
+				game.step(DT, Vector2.RIGHT, false, false, false)
+				game.enemies.clear()
+				main.run_time += DT
+				main.session.observe(main)
+			_expect(game.stage == stage and game.state == "clear" and game.cash == 890, "settle before crossing")
+			if path == "museum":
+				_reload(main)
+				_expect(main.game.stage == 6 and main.game.museum != null and main.game.cash == 890,
+					"save museum boss before walking inside")
+				continue
+			_expect(main.session.saved_location(1) == title + " 已清場", "label the cleared exit")
+			if path != "skip":
+				if path == "seen":
+					_expect(game.review_clue(), "review before leaving")
+					main.session.observe(main)
+				var saved_time: float = main.run_time
+				_reload(main)
+				game = main.game
+				_expect(game.stage == stage and game.state == "clear" and game.enemies.is_empty()
+					and game.hero.pos.x < game.station.exit_x and game.cash == 890
+					and is_equal_approx(main.run_time, saved_time), "resume inside the cleared exit without paying twice")
+				_expect(main.session.slots[0].clues == int(path == "seen"), "retain only reviewed clues")
+				if path == "unseen":
+					_expect(game.review_clue(), "review after reopening")
+					main.session.observe(main)
+			for frame in 120:
+				game.step(DT, Vector2.RIGHT, false, false, false)
+				main.session.observe(main)
+				if game.stage != stage:
+					break
+			_expect(game.stage == stage + 1, "held right reaches the rest stop within two seconds")
+			_reload(main)
+			_expect(main.game.stage == stage + 1 and main.game.cash == 890
+				and main.game.has_movie == (stage == 4 and path != "skip")
+				and main.game.has_plaza_shadow == (stage == 1 and path != "skip"),
+				"%s path saves the correct clue and rest stop at %s" % [path, title])
+	main.free()
+	return true

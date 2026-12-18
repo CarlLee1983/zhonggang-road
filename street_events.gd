@@ -1,0 +1,203 @@
+extends RefCounted
+
+const Station = preload("res://station.gd")
+
+var pickup := Vector2.ZERO
+var destination := Vector2.ZERO
+var discovery := ""
+var hint := ""
+var calling := false
+var call_number := false
+var puppet := Vector2.ZERO
+var puppet_hp := 0
+var raising := false
+var bell := false
+var since_bell := -1.0
+var performance := 0
+var _carrying := false
+var _call_delay := 0.0
+var _notice_time := 0.0
+var _notice := ""
+var _windup := 0.0
+var _clock_wave := -1
+var _bandages_out := false
+
+
+func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> void:
+	call_number = false
+	calling = false
+	bell = false
+	hint = ""
+	destination = Vector2.ZERO
+	if street.stage == Station.MUSEUM_PLAZA_STOP:
+		if street.active:
+			performance = 0
+			_clock(dt, street, hero, enemies)
+			return
+		if street.cleared != 9:
+			if street.cleared == 12 and _clock_wave != 12:
+				bell = true
+				_clock_wave = 12
+			_stop_clock()
+			return
+	if street.stage == 4 and (street.cleared > 6 or (street.cleared == 6 and street.active)):
+		hint = "按 L 推空攤車撞敵" if cargo != Vector2.ZERO else ""
+		pickup = Vector2.ZERO
+		return
+	if discovery != "":
+		_notice_time = maxf(0.0, _notice_time - dt)
+		if _notice_time > 0.0:
+			hint = _notice
+		return
+	if street.stage == 1:
+		if street.cleared > 3 or (street.cleared == 3 and street.active):
+			pickup = Vector2.ZERO
+			return
+		if street.cleared == 1 and cargo != Vector2.ZERO:
+			hint = "按 L 推箱撞敵，找出代幣"
+		if pickup != Vector2.ZERO:
+			hint = "撿起代幣"
+			if _near(hero, pickup):
+				_carrying = true
+				pickup = Vector2.ZERO
+		if _carrying and street.cleared == 3:
+			destination = Vector2(street.waves[1].at, 540)
+			hint = "回電玩入口，看看老機台"
+			if _near(hero, destination):
+				_finish("阿凱的最高分", "阿凱的最高分　99900")
+
+	elif street.stage == 4:
+		if street.cleared < 4 or street.segment_left > street.waves[3].at:
+			return
+		if not _carrying:
+			pickup = Vector2(street.waves[3].at + 240, 660)
+			if not street.active:
+				hint = "側巷有一號號碼牌"
+			if _near(hero, pickup):
+				_carrying = true
+				pickup = Vector2.ZERO
+		if street.cleared == 6:
+			destination = Vector2(street.waves[3].at, 540)
+			if _carrying:
+				hint = "回亮燈的櫃台歸還一號"
+				if _near(hero, destination):
+					_finish("最後一號", "最後一號　攤主端出最後一份蚵仔煎")
+					return
+			calling = true
+			_call_delay -= dt
+			if _call_delay <= 0.0:
+				call_number = true
+				_call_delay = 4.0
+
+	elif street.stage == Station.MUSEUM_PLAZA_STOP:
+		if street.segment_left <= street.waves[7].at:
+			_show(dt, street, hero)
+		else:
+			_stop_clock()
+
+
+func _show(dt: float, street: Station, hero) -> void:
+	destination = Vector2(street.waves[7].at + 220, 540)
+	hint = "回展示窗，站定聽三次鐘聲"
+	if not _near(hero, destination) or hero.pose != "idle":
+		_stop_clock()
+		performance = 0
+		return
+	if puppet != destination:
+		_stop_clock()
+		puppet = destination
+		_windup = 1.1
+	_windup -= dt
+	raising = _windup < 0.75
+	if since_bell >= 0.0:
+		since_bell += dt
+	if _windup <= 0.0:
+		bell = true
+		raising = false
+		since_bell = 0.0
+		_windup = 1.1
+		performance += 1
+		if performance == 3:
+			_finish("整點報時", "整點報時　報時木人向阿豪行禮")
+
+
+func _near(hero, point: Vector2) -> bool:
+	return hero.hp > 0 and hero.height == 0.0 and hero.pos.distance_to(point) <= 48.0
+
+
+func _finish(title: String, notice: String) -> void:
+	_notice_time = 3.0
+	discovery = title
+	_notice = notice
+	hint = notice
+	destination = Vector2.ZERO
+	_carrying = false
+
+
+func summon(street: Station, feet: Vector2) -> void:
+	if puppet != Vector2.ZERO:
+		return
+	var side := 1 if feet.x + 220 <= street.enemy_right else -1
+	puppet = Vector2(feet.x + 220 * side, 600)
+	puppet_hp = 24
+	raising = true
+	_windup = 0.9
+	since_bell = -1.0
+
+
+func hit(damage: int) -> void:
+	if puppet_hp <= 0:
+		return
+	puppet_hp -= damage
+	if puppet_hp <= 0:
+		_stop_clock()
+
+
+func _stop_clock() -> void:
+	puppet = Vector2.ZERO
+	puppet_hp = 0
+	raising = false
+	since_bell = -1.0
+
+
+func _clock(dt: float, street: Station, hero, enemies: Array) -> void:
+	if street.cleared not in [6, 8, 9, 11]:
+		_stop_clock()
+		return
+	if street.cleared != 11 and _clock_wave != street.cleared:
+		# The harmless exhibit at the end of wave nine has its own position and timer.
+		_stop_clock()
+		_bandages_out = false
+		_clock_wave = street.cleared
+		summon(street, hero.pos)
+		if street.cleared == 8:
+			raising = false
+	if puppet == Vector2.ZERO:
+		return
+	if since_bell >= 0:
+		since_bell += dt
+	if not raising:
+		if since_bell >= 0 and since_bell < 3.0:
+			return
+		for enemy in enemies:
+			if enemy.street_move in ["gears", "gear_finish"] and enemy.pose in ["warn", "punch"]:
+				return
+			if enemy._style == "mummy":
+				if enemy.pose == "punch":
+					_bandages_out = true
+				if enemy.pose in ["warn", "punch"] or not _bandages_out:
+					return
+		raising = true
+		_windup = 0.9
+		_bandages_out = false
+	hint = "木人抬槌，聽鐘聲起跳"
+	_windup -= dt
+	if _windup > 0.0:
+		return
+	hint = ""
+	raising = false
+	since_bell = 0.0
+	bell = true
+	for direction in [-1, 1]:
+		street.projectiles.append({"pos": puppet, "direction": direction,
+			"remaining": Station.QUAKE_REACH, "quake": true})

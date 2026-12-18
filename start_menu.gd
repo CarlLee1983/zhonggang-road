@@ -369,17 +369,17 @@ func _draw_records(m) -> void:
 	if journal_open:
 		var found: Array = book.get("journal", [])
 		_text(m, "中港路見聞錄", 68, 79, 42, GOLD)
-		_text(m, "台中車站    %d / %d" % [found.size(), Records.JOURNAL.size()], 960, 75, 26, AQUA)
+		_text(m, "舊城風雲    %d / %d" % [found.size(), Records.JOURNAL.size()], 960, 75, 26, AQUA)
 		var y := 111
 		for entry: String in Records.JOURNAL:
 			var info: Array = Records.JOURNAL[entry]
 			var known := entry in found
-			_box(m, 64, y, 1152, 88, AQUA if known else MUTED)
-			_text(m, info[0], 88, y + 52, 20, AQUA if known else MUTED)
-			_text(m, entry if known else "？？？", 271, y + 54, 24, GOLD if known else MUTED)
+			_box(m, 64, y, 1152, 58, AQUA if known else MUTED)
+			_text(m, info[0], 88, y + 36, 20, AQUA if known else MUTED)
+			_text(m, entry if known else "？？？", 271, y + 38, 24, GOLD if known else MUTED)
 			if known:
-				_text(m, info[1], 489, y + 52, 20)
-			y += 103
+				_text(m, info[1], 489, y + 36, 20)
+			y += 65
 		_footer(m, "← →  破關紀錄")
 		return
 	_text(m, "破關紀錄", 68, 79, 42, GOLD)

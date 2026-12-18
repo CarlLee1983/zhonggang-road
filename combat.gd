@@ -2,6 +2,7 @@ extends RefCounted
 
 const BattleRating = preload("res://battle_rating.gd")
 const Route = preload("res://route.gd")
+const StreetEvents = preload("res://street_events.gd")
 const Station = preload("res://station.gd")
 const MarketBoss = preload("res://market_boss.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
@@ -33,6 +34,7 @@ const HERO_SPEED: float = 345.0
 const EXIT_X: float = 1260.0
 const HERO_BASE_HP: int = 100
 const GROUND_PUNCH_INTERVALS := [0.35, 0.40, 0.65]
+const STRAIGHT_HIT_RECOVERY_BONUS := 1.0 / 60.0
 const GROUND_KICK_HIT_INTERVAL := 0.75
 const GROUND_KICK_MISS_INTERVAL := 0.85
 const KICK_CHAIN_TIME := GROUND_KICK_HIT_INTERVAL + 0.25
@@ -74,7 +76,8 @@ const WAVE_CASH := 60
 const ELITE_CASH := 50
 const WAVE_HEAL := 5
 const STREET_CLEAR_CASH := 120
-const STREET_LAYOUT := "taichung-12"
+const PILOT_LAYOUT := "taichung-12"
+const STREET_LAYOUT := "old-city-12"
 const STREET_CLEAR_HEAL := 10
 const MENU := [
 	{"name": "珍珠奶茶", "price": 90, "description": "最多回復 40 HP"},
@@ -88,6 +91,13 @@ const INFLATE_TIME := 0.65
 const SPLIT_TIME := 0.52
 const JELLY_SLAP := {"speed": 175.0, "trigger": 114.0, "lane": 39.0, "reach": 137.0, "warn": 0.72, "rest": 1.1, "damage": 12}
 const STATION_ROLES := {
+	"gears": {"speed": 180.0, "trigger": 125.0, "lane": 35.0, "reach": 150.0, "warn": 0.75, "rest": 0.0, "damage": 10},
+	"gear_finish": {"lane": 35.0, "reach": 180.0, "warn": 0.3, "rest": 1.05, "damage": 15},
+	"summon": {"speed": 160.0, "trigger": 355.0, "lane": 140.0, "warn": 0.85, "rest": 1.1},
+	"flip": {"speed": 165.0, "trigger": 114.0, "lane": 54.0, "reach": 175.0, "warn": 0.95, "rest": 1.15, "damage": 17},
+	"rhythm": {"speed": 190.0, "trigger": 125.0, "lane": 32.0, "reach": 150.0, "warn": 0.75, "rest": 0.0, "damage": 9},
+	"finale": {"lane": 32.0, "reach": 180.0, "warn": 0.25, "rest": 1.05, "damage": 14},
+	"sonic": {"speed": 165.0, "trigger": 156.0, "lane": 65.0, "warn": 0.95, "rest": 1.2, "damage": 15},
 	"dive": {"speed": 170.0, "trigger": 246.0, "lane": Station.CART_LANE, "warn": 0.84, "rest": 1.4, "damage": 14, "rush": 650.0, "duration": 0.48},
 	"flying_kick": {"speed": 260.0, "trigger": 140.0, "lane": Station.CART_LANE, "warn": 0.65, "rest": 1.3, "damage": 15, "rush": 620.0, "duration": 0.40},
 	"hush": {"speed": 160.0, "trigger": 320.0, "lane": Station.BOX_LANE, "warn": 0.8},
@@ -203,6 +213,7 @@ class Fighter extends RefCounted:
 	var entry_offset := Vector2.ZERO
 	var street_move := ""
 	var porter := false
+	var guardian := false
 	var mirror_pos := Vector2.ZERO
 	var mirror_facing := 1
 	var mirror_active: bool:
@@ -241,13 +252,19 @@ class Fighter extends RefCounted:
 
 
 	func has_armor(charged := false) -> bool:
+		if guardian:
+			return pose in ["entry", "charge", "punch"] or (pose == "warn" and not charged)
 		if porter:
 			return pose in ["entry", "charge"] or (pose == "warn" and street_move == "cart" and not charged)
 		return (pose == "punch" and (_style == "heavy" or street_move == "heavy")) or pose == "quake"
 
 
+	func uses_cart() -> bool:
+		return kind == Station.CART_KIND or (guardian and street_move == "cart")
+
+
 	func is_light() -> bool:
-		return kind == 1 and not elite and _style not in ["heavy", "kingpin"]
+		return kind == 1 and not guardian and not elite and _style not in ["heavy", "kingpin"]
 
 var market: MarketBoss
 var museum: MuseumBoss
@@ -289,6 +306,7 @@ var enemies: Array[Fighter] = []
 var stage: int
 var traffic: Traffic
 var station: Station
+var street_events: StreetEvents
 var _station_entry: Dictionary = {}
 const LUGGAGE := [Vector2(510, 540), Vector2(1390, 665), Vector2(2410, 540)]
 const LUGGAGE_BONUS := 60
@@ -399,6 +417,7 @@ func reset() -> void:
 
 
 func _load_encounter(street_retry := false, enter_traffic := false) -> void:
+	street_events = StreetEvents.new()
 	_break_locked = false
 	_reset_hero_action()
 	var stop: Dictionary = Route.STOPS[stage]
@@ -524,6 +543,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		var fighting := station.active
 		var hp_before := hero.hp
 		_step_station(dt, visible_left)
+		street_events.tick(dt, station, hero, enemies, cargo_pos)
 		_collect_luggage()
 		_collect_noodles()
 		if station.jelly_box != Vector2.ZERO and hero.hp > 0:
@@ -789,10 +809,12 @@ func _collect_luggage() -> void:
 func checkpoint_data() -> Dictionary:
 	var progress := _progress_snapshot()
 	# The walk to the exit remains playable after the next stop is committed.
-	var passed := stage == 0 and state == "clear" and station != null and station.cleared == station.waves.size()
+	var settled := state == "clear" and station != null and Station.has_segments(stage) and station.cleared == station.waves.size()
+	# Stay on streets with an optional clue until the player walks out.
+	var passed := settled and stage in [0, Station.MUSEUM_PLAZA_STOP]
 	var street := station if not passed else null
 	var entry := _station_entry if station != null else _boss_entry
-	if not passed and state not in ["rest", "won"] and not entry.is_empty():
+	if not settled and state not in ["rest", "won"] and not entry.is_empty():
 		for key: String in entry:
 			if not key.begins_with("has_"):
 				progress[key] = entry[key]
@@ -807,11 +829,11 @@ func checkpoint_data() -> Dictionary:
 	progress.rating.remaining = 0.0
 	return {
 		"deaths": deaths, "enemies_defeated": enemies_defeated, "used_assistance": used_assistance,
-		"street_layout": STREET_LAYOUT,
+		"street_layout": STREET_LAYOUT, "street_cleared": settled and not passed,
 		"luggage": _luggage if street != null and street.segment_wave > 0 else 0,
 		"segment_wave": street.segment_wave if street != null else 0,
 		"segment_advance": street.segment_advance if street != null else 0,
-		"street_attempt": street.attempt + int(state == "lost") if street != null else int(passed),
+		"street_attempt": street.attempt + int(state == "lost") if street != null else int(passed and stage == 0),
 		"ghost_room": ghost_room, "won": state == "won",
 		"traffic": traffic != null, "traffic_failures": _traffic_failures, "traffic_assisted": _traffic_assisted,
 		"boss_failures": _boss_failures, "boss_assisted": boss_assisted,
@@ -864,14 +886,21 @@ static func valid_checkpoint(data: Dictionary) -> bool:
 	var wave = data.get("segment_wave", 0)
 	# The seven-wave pilot used the same wave numbers for different encounters.
 	if data.has("street_layout"):
-		if data.street_layout != STREET_LAYOUT:
+		if data.street_layout not in [STREET_LAYOUT, PILOT_LAYOUT]:
 			return false
 	elif wave not in [0, 3, 6]:
 		return false
 	if not _whole(wave) or (wave != 0 and not Station.is_segment_start(stop, int(wave))) \
 			or not _whole(data.get("segment_advance", 0), 0, STREET_CLEAR_CASH if wave > 0 else 0):
 		return false
-	if not _whole(data.get("luggage", 0), 0, 7 if wave > 0 and data.has("street_layout") else 0):
+	if stop != 0 and wave > 0:
+		if data.get("street_layout") != STREET_LAYOUT or data.get("segment_advance", 0) != (ELITE_CASH if wave >= 6 else 0):
+			return false
+	if not data.get("street_cleared", false) is bool:
+		return false
+	if data.get("street_cleared", false) and (stop not in [1, 4] or wave != 9 or data.street_assisted):
+		return false
+	if not _whole(data.get("luggage", 0), 0, 7 if stop == 0 and wave > 0 and data.has("street_layout") else 0):
 		return false
 	if (data.traffic and stop != Traffic.STAGE) or (data.ghost_room >= 0 and stop != Route.FINAL_STAGE) \
 			or (data.won and (stop != Route.FINAL_STAGE or int(data.ghost_room) not in [-1, 5])) \
@@ -918,6 +947,10 @@ func resume_checkpoint(data: Dictionary) -> bool:
 			_luggage = data.get("luggage", 0)
 			station.resume_segment(data.get("segment_wave", 0), data.get("segment_advance", 0))
 		hero.pos.x = station.segment_left
+		if data.get("street_cleared", false):
+			station.cleared = station.waves.size()
+			hero.pos.x = station.exit_x - 120.0
+			state = "clear"
 	if Route.STOPS[stage].type == "boss":
 		_boss_entry = _progress_snapshot()
 	return true
@@ -1128,6 +1161,8 @@ func _super_impact() -> void:
 				super_hits.append(enemy.pos)
 		_sweep_impact(super_origin, damage)
 		return
+	if _super_reaches(street_events.puppet - super_origin):
+		street_events.hit(damage)
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy := enemies[index]
 		var offset := enemy.pos - super_origin
@@ -1210,6 +1245,7 @@ func _step_team(dt: float) -> float:
 func _sweep_impact(origin: Vector2, damage: int) -> void:
 	if station != null:
 		station.projectiles.clear()
+		street_events.hit(damage)
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy := enemies[index]
 		var hp_before := enemy.hp
@@ -1226,7 +1262,7 @@ func _sweep_impact(origin: Vector2, damage: int) -> void:
 				rating.hit(move)
 			# Keep the boss visible until the cinematic finishes, even on a lethal hit.
 			continue
-		if enemy.elite or enemy.kind == Station.GHOST_KIND or enemy._style == "kingpin":
+		if enemy.elite or enemy.guardian or enemy.kind == Station.GHOST_KIND or enemy._style == "kingpin":
 			var direction := 1 if enemy.pos.x >= origin.x else -1
 			_receive_hit(enemy, damage, 120.0, direction, 0.0)
 			enemy.pose = "knocked_down"
@@ -1407,6 +1443,9 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 			hero.pose = "jump"
 		if can_attack() and (punch or kick):
 			_hero_attack(kick, false, repeat_kick)
+			# Only a confirmed ground combo earns the shorter interval, once per swing.
+			if _ground_chain in [GroundChain.JAB, GroundChain.CROSS] and _chain_time > 0.0:
+				hero._recovery -= STRAIGHT_HIT_RECOVERY_BONUS
 
 
 func _clear_specials() -> void:
@@ -1742,6 +1781,10 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 	if dodge_counter:
 		base_damage = roundi(base_damage * 1.5)
 	var damage := roundi((base_damage + strike_bonus()) * supply_attack_scale)
+	var clock_offset := street_events.puppet - hero.pos
+	var forward := clock_offset.x * hero.facing
+	if forward >= -20.0 and forward <= attack_range and absf(clock_offset.y) <= lane:
+		street_events.hit(damage)
 	if charged or (not kick and chain == GroundChain.KICK):
 		hero.punch_step = 1
 	elif chain == GroundChain.KNEE and not kick:
@@ -1780,7 +1823,7 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 				_break_locked = true
 			_damage_boss(enemy, damage)
 		else:
-			if enemy.kind == Station.STALL_KIND and enemy.pose in ["warn", "canopy"] \
+			if enemy.kind == Station.STALL_KIND and not enemy.guardian and enemy.pose in ["warn", "canopy"] \
 					and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0:
 				continue
 			var front := (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0
@@ -1922,7 +1965,7 @@ func _remove_defeated(index: int) -> void:
 		enemy.throw_hits.clear()
 		enemies_defeated += 1
 		if station != null:
-			if enemy.porter:
+			if enemy.porter or enemy.guardian:
 				station.porter_fall = Station.PORTER_FALL_TIME
 			if enemy.kind == Station.GUARDIAN_KIND:
 				station.noise = 0
@@ -1942,7 +1985,7 @@ func _remove_defeated(index: int) -> void:
 					station.clear_advance += ELITE_CASH
 			if enemy.kind == Station.SPEAKER_KIND:
 				for partner in enemies:
-					if partner.old_city == "dancer" and partner.hp > 0:
+					if partner.old_city == "dancer" and not partner.guardian and partner.hp > 0:
 						partner._style = "melee"
 						partner.pose = "hurt"
 						partner._pose_time = 0.8
@@ -2063,6 +2106,8 @@ func _step_cargo(dt: float, stepped: Array[Fighter]) -> void:
 			break
 		cargo_pos.x = _cargo_contact(cargo_pos.x, target, cargo_direction, dt, stepped)
 		if not cargo_is_cart:
+			if stage == 1 and station.cleared == 1:
+				street_events.pickup = cargo_pos
 			_break_cargo(cargo_direction, target)
 			return
 		_cart_hits.append(target)
@@ -2136,8 +2181,10 @@ func _step_station(dt: float, visible_left: float) -> void:
 		if arriving.has("rear"):
 			spawns.append(arriving.rear)
 		for spawn: Array in spawns:
-			if _station_fighter(spawn, spawn[0], -1).is_light():
-				cargo_has_top = true
+			if stage in [1, 4, Station.MUSEUM_PLAZA_STOP] and not arriving.has("cargo"):
+				break
+			if arriving.has("cargo") or _station_fighter(spawn, spawn[0], -1).is_light():
+				cargo_has_top = arriving.get("cargo", "") != "empty_cart"
 				cargo_is_cart = spawns.size() >= 2 and arriving.get("cargo", "") != "box"
 				# Keep the push handle between the hero and the first arrival.
 				var cargo_x: float = arriving.at + (220.0 if spawns.size() >= 2 else 345.0)
@@ -2148,6 +2195,7 @@ func _step_station(dt: float, visible_left: float) -> void:
 			station.carriage = Vector2(minf(arriving.foes[0][0].x, station.enemy_right - 74.0), 540)
 			station.port_phase = "door"
 			return
+		_next_front_foe = 0
 		_next_front_foe = int(_spawn_front(arriving.foes[0]))
 		return
 	if not station.active:
@@ -2205,8 +2253,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 		# Keep the opening streets at three full payouts across seven waves.
 		var wave_cash := WAVE_CASH
 		var wave_heal := WAVE_HEAL
-		if stage == 0:
-			# $270 across twelve waves plus the $120 clear (including the driver's advance).
+		if Station.has_segments(stage):
+			# $270 across twelve waves plus the $120 clear (including the elite advance).
 			wave_cash = 60 if station.cleared == 1 else (10 if last_wave else 20)
 			wave_heal = WAVE_HEAL if Station.is_segment_start(stage, station.cleared) else 0
 		elif station.cleared > 1 and station.waves.size() == 7:
@@ -2298,7 +2346,12 @@ func _spawn_front(spawn: Array) -> bool:
 		return true
 	if spawn.size() > 5 and spawn[5] == "ghost_driver":
 		feet = _enemy_bounds(_coach_door() + Vector2(0, 35))
-	return _try_arrival(spawn, feet, false)
+	if not _try_arrival(spawn, feet, false):
+		return false
+	var delays: Array = station.waves[station.cleared].get("delays", [])
+	if _next_front_foe < delays.size():
+		_arrival_delay = delays[_next_front_foe]
+	return true
 
 
 func _try_arrival(spawn: Array, anchor: Vector2, rear: bool) -> bool:
@@ -2307,7 +2360,7 @@ func _try_arrival(spawn: Array, anchor: Vector2, rear: bool) -> bool:
 	if rear:
 		side = -1 if station.rear_from_left(hero.pos.x) else 1
 	var ranged: bool = spawn.size() > 3 and spawn[3] in ["loader", "pearl"]
-	var minimum := 450.0 if rear else (600.0 if ranged else FRONT_CLEARANCE)
+	var minimum := station.rear_clearance() if rear else (600.0 if ranged else FRONT_CLEARANCE)
 	var preferred := 550.0 if rear else absf(anchor.x - hero.pos.x)
 	# If only the other side supports a ranged opening, take it first.
 	if ranged and not _wall_active and (station.enemy_right - hero.pos.x if side > 0 else hero.pos.x - station.enemy_left) < minimum:
@@ -2348,7 +2401,8 @@ func _station_fighter(spawn: Array, feet: Vector2, facing: int) -> Fighter:
 		enemy.old_city = spawn[5]
 	enemy.elite = enemy.kind == Station.ELITE_KIND or (spawn.size() > 4 and spawn[4])
 	enemy.porter = station.waves[station.cleared].get("porter", false)
-	if enemy.elite or enemy.porter:
+	enemy.guardian = station.waves[station.cleared].get("guardian", false)
+	if enemy.elite or enemy.porter or enemy.guardian:
 		enemy.pose = "entry"
 		enemy._pose_time = Station.ELITE_ENTRY
 	return enemy
@@ -2361,7 +2415,7 @@ func _spawn_station_enemy(spawn: Array, feet: Vector2, facing: int) -> void:
 		enemy.pos = station.carriage
 	elif enemy.old_city == "ghost_driver":
 		enemy.entry_offset = _coach_door() - feet
-	elif enemy.old_city == "dancer" and enemies.is_empty():
+	elif not enemy.guardian and enemy.old_city == "dancer" and enemies.is_empty():
 		enemy._style = "melee"
 	enemies.append(enemy)
 	_arrival_delay = ARRIVAL_SPACING
@@ -2386,7 +2440,7 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	enemy._offscreen_time = 0.0 if in_view else enemy._offscreen_time + dt
 	if stepped or (enemy.kind == Station.PASSENGER_KIND and enemy.pose == "entry" and pose_remaining > 0.0):
 		return false
-	var cart := enemy.kind == Station.CART_KIND
+	var cart := enemy.uses_cart()
 	var loader := enemy._style == "loader"
 	if enemy.pose == "charge":
 		_step_station_charge(enemy, minf(dt, pose_remaining))
@@ -2399,6 +2453,20 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		enemy._recovery = LOCAL_ROLES.courier.rest
 		return false
 	if enemy._pose_time > 0.0:
+		return false
+	if enemy.street_move == "brake" and enemy.pose == "idle":
+		enemy.facing = 1 if hero.pos.x >= enemy.pos.x else -1
+		enemy.street_move = "flip"
+		enemy._last_street_move = "flip"
+		enemy.pose = "warn"
+		enemy._pose_time = STATION_ROLES.flip.warn
+		return true
+	if enemy.pose == "punch" and enemy.street_move in ["rhythm", "gears"]:
+		enemy.street_move = "finale" if enemy.street_move == "rhythm" else "gear_finish"
+		enemy.pose = "warn"
+		enemy._pose_time = street_attack(enemy.street_move).warn
+		if enemy.street_move == "finale" and enemy.hp * 2 < enemy.max_hp:
+			enemy._pose_time += 0.25
 		return false
 	if enemy.pose == "throw":
 		if enemy._boxes_left > 0 and in_view:
@@ -2419,6 +2487,11 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy._pose_time = charge_time(enemy)
 			enemy._charge_hit = false
 			enemy._charge_dodged = false
+		elif enemy.street_move == "summon":
+			enemy.pose = "broadcast"
+			enemy._pose_time = 0.42
+			enemy._recovery = announced.rest
+			street_events.summon(station, hero.pos)
 		elif enemy.street_move == "hush":
 			enemy.pose = "throw"
 			enemy._pose_time = Station.BOX_INTERVAL
@@ -2447,7 +2520,7 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		return false
 	if enemy.pose in ["pulse", "canopy"]:
 		enemy.pose = "idle"
-		enemy._recovery = street_attack(enemy._style).rest
+		enemy._recovery = street_attack(enemy.street_move).rest
 		return false
 
 	if enemy._offscreen_time >= 5.0:
@@ -2521,7 +2594,22 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy.pose = "walk" if enemy.pos.distance_to(cover) > 1.0 else "idle"
 			return false
 	var move := enemy._style
-	if enemy.porter:
+	if enemy.guardian:
+		if enemy.kind == Station.STALL_KIND:
+			move = "flip" if enemy._last_street_move == "cart" else "cart"
+			cart = move == "cart"
+		elif enemy.old_city == "general":
+			move = "gears"
+			var low := enemy.hp * 2 < enemy.max_hp
+			if street_events.puppet == Vector2.ZERO:
+				if enemy._last_street_move == "gears" or (low and enemy._last_street_move == ""):
+					move = "summon"
+			elif street_events.raising or street_events.since_bell < (1.0 if low else 1.5):
+				# Let the player land after the quake before winding up the combo.
+				may_attack = false
+		else:
+			move = "sonic" if enemy._last_street_move == "rhythm" else "rhythm"
+	elif enemy.porter:
 		move = "loader" if enemy._last_street_move == "cart" else "cart"
 		cart = move == "cart"
 	elif enemy.kind == Station.GUARDIAN_KIND and station.noise == Station.NOISE_LIMIT:
@@ -2547,9 +2635,11 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	elif enemy.elite and (loader or LOCAL_ROLES.has(enemy._style)) and enemy._last_street_move != "forks" \
 			and absf(offset.x) <= STATION_ROLES.forks.trigger and absf(offset.y) <= STATION_ROLES.forks.lane:
 		move = "forks"
+	if move == "mummy" and (street_events.raising or (street_events.since_bell >= 0.0 and street_events.since_bell < 1.0)):
+		may_attack = false
 	var strike := street_attack(move)
 	var trigger_x := 195.0 if cart else float(strike.get("trigger", 80.0))
-	var vendor := enemy.kind == Station.STALL_KIND
+	var vendor := enemy.kind == Station.STALL_KIND and not enemy.guardian
 	var trigger_y := Station.CART_LANE if cart else (28.0 if vendor else float(strike.get("lane", 29.0)))
 	# Leave enough space to slip behind the stall at either edge.
 	var canopy_left := ceilf(station.enemy_left + 62.0)
@@ -2609,7 +2699,7 @@ func _command_mannequin(duration: float) -> void:
 
 
 func _station_strike(enemy: Fighter, strike: Dictionary) -> void:
-	var pulse := enemy.kind == Station.SPEAKER_KIND
+	var pulse := enemy.kind == Station.SPEAKER_KIND or enemy.street_move == "sonic"
 	var canopy := enemy.kind == Station.STALL_KIND
 	enemy.pose = "pulse" if pulse else ("canopy" if canopy else "punch")
 	enemy._pose_time = 0.38 if pulse else (0.84 if canopy else 0.22)
@@ -2663,13 +2753,13 @@ static func street_attack(move: String) -> Dictionary:
 
 
 static func charge_time(enemy: Fighter) -> float:
-	if enemy.kind == Station.CART_KIND:
+	if enemy.uses_cart():
 		return Station.CART_CHARGE_TIME
 	return float(street_attack(enemy.street_move).get("duration", Station.DASH_TIME))
 
 
 static func charge_speed(enemy: Fighter) -> float:
-	if enemy.kind == Station.CART_KIND:
+	if enemy.uses_cart():
 		return Station.CART_CHARGE_SPEED
 	return float(street_attack(enemy.street_move).get("rush", Station.DASH_SPEED))
 
@@ -2708,12 +2798,16 @@ func _step_station_charge(enemy: Fighter, dt: float) -> void:
 			enemy._charge_hit = true
 		elif hero.invuln == 0.0:
 			enemy._charge_hit = true
-			var cart := enemy.kind == Station.CART_KIND
+			var cart := enemy.uses_cart()
 			var damage := int(street_attack(enemy.street_move).get("damage", 18 if cart else 10))
 			_station_hit(damage + (3 if enemy.boost_time > 0.0 else 0), enemy.facing, cart or enemy.street_move == "gurney")
 	if enemy._pose_time > 0.0:
 		return
-	if enemy.street_move in ["dive", "flying_kick"]:
+	if enemy.guardian and enemy.street_move == "cart" and enemy.hp * 2 < enemy.max_hp:
+		enemy.pose = "idle"
+		enemy.street_move = "brake"
+		enemy._pose_time = 0.35
+	elif enemy.street_move in ["dive", "flying_kick"]:
 		enemy.pose = "land"
 		enemy._pose_time = 0.38
 		enemy._recovery = street_attack(enemy.street_move).rest
@@ -2882,7 +2976,7 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 
 
 func _lane_radius() -> float:
-	return 35.0 if stage == 0 and station.active and station.cleared == 7 else 70.0
+	return 35.0 if stage in [0, 4] and station.active and station.cleared == 7 else 70.0
 
 
 func _lane_top(x: float) -> float:

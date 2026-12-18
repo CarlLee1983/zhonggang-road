@@ -123,53 +123,119 @@ const WAVES := [
 	]},
 ]
 
+const SEGMENT_NAMES := {
+	0: ["舊站風情", "市區人潮", "客運轉運區", "站前決戰"],
+	1: ["商場騎樓", "霓虹街", "天橋下", "玻璃舞台"],
+	4: ["燈籠巷", "叫號攤區", "攤巷交錯", "市場尾"],
+	MUSEUM_PLAZA_STOP: ["博館廣場", "博館走道", "戶外展示區", "科博館入口"],
+}
+
 const PLAZA_WAVES := [
 	{"at": 760.0, "landmark": "商場騎樓", "intro": "霓虹音箱機", "foes": [
-		[Vector2(1090, 602), 140, SPEAKER_KIND, "pulse"],
+		[Vector2(1110, 600), 140, SPEAKER_KIND, "pulse"],
 	]},
-	{"at": 1010.0, "landmark": "電玩入口", "foes": [
-		[Vector2(1250, 567), 92, 1, "melee"],
+	{"at": 1700.0, "landmark": "電玩入口", "cargo": "box", "foes": [
+		[Vector2(2050, 565), 58, 1, "melee"], [Vector2(2050, 635), 58, 1, "melee"],
 	], "alternates": [
-		[Vector2(1300, 625), 86, 2, "heavy"], [Vector2(1300, 625), 76, 1, "dash"],
+		[Vector2(2260, 600), 74, 2, "heavy"], [Vector2(2260, 600), 62, 1, "dash"],
 	]},
-	{"at": 1210.0, "landmark": "電玩街", "foes": [
-		[Vector2(1440, 640), 85, 2, "dash"], [Vector2(1490, 563), 76, 2, "heavy"],
+	{"at": 2750.0, "landmark": "電玩街", "delays": [0.5], "foes": [
+		[Vector2(3100, 565), 85, 2, "dash"], [Vector2(3100, 635), 74, 2, "heavy"],
+		[Vector2(3300, 600), 58, 1, "melee"],
 	]},
-	{"at": 1410.0, "landmark": "商場側門", "foes": [
-		[Vector2(1620, 635), 85, 2, "heavy"],
-	], "roll_bit": 2, "alternates": [
-		[Vector2(1670, 603), 78, 1, "melee"], [Vector2(1670, 603), 73, 1, "dash"],
+	{"at": 3850.0, "landmark": "商場側門", "roll_bit": 2, "foes": [
+		[Vector2(4200, 565), 74, 2, "heavy"], [Vector2(4200, 635), 67, 2, "melee"],
+	], "alternates": [
+		[Vector2(4410, 600), 58, 1, "melee"], [Vector2(4410, 600), 62, 1, "dash"],
 	]},
-	{"at": 1610.0, "landmark": "霓虹街", "foes": [
-		[Vector2(1850, 570), 88, SPEAKER_KIND, "pulse"], [Vector2(1890, 635), 108, 1, "dash", true, "dancer"],
+	{"at": 4950.0, "landmark": "霓虹街", "delays": [1.2, 1.8], "foes": [
+		[Vector2(5300, 565), 88, SPEAKER_KIND, "pulse"], [Vector2(5300, 635), 108, 1, "dash", true, "dancer"],
+		[Vector2(5500, 600), 58, 1, "melee"],
 	]},
-	{"at": 1810.0, "landmark": "商場出口", "foes": [
-		[Vector2(2040, 636), 76, 1, "melee"], [Vector2(2090, 570), 72, 2, "dash"],
+	{"at": 6050.0, "landmark": "商場出口", "foes": [
+		[Vector2(6400, 565), 58, 1, "melee"], [Vector2(6400, 635), 62, 1, "dash"],
+		[Vector2(6600, 600), 58, 1, "melee"],
 	]},
-	{"at": 2020.0, "landmark": "行人天橋", "foes": [
-		[Vector2(2280, 573), 112, SPEAKER_KIND, "pulse"], [Vector2(2280, 637), 180, 2, "kingpin"],
+	{"at": 7150.0, "landmark": "騎樓", "foes": [
+		[Vector2(7500, 600), 62, 1, "dash"], [Vector2(7500, 535), 85, 2, "dash"],
+		[Vector2(7700, 665), 58, 1, "melee"],
+	]},
+	{"at": 8250.0, "landmark": "廣場中央", "cargo": "cart", "foes": [
+		[Vector2(8600, 565), 74, 2, "heavy"], [Vector2(8600, 635), 67, 2, "melee"],
+		[Vector2(8800, 600), 58, 1, "melee"], [Vector2(8900, 535), 62, 1, "dash"],
+	]},
+	{"at": 9350.0, "landmark": "天橋下", "roll_bit": 0, "foes": [
+		[Vector2(9700, 600), 88, SPEAKER_KIND, "pulse"], [Vector2(9700, 535), 58, 1, "melee"],
+	], "rear": [
+		[Vector2(0, 565), 62, 1, "dash"], [Vector2(0, 635), 58, 1, "melee"],
+	]},
+	{"at": 10450.0, "landmark": "橋頭", "foes": [
+		[Vector2(10800, 565), 58, 1, "melee"], [Vector2(10800, 635), 74, 2, "heavy"],
+		[Vector2(11000, 600), 58, 1, "melee"],
+	]},
+	{"at": 11550.0, "landmark": "行人天橋", "roll_bit": 3, "delays": [0.65], "foes": [
+		[Vector2(11900, 565), 88, SPEAKER_KIND, "pulse"], [Vector2(11900, 635), 180, 2, "kingpin"],
+		[Vector2(12100, 600), 58, 1, "melee"], [Vector2(12200, 535), 62, 1, "dash"],
+	], "rear": [
+		[Vector2(0, 565), 58, 1, "melee"], [Vector2(0, 635), 58, 1, "melee"],
+	]},
+	{"at": 12650.0, "landmark": "玻璃舞台", "guardian": true, "intro": "霓虹舞團團長", "foes": [
+		[Vector2(13000, 600), 300, 1, "dash", false, "dancer"],
 	]},
 ]
 
 const NIGHT_WAVES := [
 	{"at": 760.0, "landmark": "夜市招牌", "intro": "末班蚵仔煎", "foes": [
-		[Vector2(1110, 599), 140, STALL_KIND, "stall"],
+		[Vector2(1110, 600), 140, STALL_KIND, "stall"],
 	]},
-	{"at": 1090.0, "landmark": "燈籠巷", "foes": [
-		[Vector2(1340, 634), 99, 2, "heavy"],
+	{"at": 1700.0, "landmark": "燈籠巷", "foes": [
+		[Vector2(2050, 565), 99, 2, "heavy"], [Vector2(2050, 635), 58, 1, "melee"],
 	], "rear": [
-		[Vector2(0, 573), 81, 1, "dash"], [Vector2(0, 641), 87, 2, "melee"],
+		[Vector2(0, 565), 81, 1, "dash"], [Vector2(0, 635), 87, 2, "melee"],
 	]},
-	{"at": 1400.0, "landmark": "燈籠廣場", "foes": [
-		[Vector2(1620, 568), 82, 2, "heavy", false, "chef"], [Vector2(1680, 641), 72, 1, "mummy", false, "ghost"],
+	{"at": 2750.0, "landmark": "燈籠廣場", "foes": [
+		[Vector2(3100, 565), 82, 2, "heavy", false, "chef"], [Vector2(3100, 635), 72, 1, "mummy", false, "ghost"],
+		[Vector2(3300, 600), 58, 1, "melee"],
 	]},
-	{"at": 1710.0, "landmark": "夜市街口", "foes": [
-		[Vector2(1940, 603), 73, 1, "melee"],
-	], "roll_bit": 1, "alternates": [
-		[Vector2(1990, 660), 103, 2, "melee"], [Vector2(1990, 549), 87, 1, "dash"],
+	{"at": 3850.0, "landmark": "叫號攤區", "roll_bit": 2, "foes": [
+		[Vector2(4200, 565), 58, 1, "melee"], [Vector2(4200, 635), 58, 1, "melee"],
+	], "alternates": [
+		[Vector2(4410, 600), 67, 2, "melee"], [Vector2(4410, 600), 62, 1, "dash"],
 	]},
-	{"at": 2030.0, "landmark": "市場尾", "foes": [
-		[Vector2(2260, 595), 108, STALL_KIND, "stall"], [Vector2(2290, 641), 120, 1, "mummy", true, "midnight"],
+	{"at": 4950.0, "landmark": "放映攤", "delays": [1.2, 1.8], "foes": [
+		[Vector2(5300, 565), 108, STALL_KIND, "stall"], [Vector2(5300, 635), 120, 1, "mummy", true, "midnight"],
+		[Vector2(5500, 600), 58, 1, "melee"],
+	]},
+	{"at": 6050.0, "landmark": "攤區出口", "foes": [
+		[Vector2(6400, 565), 58, 1, "melee"], [Vector2(6400, 635), 62, 1, "dash"],
+		[Vector2(6600, 600), 67, 2, "melee"],
+	]},
+	{"at": 7150.0, "landmark": "開闊走道", "cargo": "empty_cart", "foes": [
+		[Vector2(7500, 600), 58, 1, "melee"], [Vector2(7500, 535), 74, 2, "heavy"],
+		[Vector2(7700, 665), 62, 1, "dash"],
+	]},
+	{"at": 8250.0, "landmark": "窄巷", "roll_bit": 0, "foes": [
+		[Vector2(8600, 565), 108, STALL_KIND, "stall"], [Vector2(8600, 635), 58, 1, "melee"],
+		[Vector2(8800, 600), 67, 2, "melee"],
+	], "rear": [
+		[Vector2(0, 565), 62, 1, "dash"], [Vector2(0, 635), 58, 1, "melee"],
+	]},
+	{"at": 9350.0, "landmark": "攤巷交錯", "cargo": "empty_cart", "foes": [
+		[Vector2(9700, 600), 67, 2, "melee"], [Vector2(9700, 535), 58, 1, "melee"],
+		[Vector2(9900, 665), 74, 2, "heavy"], [Vector2(10000, 600), 62, 1, "dash"],
+	]},
+	{"at": 10450.0, "landmark": "轉角", "foes": [
+		[Vector2(10800, 565), 108, STALL_KIND, "stall"], [Vector2(10800, 635), 58, 1, "melee"],
+		[Vector2(11000, 600), 62, 1, "dash"],
+	]},
+	{"at": 11550.0, "landmark": "市場尾", "roll_bit": 3, "cargo": "empty_cart", "foes": [
+		[Vector2(11900, 565), 108, STALL_KIND, "stall"], [Vector2(11900, 635), 67, 2, "melee"],
+		[Vector2(12100, 600), 58, 1, "melee"], [Vector2(12200, 535), 62, 1, "dash"],
+	], "rear": [
+		[Vector2(0, 565), 58, 1, "melee"], [Vector2(0, 635), 62, 1, "dash"],
+	]},
+	{"at": 12650.0, "landmark": "銀幕前", "guardian": true, "intro": "夜市攤王", "foes": [
+		[Vector2(13000, 600), 320, STALL_KIND, "stall", false],
 	]},
 ]
 
@@ -198,23 +264,54 @@ const SOGO_WAVES := [
 
 const MUSEUM_PLAZA_WAVES := [
 	{"at": 760.0, "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
-		[Vector2(1090, 600), 48, 1, "mummy"],
+		[Vector2(1110, 600), 48, 1, "mummy"],
 	]},
-	{"at": 1080.0, "landmark": "廣場步道", "foes": [
-		[Vector2(1310, 565), 49, 1, "mummy"],
+	{"at": 1700.0, "landmark": "廣場步道", "foes": [
+		[Vector2(2050, 565), 48, 1, "mummy"], [Vector2(2050, 635), 58, 1, "melee"],
 	], "alternates": [
-		[Vector2(1360, 638), 47, 1, "melee"], [Vector2(1360, 638), 42, 1, "dash"],
+		[Vector2(2260, 600), 58, 1, "melee"], [Vector2(2260, 600), 62, 1, "dash"],
 	]},
-	{"at": 1390.0, "landmark": "廣場側門", "foes": [
-		[Vector2(1630, 635), 45, 1, "mummy"],
+	{"at": 2750.0, "landmark": "廣場側門", "foes": [
+		[Vector2(3100, 600), 48, 1, "mummy"], [Vector2(3100, 535), 58, 1, "melee"],
+		[Vector2(3300, 665), 62, 1, "dash"],
 	]},
-	{"at": 1710.0, "landmark": "博館走道", "foes": [
-		[Vector2(1930, 565), 51, 1, "mummy"],
-	], "roll_bit": 2, "alternates": [
-		[Vector2(1980, 625), 44, 1, "melee"], [Vector2(1980, 625), 46, 2, "melee"],
+	{"at": 3850.0, "landmark": "博館走道", "roll_bit": 2, "foes": [
+		[Vector2(4200, 565), 48, 1, "mummy"], [Vector2(4200, 635), 67, 2, "melee"],
+	], "alternates": [
+		[Vector2(4410, 600), 58, 1, "melee"], [Vector2(4410, 600), 67, 2, "melee"],
 	]},
-	{"at": 2020.0, "landmark": "科博館入口", "foes": [
-		[Vector2(2260, 640), 49, 1, "mummy"], [Vector2(2280, 568), 120, 2, "container", true, "general"],
+	{"at": 4950.0, "landmark": "水運機關", "delays": [1.2, 1.8], "foes": [
+		[Vector2(5300, 565), 48, 1, "mummy"], [Vector2(5300, 635), 120, 2, "container", true, "general"],
+		[Vector2(5500, 600), 48, 1, "mummy"],
+	]},
+	{"at": 6050.0, "landmark": "走道出口", "foes": [
+		[Vector2(6400, 565), 58, 1, "melee"], [Vector2(6400, 635), 62, 1, "dash"],
+		[Vector2(6600, 600), 58, 1, "melee"],
+	]},
+	{"at": 7150.0, "landmark": "戶外展示區", "foes": [
+		[Vector2(7500, 600), 58, 1, "melee"], [Vector2(7500, 535), 67, 2, "melee"],
+		[Vector2(7700, 665), 62, 1, "dash"],
+	]},
+	{"at": 8250.0, "landmark": "展示窗", "delays": [0.45, 1.6, 0.45], "foes": [
+		[Vector2(8600, 565), 58, 1, "melee"], [Vector2(8600, 635), 67, 2, "melee"],
+		[Vector2(8800, 600), 74, 2, "heavy"], [Vector2(8900, 535), 62, 1, "dash"],
+	]},
+	{"at": 9350.0, "landmark": "報時木人", "foes": [
+		[Vector2(9700, 600), 48, 1, "mummy"], [Vector2(9700, 535), 58, 1, "melee"],
+		[Vector2(9900, 665), 67, 2, "melee"],
+	]},
+	{"at": 10450.0, "landmark": "入口步道", "foes": [
+		[Vector2(10800, 565), 48, 1, "mummy"], [Vector2(10800, 635), 58, 1, "melee"],
+		[Vector2(11000, 600), 62, 1, "dash"],
+	]},
+	{"at": 11550.0, "landmark": "入口廣場", "roll_bit": 3, "foes": [
+		[Vector2(11900, 565), 48, 1, "mummy"], [Vector2(11900, 635), 74, 2, "heavy"],
+		[Vector2(12100, 600), 58, 1, "melee"], [Vector2(12200, 535), 62, 1, "dash"],
+	], "rear": [
+		[Vector2(0, 565), 58, 1, "melee"], [Vector2(0, 635), 62, 1, "dash"],
+	]},
+	{"at": 12650.0, "landmark": "科博館入口", "guardian": true, "intro": "報時機關師", "foes": [
+		[Vector2(13000, 600), 340, 2, "container", false, "general"],
 	]},
 ]
 
@@ -311,7 +408,7 @@ var world_right := WORLD_RIGHT
 var arena_left := 0.0
 var arena_locked: bool:
 	get:
-		return active and (stage != 0 or cleared >= 10)
+		return active and (not has_segments(stage) or cleared >= 10)
 var enemy_left: float:
 	get:
 		return hero_left() if active else (EDGE_MARGIN if world_right == LONG_WORLD_RIGHT else START_X)
@@ -381,11 +478,11 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 		waves = _long_waves(LONG_LAYOUTS[stop], roll)
 		return
 	var layout := WAVES
+	if has_segments(stop):
+		exit_x = START_X + 12800.0
+		world_right = exit_x + 300.0
+		enemy_limit = 5
 	match stop:
-		0:
-			exit_x = START_X + 12800.0
-			world_right = exit_x + 300.0
-			enemy_limit = 5
 		1: layout = PLAZA_WAVES
 		4: layout = NIGHT_WAVES
 		SOGO_STOP: layout = SOGO_WAVES
@@ -458,8 +555,13 @@ func keep_hero_visible(view_x: float, hero_x: float) -> float:
 	return clampf(view_x, left, right)
 
 
+func rear_clearance() -> float:
+	# The forward camera lead leaves only 300 px behind a stationary hero at the lock.
+	return 280.0 if arena_locked and stage in [1, 4, MUSEUM_PLAZA_STOP] else 450.0
+
+
 func rear_from_left(hero_x: float) -> bool:
-	return hero_x - enemy_left >= 450.0
+	return hero_x - enemy_left >= rear_clearance()
 
 
 func taxi_x() -> float:
@@ -575,7 +677,7 @@ func clear_wave() -> void:
 
 
 static func has_segments(stop: int) -> bool:
-	return stop == 0
+	return SEGMENT_NAMES.has(stop)
 
 
 static func is_segment_start(stop: int, wave: int) -> bool:

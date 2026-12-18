@@ -28,6 +28,8 @@ func _initialize() -> void:
 	_test_formation()
 	_test_escort()
 	_test_reserves()
+	_test_old_city_arenas()
+	_test_market_alley()
 	print("Street spacing failures: ", failures)
 	quit(int(failures > 0))
 
@@ -137,3 +139,53 @@ func _test_rear_clear() -> void:
 		if game.stage != Station.SOGO_STOP:
 			break
 	_expect(game.stage == 8, "walking forward after a rear clear reaches the next stop within two seconds")
+
+
+func _test_old_city_arenas() -> void:
+	for stop in [1, 4, 28]:
+		var game := Combat.new()
+		game.stage = stop
+		game.station = Station.new(stop)
+		game.station.resume_segment(9, 50)
+		game.station.cleared = 10
+		game.hero.invuln = 20.0
+		game.hero.pos.x = game.station.waves[10].at
+		var left := Station.camera_target(game.hero.pos.x, game.station.world_right) + 120.0
+		var flanked := false
+		for tick in 420:
+			game.step(FRAME, Vector2.RIGHT if tick == 0 else Vector2.ZERO, false, false, false, left)
+			if game.enemies.size() >= 2 and game.enemies.back().pos.x < game.hero.pos.x:
+				flanked = true
+			if game.enemies.size() == 5:
+				break
+		_expect(flanked, "the rear attacker enters behind the stationary hero at %d" % stop)
+		_expect(game.enemies.size() == 5, "five enemies can join the last melee at %d" % stop)
+		game.hero.pos.x = game.station.forward_limit()
+		game.enemies.clear()
+		for tick in 120:
+			game.step(FRAME, Vector2.ZERO, false, false, false, left)
+		_expect(game.station.cleared == 11 and not game.station.active and game.enemies.is_empty(),
+			"even at the right wall the guardian waits for the player at %d" % stop)
+		for tick in 120:
+			game.step(FRAME, Vector2.RIGHT, false, false, false,
+				Station.camera_target(game.hero.pos.x, game.station.world_right))
+			if game.station.active:
+				break
+		_expect(game.station.arena_locked and game.enemies.size() == 1 and not game.enemies[0].elite,
+			"a single guardian locks the final arena at %d" % stop)
+
+
+func _test_market_alley() -> void:
+	var game := Combat.new()
+	game.stage = 4
+	game.station = Station.new(4)
+	game.station.cleared = 7
+	game.hero.pos.x = game.station.waves[7].at
+	game.hero.invuln = 10.0
+	for tick in 300:
+		game.step(FRAME, Vector2.UP if tick < 60 else Vector2.DOWN, false, false, false)
+		if tick == 59:
+			_expect(game.hero.pos.y == 565.0, "night market alley has a narrow upper lane")
+	_expect(game.hero.pos.y == 635.0 and game.enemies.size() == 4, "four foes fit in the narrow market alley")
+	for enemy in game.enemies:
+		_expect(absf(enemy.pos.y - 600.0) <= 35.0, "market reinforcements stay in the alley")

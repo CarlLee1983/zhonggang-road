@@ -2,6 +2,9 @@ extends SceneTree
 
 const Combat = preload("res://combat.gd")
 
+const JAB_HIT_TICKS := 20
+const CROSS_HIT_TICKS := 23
+
 var failed := 0
 
 
@@ -67,7 +70,7 @@ func _run() -> void:
 	_expect(hit_steps == [0, 1, 2, 0], "tapping J hits left, right, hook, left in the game scene")
 	if hit_frames.size() == 4:
 		var gaps := [hit_frames[1] - hit_frames[0], hit_frames[2] - hit_frames[1], hit_frames[3] - hit_frames[2]]
-		_expect(gaps == [21, 24, 39], "ground punch gaps include hit-stop at 60 Hz, got %s" % [gaps])
+		_expect(gaps == [JAB_HIT_TICKS, CROSS_HIT_TICKS, 39], "ground punch gaps include hit-stop at 60 Hz, got %s" % [gaps])
 		_expect(spark_heights[2] < spark_heights[0], "the hook places the hit spark higher")
 
 	await _tap_key(KEY_P)
@@ -175,13 +178,17 @@ func _run() -> void:
 	await _same_tick_dodge(game, true)
 	await _same_tick_dodge(game, false)
 	await _correct_finisher(game)
-	await _dodge_queued_combo(game, 21)
+	await _dodge_queued_combo(game, JAB_HIT_TICKS)
 	await _dodge_queued_combo(game, 8)
 	await _shield_keys(main, game)
 	await _defense_keys(main, game)
 	await _dodge_keys(game)
 	await _moving_charge(game)
+	await _kick_during_full_charge(game)
+	await _repeat_after_release(main, game)
 	await _walk_hold_after_attack(game)
+	await _air_hold_after_miss(game)
+	await _jump_with_queued_punch(game)
 	await _ultimate_direction(game)
 	await _repeat_dodge(game)
 	await _dash_jump(game)
@@ -236,8 +243,8 @@ func _rapid_chain(game: Combat, chain: String) -> void:
 		await _tap_key(KEY_J if button == "J" else KEY_K)
 	# An extra early tap must not replace the finisher or start another attack.
 	await _tap_key(KEY_K if chain.ends_with("J") else KEY_J)
-	var middle := 45 if chain.begins_with("K") else 21
-	var finish := middle + (24 if chain == "JJJ" else 45)
+	var middle := 45 if chain.begins_with("K") else JAB_HIT_TICKS
+	var finish := middle + (CROSS_HIT_TICKS if chain == "JJJ" else 45)
 	for tick in range(4, finish + 1):
 		await physics_frame
 		if tick == middle:
@@ -265,7 +272,7 @@ func _interrupt_rapid_chain(game: Combat, interruption: String) -> void:
 	match interruption:
 		"miss", "block":
 			expected = 2
-			for tick in range(3, 21):
+			for tick in range(3, JAB_HIT_TICKS):
 				await physics_frame
 			if interruption == "miss":
 				foe.pos.y += 100
@@ -362,7 +369,7 @@ func _dodge_queued_combo(game: Combat, dodge_tick: int) -> void:
 		await physics_frame
 	await _tap_key(KEY_A)
 	await _tap_key(KEY_A)
-	if dodge_tick == 21:
+	if dodge_tick == JAB_HIT_TICKS:
 		_expect(game.hero.pose == "dodge" and game.attack_count == 1,
 			"a double tap on the first legal tick dodges instead of executing the buffered cross")
 	else:
@@ -571,6 +578,125 @@ func _moving_charge(game: Combat) -> void:
 	_key(KEY_J, false)
 	await physics_frame
 	_expect(game.dashing and game.hero.facing == -1, "charge builds through AA and releases to the left")
+
+
+func _kick_during_full_charge(game: Combat) -> void:
+	for timing in ["held", "kick first", "release first", "jump", "dodge"]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		game.energy = 24
+		_key(KEY_J, true)
+		for frame in 50:
+			await physics_frame
+		if timing == "jump":
+			await _tap_key(KEY_SPACE)
+		elif timing == "dodge":
+			await _tap_key(KEY_D)
+			await _tap_key(KEY_D)
+			for frame in 7:
+				await physics_frame
+		foe.pos = game.hero.pos + Vector2(200, 0)
+		var launch := game.hero.pos.x
+		if timing == "release first":
+			_key(KEY_J, false)
+		_key(KEY_K, true)
+		if timing not in ["kick first", "release first"]:
+			await physics_frame
+		if timing != "release first":
+			_key(KEY_J, false)
+		for frame in 65:
+			await physics_frame
+		_expect(game.attack_count == 2 and foe.hp == 60 and game.hero.pos.x > launch,
+			"%s: K cannot replace the full punch or repeat after release" % timing)
+		_key(KEY_K, false)
+		await _tap_key(KEY_K)
+		_expect(game.attack_count == 3 and game.hero.pose == "kick", "a fresh K kicks after discharge")
+
+
+func _repeat_after_release(main: Node, game: Combat) -> void:
+	for frozen in [false, true]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		_key(KEY_J, true)
+		for frame in 50:
+			await physics_frame
+		if frozen:
+			main.hit_stop = 0.05
+		_key(KEY_J, false)
+		_key(KEY_J, true)
+		for frame in 55:
+			await physics_frame
+		_key(KEY_J, false)
+		for frame in 20:
+			await physics_frame
+		_expect(game.attack_count == 2 and foe.hp == 60,
+			"pressing J again in the release tick preserves one charged hit (frozen=%s)" % frozen)
+
+
+func _jump_with_queued_punch(game: Combat) -> void:
+	for timing in ["hit-stop", "takeoff", "released", "kick"]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		await _tap_key(KEY_K if timing == "hit-stop" else KEY_J)
+		for tick in range(1, 18):
+			if tick == 1 and timing != "takeoff":
+				_key(KEY_J, true)
+			if tick == 4 and timing == "released":
+				_key(KEY_J, false)
+			if timing == "kick" and tick in [5, 6]:
+				_key(KEY_K, tick == 5)
+			await physics_frame
+		if timing == "takeoff":
+			_key(KEY_J, true)
+		await _tap_key(KEY_SPACE)
+		_expect(game.hero.height > 0 and foe.hp < 120, "jump after a grounded hit during %s" % timing)
+		for frame in 65:
+			await physics_frame
+		_expect(game.attack_count == 1, "jump drops the queued ground attack during %s" % timing)
+		foe.pos = game.hero.pos + Vector2(72, 0)
+		var hp := foe.hp
+		_key(KEY_J, false)
+		for frame in 25:
+			await physics_frame
+		if timing in ["released", "kick"]:
+			_expect(game.attack_count == 1 and foe.hp == hp, "jump cannot restore J after %s" % timing)
+		else:
+			_expect(game.attack_count == 2 and foe.hp == hp - 45, "jump preserves J held since %s" % timing)
+
+
+func _air_hold_after_miss(game: Combat) -> void:
+	for miss in ["kick", "hook"]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		if miss == "hook":
+			await _tap_key(KEY_J)
+			await _tap_key(KEY_J)
+			for frame in 24:
+				await physics_frame
+		foe.pos.y -= 120
+		await _tap_key(KEY_K if miss == "kick" else KEY_J)
+		for frame in 30:
+			if game.attack_count == (1 if miss == "kick" else 3) and game.can_jump():
+				break
+			await physics_frame
+		await _tap_key(KEY_SPACE)
+		_expect(game.hero.height > 0 and not game.can_attack(), "jump during missed %s recovery" % miss)
+		var attacks := game.attack_count
+		_key(KEY_J, true)
+		for frame in 42:
+			await physics_frame
+		foe.pos = game.hero.pos + Vector2(200, 0)
+		var hp := foe.hp
+		var launch := game.hero.pos.x
+		_key(KEY_J, false)
+		for frame in 15:
+			await physics_frame
+		_expect(game.attack_count == attacks + 1 and foe.hp == hp - 45 and game.hero.pos.x > launch,
+			"held J starts charging in the air during missed %s recovery" % miss)
 
 
 func _walk_hold_after_attack(game: Combat) -> void:
@@ -1278,7 +1404,7 @@ func _knee_follow_up(main: Node, game: Combat, foe: Combat.Fighter, chain: Strin
 	foe.hp = 120
 	foe.pos = game.hero.pos + Vector2(42, 0)
 	var before := game.attack_count
-	var knee_tick := 21 if chain[0] == "J" else 45
+	var knee_tick := JAB_HIT_TICKS if chain[0] == "J" else 45
 	var opening_hp := 105 if chain[0] == "J" else 96
 	await _tap_key(KEY_J if chain[0] == "J" else KEY_K)
 	_expect(foe.hp == opening_hp and game.hero.height == 0, "%s opens with a grounded hit" % chain)
@@ -1315,7 +1441,7 @@ func _knee_follow_up(main: Node, game: Combat, foe: Combat.Fighter, chain: Strin
 	_expect(game.attack_count == before + 3, "%s released taps produce only three attacks" % chain)
 
 
-func _spin_kick(main: Node, game: Combat, foe: Combat.Fighter, kick_tick := 22) -> void:
+func _spin_kick(main: Node, game: Combat, foe: Combat.Fighter, kick_tick := JAB_HIT_TICKS + 1) -> void:
 	game.energy = 0
 	foe._recovery = 10.0
 	foe.hp = 120
@@ -1323,19 +1449,20 @@ func _spin_kick(main: Node, game: Combat, foe: Combat.Fighter, kick_tick := 22) 
 	var before := game.attack_count
 	await _tap_key(KEY_J)
 	_expect(game.hero.punch_step == 0 and foe.hp == 105, "JJK opens with a 15 damage jab")
-	for tick in range(1, 52):
+	var spin_tick := JAB_HIT_TICKS + CROSS_HIT_TICKS
+	for tick in range(1, spin_tick + 7):
 		if tick == 1 or tick == kick_tick:
 			await _tap_key(KEY_J if tick == 1 else KEY_K)
 		else:
 			await physics_frame
-		if tick == 20 or tick == 44:
-			_expect(game.attack_count == before + (1 if tick == 20 else 2), "JJK waits through recovery")
-		elif tick == 21:
-			_expect(game.hero.punch_step == 1 and foe.hp == 90, "JJK cross lands after 21 ticks for 15")
-		elif tick == 45:
+		if tick == JAB_HIT_TICKS - 1 or tick == spin_tick - 1:
+			_expect(game.attack_count == before + (1 if tick == JAB_HIT_TICKS - 1 else 2), "JJK waits through recovery")
+		elif tick == JAB_HIT_TICKS:
+			_expect(game.hero.punch_step == 1 and foe.hp == 90, "JJK cross lands after 20 ticks for 15")
+		elif tick == spin_tick:
 			_expect(game.hero.pose == "kick" and foe.hp == 66 and game.attack_count == before + 3,
-				"JJK kick lands 24 ticks after the cross for 24")
-		if tick >= 45 and tick < 51:
+				"JJK kick lands 23 ticks after the cross for 24")
+		if tick >= spin_tick and tick < spin_tick + 6:
 			_expect(main.spark_progress < 0.0, "JJK waits for the boot to extend")
 	_expect(is_zero_approx(main.spark_progress) and
 		main._strike_spark.distance_to(game.hero.pos + Vector2(97, -91)) < 1.0,
@@ -1523,24 +1650,28 @@ func _charge_after_missed_hook(game: Combat, foe: Combat.Fighter) -> void:
 		await physics_frame
 	foe.pos = game.hero.pos + Vector2(42, 0)
 	_key(KEY_J, false)
-	for frame in 2:
-		await physics_frame
+	await physics_frame
+	_key(KEY_K, true)
+	_key(KEY_J, true)
+	await physics_frame
 	_expect(foe.hp == 90, "a full charge cannot bypass hook recovery")
 	await physics_frame
-	_expect(foe.hp == 45, "release at full charge survives the last ticks of hook recovery")
+	_expect(foe.hp == 45, "release at full charge survives J and K during hook recovery")
+	_key(KEY_J, false)
+	_key(KEY_K, false)
 	for frame in 36:
 		await physics_frame
 
 
 func _cancel_charge(game: Combat, foe: Combat.Fighter) -> void:
-	game.energy = 24  # A late K still cancels a long-held J with all bars full.
+	game.energy = 24
 	for cancel in ["early", "pause", "kick", "hurt", "guard"]:
 		foe.pos = game.hero.pos + Vector2(42, 0)
 		foe.hp = 120
 		foe._recovery = 10.0
 		var before := game.attack_count
 		_key(KEY_J, true)
-		for frame in (24 if cancel == "early" else 46):
+		for frame in (24 if cancel in ["early", "kick"] else 46):
 			await physics_frame
 		if cancel == "pause":
 			await _tap_key(KEY_P)
@@ -1559,6 +1690,8 @@ func _cancel_charge(game: Combat, foe: Combat.Fighter) -> void:
 		_key(KEY_J, false)
 		for frame in 36:
 			await physics_frame
+		if cancel == "kick":
+			_expect(foe.hp == 81, "before gold, K replaces the charge with a kick")
 		var attacks := 2 if cancel == "kick" else 1
 		_expect(game.attack_count == before + attacks, "%s cancels charge without a release punch" % cancel)
 

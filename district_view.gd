@@ -63,6 +63,27 @@ static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnig
 			_rest_activity(canvas, offset, elapsed)
 
 
+# Repeat the approved old-city panoramas at their original scale. Fade the
+# leading edge over the preceding tile while keeping both fixed in world space.
+const CITY_STEP := 2492.0
+
+
+static func city_block(canvas: CanvasItem, art: Texture2D, left: float, source: Rect2) -> void:
+	var x := left - 12.0
+	var fade := 32.0
+	var uv := source.position / art.get_size()
+	var size := source.size / art.get_size()
+	var edge := size.x * fade / (CITY_STEP + fade)
+	var clear := Color(Color.WHITE, 0)
+	canvas.draw_polygon(PackedVector2Array([Vector2(x, -10), Vector2(x + fade, -10),
+			Vector2(x + fade, 732), Vector2(x, 732)]),
+			PackedColorArray([clear, Color.WHITE, Color.WHITE, clear]),
+			PackedVector2Array([uv, uv + Vector2(edge, 0), uv + Vector2(edge, size.y),
+					uv + Vector2(0, size.y)]), art)
+	canvas.draw_texture_rect_region(art, Rect2(x + fade, -10, CITY_STEP, 742),
+			source.grow_individual(-edge * art.get_width(), 0, 0, 0))
+
+
 static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: float) -> void:
 	var offset := roundf(left)
 	if stage == Route.BRIDGE_STAGE:
@@ -72,8 +93,11 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 	var backdrop: Texture2D = PANORAMAS[stage]
 	canvas.draw_set_transform(Vector2(-offset, 0))
 	if stage == Station.MUSEUM_PLAZA_STOP:
-		canvas.draw_texture_rect_region(backdrop, Rect2(-12, -16, 2524, 742), Rect2(0, 0, 1672, 466))
-		_breeze(canvas, Rect2(25, 351, 2390, 133), Color("e8f299"), elapsed)
+		var start := floorf((offset - 20) / CITY_STEP) * CITY_STEP
+		for i in 2:
+			var x := start + i * CITY_STEP
+			city_block(canvas, backdrop, x, Rect2(0, 0, 1672, 466))
+			_breeze(canvas, Rect2(x + 25, 351, 2390, 133), Color("e8f299"), elapsed)
 	elif stage == Station.OUTLET_STOP:
 		# Extend the first shopfront to the left so the wheel keeps its proportions.
 		canvas.draw_texture_rect_region(backdrop, Rect2(602, -8, 2870, 736), Rect2(0, 471, 1672, 470))
@@ -117,6 +141,8 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 	canvas.draw_set_transform(Vector2.ZERO)
 	for i in 4:
 		var x := roundf(fposmod(428.0 + i * 870.0 + elapsed * 29.0, 3560.0) - 40 - offset)
+		if stage == Station.MUSEUM_PLAZA_STOP:
+			x = fposmod(x + 40, 3560) - 40
 		_walker(canvas, Vector2(x, 467 + i % 2 * 6), elapsed + i, i % 2)
 	if stage in [10, 13]:
 		var x := roundf(3620.0 - fposmod(3000 + elapsed * 153.0, 3780.0) - offset)

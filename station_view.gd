@@ -94,7 +94,9 @@ func evade(feet: Vector2, direction: int) -> void:
 
 
 func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool,
-		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0) -> void:
+		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false) -> void:
+	if guardian and kind == Station.STALL_KIND:
+		defeat(feet + Vector2(direction * 85, 0), 2, direction, "", false, stop, roll, "chef")
 	if porter:
 		bursts.append({"porter": true, "feet": feet, "direction": direction,
 			"duration": Station.PORTER_FALL_TIME, "age": 0.0})
@@ -213,7 +215,16 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 				_station_block(canvas, STATION_BLOCKS[i], x, i > 0)
 	else:
 		var background := PLAZA if stop == 1 else NIGHT
-		canvas.draw_texture_rect(background, Rect2(-12.0 - offset, -10.0, Station.WORLD_RIGHT + 24.0, 742.0), false)
+		var start := floorf((offset - 20) / DistrictView.CITY_STEP) * DistrictView.CITY_STEP
+		for i in 2:
+			var x := start + i * DistrictView.CITY_STEP - offset
+			DistrictView.city_block(canvas, background, x, Rect2(Vector2.ZERO, background.get_size()))
+			if stop == 1:
+				_sign_lights(canvas, Vector2(1480 + x, 312), Color("b5fff4"), time)
+				_sign_lights(canvas, Vector2(1860 + x, 345), Color("ffc7fa"), time + 0.7)
+			else:
+				_sign_lights(canvas, Vector2(218 + x, 263), Color("ffe46a"), time)
+				_sign_lights(canvas, Vector2(1935 + x, 314), Color("ffc870"), time + 0.7)
 	# Keep sidewalk traffic behind cars as they cross.
 	if stop == 0 and not title:
 		_station_road(canvas, offset)
@@ -223,21 +234,13 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 		_walker.draw(canvas, skyline)
 	else:
 		var step := absf(roundf(sin(time * 13) * 2.0))
-		var passerby := Vector2(_traffic_x(650 + time * 44, skyline, 80, Station.WORLD_RIGHT + 160, stop), 431).round()
+		var passerby := Vector2(_traffic_x(650 + time * 44, skyline, 80, Station.WORLD_RIGHT + 160), 431).round()
 		canvas.draw_rect(Rect2(passerby + Vector2(-14, -1), Vector2(28, 3)), Color("2a294442"))
 		canvas.draw_texture_rect_region(TRAFFIC, Rect2(passerby + Vector2(-22, -75 - step), Vector2(44, 75)), COMMUTER_FRAME)
-	var traffic := Vector2(_traffic_x(2715 + time * 118, offset, 180, Station.WORLD_RIGHT + 400, stop), 490).round()
+	var traffic := Vector2(_traffic_x(2715 + time * 118, offset, 180, Station.WORLD_RIGHT + 400), 490).round()
 	var tint := Color("bb9dd5") if stop == 4 else Color.WHITE
 	DistrictView.draw_taxi(canvas, traffic, tint, false)
-	if stop == 1:
-		_sign_lights(canvas, Vector2(1480 - offset, 312), Color("b5fff4"), time)
-		_sign_lights(canvas, Vector2(1860 - offset, 345), Color("ffc7fa"), time + 0.7)
-		return
-	if stop == 4:
-		_sign_lights(canvas, Vector2(218 - offset, 263), Color("ffe46a"), time)
-		_sign_lights(canvas, Vector2(1935 - offset, 314), Color("ffc870"), time + 0.7)
-		return
-	if title or stop != 0:
+	if title:
 		_station_lights(canvas, skyline, time)
 
 
@@ -295,11 +298,9 @@ func _station_lights(canvas: CanvasItem, skyline: float, time: float) -> void:
 		canvas.draw_rect(Rect2(1795 + (i * 7) - skyline, 339, 4, 2), flicker)
 
 
-func _traffic_x(travel: float, camera: float, margin: float, period: float, stop: int) -> float:
+func _traffic_x(travel: float, camera: float, margin: float, period: float) -> float:
 	# On the long route wrap in screen space, so the reset always happens offscreen.
-	if stop == 0:
-		return fposmod(travel - camera, period) - margin
-	return fposmod(travel, period) - margin - camera
+	return fposmod(travel - camera, period) - margin
 
 
 func _station_block(canvas: CanvasItem, art: Texture2D, x: float, blend: bool) -> void:

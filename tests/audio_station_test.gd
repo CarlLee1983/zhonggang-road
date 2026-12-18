@@ -29,6 +29,8 @@ func _initialize() -> void:
 				left += absi(data.decode_s16(offset))
 				right += absi(data.decode_s16(offset + 2))
 			_expect(clip.stereo and (left > 2 * right if side == "left" else right > 2 * left), id + " channel")
+	_expect(street.volume_db < Sound.CITY_VOLUME_DB, "arrival steps lower the music")
+	sound.set_scene(1, "station", true)
 	var walk_db := street.volume_db
 	_expect(ambience.playing and ambience.stream.resource_path.ends_with("station_ambience.ogg"), "station ambience")
 	sound.set_street_mix(true, 10, 1.0, 0.5, true, 12)
@@ -59,7 +61,18 @@ func _initialize() -> void:
 	for material: String in ["crate", "parcel", "cart"]:
 		_expect(_test_collision(main, material), material + " simulation")
 	_expect(_test_announcement(main), "complete PA simulation")
+	for stop: String in ["plaza", "night_market", "museum_plaza"]:
+		sound.set_scene(1, stop, true)
+		var score := street.stream as AudioStreamSynchronized
+		sound.set_street_mix(false, 11, 1.0, 1.0, false, 12)
+		_expect(score.get_sync_stream_volume(Sound.SCORE_PULSE) < -40, stop + " quiet before guardian")
+		sound.set_street_mix(true, 11, 1.0, 1.0, false, 12)
+		_expect(score.get_sync_stream_volume(Sound.SCORE_PULSE) > -15, stop + " guardian rhythm")
+		sound.set_street_mix(false, 12, 1.0, 1.0, false, 12)
+		_expect(score.get_sync_stream_volume(Sound.SCORE_PULSE) < -40, stop + " cleared")
 	main.queue_free()
+	await process_frame
+	OS.delay_msec(120)
 	await process_frame
 	print("Station audio: %d failures" % failures)
 	quit(int(failures > 0))

@@ -36,6 +36,17 @@ func _run() -> void:
 	_viewport.add_child(_canvas)
 	_canvas.draw.connect(_draw_scenery)
 	await _check_station_route()
+	for stage in [1, 4, 28]:
+		_stage = stage
+		for camera in [0, 2350, 5050, 7450, 9820, 11524]:
+			_left = camera
+			var frame := await _image()
+			_expect(_covered(frame), "street %d covers x=%d" % [stage, camera])
+			_left += 32
+			_expect(_shared_pixels(frame, await _image()), "street %d scrolls at x=%d" % [stage, camera])
+			_left = camera
+			_expect(frame.get_data() == (await _image()).get_data(), "street %d backtracks at x=%d" % [stage, camera])
+	_left = 0
 	await _check_street_scale()
 	await _check_music_clock()
 	await _check_city_hall()

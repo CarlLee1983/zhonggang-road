@@ -198,6 +198,50 @@ static func mirror(canvas: CanvasItem, foe: Combat.Fighter, left: float, time: f
 	NightView.draw(canvas, feet, direction, 0, _window_frame(foe, time), tint)
 
 
+# Prototype using complete approved cels. The leader holds the raised knee
+# until contact, including the longer final beat below half health.
+static func guardian(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+	if foe.kind == Station.STALL_KIND:
+		var pushing := foe.street_move == "cart" and foe.pose in ["warn", "charge"]
+		var brake := foe.street_move == "brake" and foe.pose == "idle"
+		var driver := feet - Vector2(foe.facing * 85, 0)
+		var cel := 5 if pushing else (3 if foe.pose in ["warn", "canopy"] else 0)
+		if foe.pose == "charge":
+			cel = 4
+		_body(canvas, driver, foe.facing, "chef", cel, -0.18 * foe.facing if brake else 0.0)
+		preload("res://night_stall_view.gd").draw(canvas, feet, foe.facing, "walk" if pushing else foe.pose,
+				foe._pose_time, time, (0.12 if pushing else (-0.17 if brake else 0.0)) * foe.facing)
+		return
+	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 55, Color("15112699"))
+	var frame := 0
+	match foe.pose:
+		"entry":
+			frame = 2 if foe._pose_time > 0.45 else 1
+		"walk":
+			frame = [1, 0, 7, 0][floori(time * 9) % 4]
+		"warn":
+			match foe.street_move:
+				"rhythm", "finale": frame = 3
+				"sonic": frame = 6
+				"summon": frame = 3
+				_: frame = 1 if foe._pose_time > 0.38 else 2
+		"pulse":
+			frame = 2
+			preload("res://plaza_speaker_view.gd")._pulse(canvas, feet, clampf(1 - foe._pose_time / 0.38, 0, 1))
+		"punch": frame = 4 if foe._pose_time > 0.07 else 5
+		"broadcast": frame = 5
+		"hurt": frame = 7
+	_body(canvas, feet, foe.facing, foe.old_city, frame, 0, Color("ffb9a2") if foe.pose == "hurt" else Color.WHITE)
+
+
+static func clockwork(canvas: CanvasItem, feet: Vector2, frame: int, bow: bool) -> void:
+	var source := Rect2(Vector2(frame % 4, floori(frame / 4.0)) * CELL, CELL)
+	canvas.draw_set_transform(feet.round(), -0.32 if bow else 0.0, Vector2(-0.7, 0.7))
+	canvas.draw_texture_rect_region(SHEETS.general, Rect2(Vector2(-128, -208), CELL), source, Color("b3e6ed"))
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
 static func _body(canvas: CanvasItem, feet: Vector2, facing: int, id: String, frame: int,
 		angle := 0.0, tint := Color.WHITE) -> void:
 	var source := Rect2(Vector2(frame % 4, floori(frame / 4.0)) * CELL, CELL)

@@ -33,10 +33,12 @@ func _run() -> void:
 		await _check_actor(id)
 	await _check_bouncers()
 	await _check_porter()
+	await _check_guardians()
+	await _check_events()
 	await _check_midnight_hud()
 	await _check_street_warnings()
 	await _check_traffic()
-	print("Old city visuals: %d actors, %d failures" % [CASES.size() + 1, failures])
+	print("Old city visuals: %d actors, %d failures" % [CASES.size() + 4, failures])
 	quit(int(failures > 0))
 
 
@@ -308,3 +310,101 @@ func _check_traffic() -> void:
 	if first.get_region(road).get_data() != second.get_region(road).get_data():
 		failures += 1
 		printerr("Traffic switching lanes must leave the road clear")
+
+func _check_guardians() -> void:
+	for sample in [[1, "rhythm", "sonic"], [4, "cart", "flip"], [28, "gears", "summon"]]:
+		var game := Combat.new()
+		scene.game = game
+		game.started = true
+		game.stage = sample[0]
+		game._load_encounter()
+		scene._reset_presentation()
+		scene.wait_for_release = false
+		game.station.cleared = 11
+		game.hero.pos.x = game.station.waves[11].at
+		game.step(1.0 / 60, Vector2.RIGHT, false, false, false)
+		scene.camera_x = game.station.arena_left
+		var foe := game.enemies[0]
+		foe.pos = Vector2(FEET) + Vector2(scene.camera_x, 0)
+		game.hero.pos = foe.pos - Vector2(390, 0)
+		var entry := await _image(str(game.stage) + "-entry")
+		foe.hp = 1
+		foe.pose = "warn"
+		foe._pose_time = 0.24
+		foe.street_move = sample[1]
+		var first := await _image(sample[1])
+		foe.street_move = sample[2]
+		var second := await _image(sample[2])
+		var body := Rect2i(640, 395, 240, 205)
+		var road := Rect2i(478, 575, 110, 45)
+		var bar := Rect2i(585, 136, 240, 10)
+		if first.get_region(body).get_data() == second.get_region(body).get_data() \
+				or first.get_region(road).get_data() != entry.get_region(road).get_data() \
+				or second.get_region(road).get_data() != entry.get_region(road).get_data() \
+				or first.get_region(bar).get_data() == entry.get_region(bar).get_data():
+			failures += 1
+			printerr("Guardian needs a dedicated health bar, distinct tells and clear ground at ", game.stage)
+		for i in [1, 2]:
+			foe.pose = "warn"
+			foe.street_move = sample[i]
+			foe._pose_time = 0.01
+			foe._visible_time = Station.ENTRY_PROTECTION
+			game.step(0.02, Vector2.ZERO, false, false, false, scene.camera_x)
+			var strike := await _image(sample[i] + "-strike")
+			var warning := first if i == 1 else second
+			if strike.get_region(body).get_data() == warning.get_region(body).get_data():
+				failures += 1
+				printerr("Guardian holds warning through impact for ", sample[i])
+		foe.pose = "idle"
+		game.street_events.puppet = Vector2.ZERO
+		game.street_events.hint = ""
+		var recovery := await _image(str(game.stage) + "-recover")
+		if recovery.get_region(body).get_data() == second.get_region(body).get_data():
+			failures += 1
+			printerr("Guardian must recover at ", game.stage)
+		game.hero.pos = foe.pos - Vector2(80, 0)
+		scene.buffered.punch = 0.1
+		scene._play_frame(1.0 / 60.0)
+		scene.impact = 0.0
+		scene.camera_x = foe.pos.x - FEET.x
+		game.hero.pos.x -= 300
+		scene.station_view.tick(0.52)
+		var fallen := await _image(str(game.stage) + "-fall")
+		scene.station_view.tick(1.0)
+		var clear := await _image(str(game.stage) + "-clear")
+		var ground := Rect2i(770, 505, 295, 110)
+		if game.state != "clear" or fallen.get_region(ground).get_data() == clear.get_region(ground).get_data():
+			failures += 1
+			printerr("Guardian must land before leaving at ", game.stage)
+		scene.station_view.reset()
+
+func _check_events() -> void:
+	for stage in [1, 4, 28]:
+		var game := Combat.new()
+		scene.game = game
+		scene.camera_x = 0
+		game.stage = stage
+		game.started = true
+		game._load_encounter()
+		scene._reset_presentation()
+		game.station.cleared = {1: 1, 4: 4, 28: 6}[stage]
+		var event := game.street_events
+		var area := Rect2i(682, 382, 164, 235)
+		var before := (await _image()).get_region(area)
+		if stage == 28:
+			event.puppet = Vector2(FEET)
+			event.puppet_hp = 24
+			event.raising = true
+		else:
+			event.pickup = Vector2(FEET)
+		var active := (await _image(str(stage) + "-event")).get_region(area)
+		event.pickup = Vector2.ZERO
+		event.raising = false
+		event.since_bell = 0.0
+		if stage != 28:
+			game.station.cleared = 3 if stage == 1 else 6
+			event.destination = Vector2(FEET)
+		var after := (await _image(str(stage) + "-return")).get_region(area)
+		if before.get_data() == active.get_data() or active.get_data() == after.get_data() or before.get_data() == after.get_data():
+			failures += 1
+			printerr("Street event must be visible and change state at ", stage)

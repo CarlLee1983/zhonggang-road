@@ -266,6 +266,7 @@ func _ready() -> void:
 		Vector3(784, 784, 0.25), Vector3(659, 659, 0.25),
 		Vector3(523, 523, 0.32), Vector3(392, 390, 1.05),
 	], Voice.BELL), &"Combat")
+	_register("order_ready", [Vector3(988, 988, 0.18), Vector3(740, 740, 0.35)])
 	_register("hour_chime", [Vector3(784, 780, 0.12), Vector3(523, 520, 0.32)])
 	_register("museum_enrage", [Vector3(72, 52, 0.22), Vector3(97, 220, 0.38)])
 	_register("museum_stomp_warn", [Vector3(317, 254, 0.15), Vector3(195, 117, 0.21)])
@@ -394,7 +395,7 @@ func cue(id: String) -> void:
 		_cue_time = maxf(_cue_time, 0.065)
 		_cue_duck_db = minf(_cue_duck_db, -1.5 if id == "punch" else -2.5)
 		_apply_music_volume()
-	if id in ["clear", "station_won", "boss", "rest", "midnight"]:
+	if id in ["clear", "station_won", "boss", "rest", "midnight", "order_ready", "hour_chime", "station_enter_left", "station_enter_right"]:
 		_cue_time = player.stream.get_length()
 		_cue_duck_db = -3.0
 		_apply_music_volume()
@@ -453,8 +454,11 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_pa_played = null
 		_pa_wait = PA_DELAY
 		_pa_duck_db = 0.0
+	if _city_stop in ["station", "plaza", "night_market", "museum_plaza"]:
 		for clip: String in STATION_FOLEY_DB:
 			_players["station_" + clip].stop()
+		for id in ["order_ready", "station_enter_left", "station_enter_right"]:
+			_players[id].stop()
 	_station_finale.stop()
 	_finale_blend = 0.0
 	_music.pitch_scale = 1.0
@@ -540,7 +544,8 @@ func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float, 
 			accent_db = 0.0
 		else:
 			accent_db = -8.0 if cleared > 0 else FIRST_ACCENT_DB
-	_mix_score(0.0 if active else WALK_TRIM_DB, accent_db, health_ratio, dt)
+	var guardian := active and cleared == 11 and wave_count == 12 and _city_stop in ["plaza", "night_market", "museum_plaza"]
+	_mix_score(0.0 if active else WALK_TRIM_DB, accent_db, health_ratio, dt, guardian)
 	if _city_stop == "station":
 		if wave_count == 12:
 			_update_announcement(active, cleared, dt)
@@ -661,7 +666,7 @@ func boss_victory() -> void:
 	_apply_music_volume()
 
 
-func _mix_score(master_db: float, accent_db: float, health_ratio: float, dt: float) -> void:
+func _mix_score(master_db: float, accent_db: float, health_ratio: float, dt: float, guardian := false) -> void:
 	if health_ratio < 0.25:
 		_low_health = true
 	elif health_ratio >= 0.35:
@@ -672,7 +677,7 @@ func _mix_score(master_db: float, accent_db: float, health_ratio: float, dt: flo
 	var target := [
 		entry.trim_db + master_db + reprise_duck,
 		accent_db + reprise_duck,
-		0.0 if _low_health else SILENT_DB,
+		0.0 if _low_health else (-9.0 if guardian else SILENT_DB),
 	]
 	for i in target.size():
 		var speed := 16.0 if i == SCORE_MASTER else 210.0

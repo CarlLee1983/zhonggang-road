@@ -19,7 +19,8 @@ func _run() -> void:
 		failures += 1
 	for hz in [30, 60, 144]:
 		failures += int(not _mobile_camera(main, hz))
-		failures += int(not _arena_camera(main, hz))
+		for stop in [0, 1, 4, 28]:
+			failures += int(not _arena_camera(main, hz, stop))
 		failures += int(not _porter_focus(main, hz))
 	for hz in [30, 60, 144]:
 		main.game.reset()
@@ -237,9 +238,11 @@ func _mobile_camera(main: Node, hz: int) -> bool:
 	return forward > 1100.0 and main.camera_x < 1.0 and main.game.station.active
 
 
-func _arena_camera(main: Node, hz: int) -> bool:
+func _arena_camera(main: Node, hz: int, stop: int) -> bool:
 	main.game.reset()
 	var game = main.game
+	game.stage = stop
+	game.station = Station.new(stop)
 	game.station.cleared = 10
 	game.hero.pos.x = game.station.waves[10].at - 350.0
 	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
@@ -259,7 +262,7 @@ func _arena_camera(main: Node, hz: int) -> bool:
 			held = held and is_equal_approx(main.camera_x, locked) and game.station.active
 		Input.action_release(direction)
 		var screen: float = game.hero.pos.x - main.camera_x
-		print(hz, "Hz arena ", direction, ": screen=", screen, " camera=", locked, " -> ", main.camera_x)
+		print(hz, "Hz arena ", stop, " ", direction, ": screen=", screen, " camera=", locked, " -> ", main.camera_x)
 		if direction == "east":
 			held = held and screen >= 1180.0 and screen <= 1230.0
 		else:

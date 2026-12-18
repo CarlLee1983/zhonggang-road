@@ -454,7 +454,7 @@ func _test_repeated_punch_requests() -> void:
 					intervals.append(frame + 1)
 				_expect(foe.hp == hp - 15, "each regular punch does the usual damage")
 				break
-	_expect(intervals == [21, 24, 39], "ground punch intervals in ticks at 60 Hz (got %s)" % [intervals])
+	_expect(intervals == [20, 23, 39], "ground punch intervals in ticks at 60 Hz (got %s)" % [intervals])
 	_expect(steps == [0, 1, 2, 0], "repeated punch requests cycle left, right, hook, left on confirmed hits")
 
 
@@ -816,6 +816,23 @@ func _test_break_timing() -> void:
 
 
 func _test_miss_and_block() -> void:
+	for block: bool in [false, true]:
+		var game := Combat.new()
+		var foe := _ready_target(game)
+		if block:
+			foe._style = "patrol"
+			foe.facing = -1
+			foe._recovery = 0.0
+		else:
+			foe.pos.y = 670.0
+		_tap_punch(game)
+		_expect(foe.hp == 100 and (foe.block_time > 0.0) == block, "opening jab misses or is blocked")
+		_wait_frames(game, 19)
+		_tap_punch(game)
+		_expect(game.attack_count == 1, "a missed or blocked jab still requires all 21 ticks")
+		_tap_punch(game)
+		_expect(game.attack_count == 2 and game.hero.punch_step == 0, "jab can restart on tick 21")
+
 	for block: bool in [false, true]:
 		var game := Combat.new()
 		var foe := _ready_target(game)

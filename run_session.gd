@@ -252,25 +252,32 @@ func erase(slot: int) -> bool:
 func _events(game: Combat) -> Array:
 	return [game.stage, game.station.segment_wave if game.station != null else 0,
 		game.luggage_count() if game.stage == 0 and game.station != null and game.station.segment_wave == 3 else 0,
-		game.stage == 0 and game.state == "clear", game.ghost_room, game.traffic != null, game.state == "won", game.state == "lost",
+		Combat.Station.has_segments(game.stage) and game.state == "clear",
+		game.ghost_room, game.traffic != null, game.state == "won", game.state == "lost",
 		game.deaths, game.enemies_defeated, game.is_assisted(), game.cash if game.state == "rest" else 0,
 		game.has_ticket, game.has_photo, game.has_manifest, game.has_movie, game.has_plaza_shadow,
 		game.has_ship_shadow, game.has_wuqi_warning, game.has_fourth_flash, game.has_warehouse_badge]
 
 
 func _discover(game: Combat, run: Dictionary) -> bool:
-	if game.stage != 0 or game.station == null:
+	if game.station == null:
 		return false
 	var entries: Array = run.get("journal", [])
 	var count := entries.size()
-	if game.noodle_time > 0 and "巷口炒麵" not in entries:
-		entries.append("巷口炒麵")
-	if game.luggage_count() == Combat.LUGGAGE.size() and "遺失的行李" not in entries:
-		entries.append_array(["遺失的行李", "舊車站明信片"])
-	if game.station.cleared >= 9 and "白牌車阿財" not in entries:
-		entries.append("白牌車阿財")
-	if game.state == "clear" and "站前搬運王" not in entries:
-		entries.append("站前搬運王")
+	if game.stage != 0:
+		var title := game.street_events.discovery
+		if title.is_empty() or title in entries:
+			return false
+		entries.append(title)
+	else:
+		if game.noodle_time > 0 and "巷口炒麵" not in entries:
+			entries.append("巷口炒麵")
+		if game.luggage_count() == Combat.LUGGAGE.size() and "遺失的行李" not in entries:
+			entries.append_array(["遺失的行李", "舊車站明信片"])
+		if game.station.cleared >= 9 and "白牌車阿財" not in entries:
+			entries.append("白牌車阿財")
+		if game.state == "clear" and "站前搬運王" not in entries:
+			entries.append("站前搬運王")
 	if count == entries.size():
 		return false
 	run.journal = entries
@@ -287,12 +294,15 @@ func observe(main: Node) -> void:
 	_previous = events
 	var run: Dictionary = slots[active - 1]
 	var data := game.checkpoint_data()
-	if data.stage != game.stage or data.segment_wave > run.checkpoint.get("segment_wave", 0) \
+	if data.stage != game.stage or (data.street_cleared and not run.checkpoint.get("street_cleared", false)) \
+			or data.segment_wave > run.checkpoint.get("segment_wave", 0) \
 			or data.luggage != run.checkpoint.get("luggage", 0):
 		main._attempt_started_at = main.run_time
 	run.checkpoint = data
 	run.location = Route.STOPS[data.stage].name
-	if data.segment_wave > 0:
+	if data.street_cleared:
+		run.location += " 已清場"
+	elif data.segment_wave > 0:
 		run.location += " 第%d波" % (data.segment_wave + 1)
 	var chapter: int = Route.STOPS[game.stage].chapter
 	if game.ghost_room >= 0:

@@ -1,0 +1,186 @@
+extends SceneTree
+
+const Combat = preload("res://combat.gd")
+const Station = preload("res://station.gd")
+const FRAME := 1.0 / 60.0
+var failures := 0
+
+
+func _initialize() -> void:
+	_plaza()
+	_night()
+	_clock()
+	_avoid_quake()
+	_last_bell()
+	_performance()
+	_closed_returns()
+	print("Street event failures: ", failures)
+	quit(int(failures > 0))
+
+
+func _wave(stage: int, wave: int) -> Combat:
+	var game := Combat.new()
+	game.stage = stage
+	game.station = Station.new(stage, 0)
+	game.station.cleared = wave - 1
+	game.hero.pos.x = game.station.waves[wave - 1].at
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	return game
+
+
+func _tick(game: Combat, frames := 1) -> void:
+	for frame in frames:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+
+
+func _expect(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(label)
+
+
+func _plaza() -> void:
+	var game := _wave(1, 2)
+	_expect(game.cargo_pos != Vector2.ZERO and not game.cargo_is_cart, "arcade entrance has a box")
+	game.hero.pos = game.cargo_pos - Vector2(60, 0)
+	game.enemies[0].pos = game.cargo_pos + Vector2(125, 0)
+	var controls := Combat.Controls.new()
+	controls.grab_pressed = true
+	game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+	_tick(game, 20)
+	var events := game.street_events
+	_expect(events.pickup != Vector2.ZERO, "pushing box into foe drops token")
+	game.hero.pos = events.pickup
+	_tick(game)
+	_expect(events.pickup == Vector2.ZERO and events.destination == Vector2.ZERO, "wait for wave 3")
+	game.station.active = false
+	game.station.cleared = 3
+	_tick(game)
+	_expect(events.destination != Vector2.ZERO and events.discovery == "", "return to cabinet")
+	game.hero.pos = events.destination
+	_tick(game)
+	_expect(events.discovery == "阿凱的最高分" and events.hint.contains("99900"), "read high score")
+
+
+func _night() -> void:
+	var game := _wave(4, 4)
+	var events := game.street_events
+	_expect(events.pickup == Vector2.ZERO and not events.calling, "ticket waits until alley clears")
+	game.station.clear_wave()
+	_tick(game)
+	_expect(events.pickup != Vector2.ZERO and events.pickup.y > 640, "number one in side alley")
+	if events.pickup == Vector2.ZERO:
+		return
+	game.hero.pos = events.pickup
+	_tick(game)
+	_expect(events.pickup == Vector2.ZERO and not events.calling, "wait until sixth wave clears")
+	game.station.cleared = 6
+	_tick(game)
+	_expect(events.destination != Vector2.ZERO and events.call_number, "counter calls number one")
+	game.hero.pos = events.destination
+	_tick(game)
+	_expect(events.discovery == "最後一號" and events.hint.contains("蚵仔煎") and not events.calling, "return ticket and silence call")
+	for wave in [7, 9, 11]:
+		game = _wave(4, wave)
+		_expect(game.cargo_is_cart and not game.cargo_has_top, "empty cart at wave %d" % wave)
+
+
+func _clock() -> void:
+	var game := _wave(28, 7)
+	var events := game.street_events
+	_expect(events.puppet != Vector2.ZERO and events.raising, "clock raises before quake")
+	_expect(game.station.projectiles.is_empty(), "no quake during windup")
+	_tick(game, 60)
+	_expect(events.since_bell >= 0 and not game.station.projectiles.is_empty(), "quake follows bell")
+	game.hero.pos = events.puppet - Vector2(80, 0)
+	var cash := game.cash
+	game.step(FRAME, Vector2.ZERO, false, true, false)
+	_expect(events.puppet == Vector2.ZERO and game.cash == cash and game.enemies_defeated == 0,
+		"kick breaks clock without bounty")
+	_tick(game, 5)
+	_expect(events.puppet == Vector2.ZERO, "clock stays broken until next encounter")
+
+
+func _performance() -> void:
+	var game := _wave(28, 9)
+	var events := game.street_events
+	_expect(not events.raising, "mummy demonstrates first")
+	game.enemies.clear()
+	game.station.clear_wave()
+	_tick(game)
+	_expect(events.destination != Vector2.ZERO, "return to safe display")
+	game.hero.pos = events.destination
+	var health := game.hero.hp
+	_tick(game, 70)
+	_expect(events.performance == 1 and events.discovery == "", "first ring only")
+	game.hero.pos += Vector2(100, 0)
+	_tick(game)
+	_expect(events.performance == 0, "walking away interrupts show")
+	game.hero.pos = events.destination
+	_tick(game, 230)
+	_expect(events.discovery == "整點報時" and events.performance == 3, "three bells and bow")
+	_expect(game.hero.hp == health and game.station.projectiles.is_empty(), "harmless after clear")
+	game.hero.pos.x = game.station.waves[9].at
+	_tick(game)
+	_expect(events.puppet_hp > 0 and events.performance == 0 and events.raising,
+		"wave ten replaces the exhibition with a new clock at the entrance")
+	_tick(game, 60)
+	_expect(events.since_bell >= 0.0 and not game.station.projectiles.is_empty(), "wave ten tests jumping")
+	var crowd := _wave(28, 11)
+	_tick(crowd, 75)
+	_expect(crowd.street_events.puppet == Vector2.ZERO and crowd.station.projectiles.is_empty(),
+		"the clock stays silent in the five-enemy crowd")
+
+
+func _closed_returns() -> void:
+	for pair in [[1, 3], [4, 6], [28, 9]]:
+		var game := Combat.new()
+		game.stage = pair[0]
+		game.station = Station.new(game.stage, 0)
+		game.station.resume_segment(pair[1], 0)
+		game.hero.pos.x = game.station.segment_left
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		var events := game.street_events
+		_expect(events.pickup == Vector2.ZERO and events.destination == Vector2.ZERO
+			and events.hint == "" and not events.calling, "no return on resume at %d" % game.stage)
+	var night := _wave(4, 6)
+	night.station.clear_wave()
+	_tick(night)
+	_expect(night.street_events.calling, "counter calls before crossing")
+	night.hero.pos.x = night.station.waves[6].at
+	_tick(night, 30)
+	_expect(not night.street_events.calling and night.street_events.destination == Vector2.ZERO
+		and night.street_events.pickup == Vector2.ZERO, "crossing closes counter")
+
+
+func _avoid_quake() -> void:
+	for jump in [false, true]:
+		var game := _wave(28, 7)
+		for frame in 75:
+			_tick(game)
+			if game.street_events.bell:
+				break
+		_expect(game.street_events.bell, "clock rings after windup")
+		game.step(FRAME, Vector2.ZERO, false, false, jump)
+		_tick(game, 27)
+		_expect(game.hero.hp == game.hero.max_hp - (0 if jump else 16), "jump on the bell clears the quake")
+
+
+func _last_bell() -> void:
+	var game := _wave(28, 12)
+	var foe := game.enemies[0]
+	foe.hp = 1
+	game.hero.pos = foe.pos - Vector2(80, 0)
+	for frame in 270:
+		_tick(game)
+		if game.street_events.bell:
+			break
+	_expect(game.street_events.puppet != Vector2.ZERO and not game.station.projectiles.is_empty(),
+		"clockmaker summons an attacking puppet")
+	game.hero.pos = foe.pos - Vector2(80, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
+	_expect(game.state == "clear" and game.street_events.bell and game.street_events.puppet == Vector2.ZERO
+		and game.station.projectiles.is_empty(), "defeat ends the attack and plays the last bell")
+	var health := game.hero.hp
+	_tick(game, 45)
+	_expect(not game.street_events.bell and game.hero.hp == health, "no lingering quake or bell")

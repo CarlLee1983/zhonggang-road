@@ -143,6 +143,7 @@ var wait_for_release := false
 var _photo_exchange := -1.0
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
 var _punch_hold := 0.0
+var _charge_released := false
 var _special_hold := -1.0
 var _special_cue_tier := 1
 var _special_rise := -1.0
@@ -358,6 +359,15 @@ func _input(event: InputEvent) -> void:
 		_throw_move = Input.get_vector("west", "east", "north", "south")
 	if _attack_tap == "grab" and not game.carrying_parcel:
 		return
+	if _punch_hold >= CHARGE_TIME:
+		# Keep the release through hit-stop and recovery, even if J is pressed again.
+		if event.is_action_released("punch"):
+			_charge_released = true
+		if event.is_action_pressed("kick"):
+			_kick_blocked = true
+			return
+		if event.is_action_pressed("punch"):
+			return
 	if event.is_action_pressed("punch") or event.is_action_pressed("kick"):
 		_parcel_down = game.carrying_parcel and not _parcel_grab_tapped and Input.is_action_pressed("south")
 		_attack_tap = "punch" if event.is_action_pressed("punch") else "kick"
@@ -752,7 +762,9 @@ func _play_frame(dt: float) -> void:
 	for enemy: Combat.Fighter in targets:
 		health.append(enemy.hp)
 		contacts.append(enemy.pos - Vector2(0, 92 + enemy.height))
-	var holding := Input.is_action_pressed("punch")
+	if _punch_hold < CHARGE_TIME:
+		_charge_released = false
+	var holding := Input.is_action_pressed("punch") and not _charge_released
 	_full_charge_time = _full_charge_time + dt if _punch_hold >= CHARGE_TIME else 0.0
 	var charged := not holding and _punch_hold >= CHARGE_TIME
 	# A missed hook can still be recovering when the charge becomes ready.
@@ -765,7 +777,7 @@ func _play_frame(dt: float) -> void:
 			sound.cue("punch_ready")
 	# A held J can outlast the tap buffer while a missed strike recovers.
 	if attack_tap == "punch" and holding and buffered.punch > 0.0 and game.hero._recovery > 0.0 \
-			and game.hero.pose in ["walk", "idle", "punch", "kick"] and not game.dashing:
+			and game.hero.pose in ["walk", "idle", "punch", "kick", "jump"] and not game.dashing:
 		_punch_hold = dt
 	var next_tap := "" if _combo_taps.is_empty() else _combo_taps[0]
 	var punch := charged or next_tap == "punch" or float(buffered.punch) > 0
@@ -845,7 +857,7 @@ func _play_frame(dt: float) -> void:
 	if game.cargo_pushed:
 		_kick_landed = false
 		sound.cue("station_whoosh")
-	var station_foley := stage == 0 and game.stage == 0 and game.station != null and game.station.waves.size() == 12
+	var station_foley := stage == game.stage and Station.has_segments(stage) and game.station != null
 	var collision_directions := {}
 	for event in game.throw_impacts:
 		_throw_fx.add(event)
@@ -923,10 +935,14 @@ func _play_frame(dt: float) -> void:
 			_midnight_start = elapsed
 			sound.cue("midnight")
 		if station_foley:
+			if game.street_events.call_number:
+				sound.cue("order_ready")
+			if game.street_events.bell:
+				sound.cue("hour_chime")
 			if game.hero.pose == "walk" and game.hero.height == 0.0 and game.hero.hp > 0:
 				# The run atlas has one contact per half cycle. Only actual ground travel advances it.
 				if (walk_phase < PI) != (game.hero.walk_phase < PI):
-					var surface := _station_surface(game.hero.pos.x)
+					var surface := _station_surface(game.hero.pos.x) if stage == 0 else ("tile" if stage == 1 else "asphalt")
 					sound.cue("station_" + surface + ("_2" if game.hero.walk_phase < PI else "_1"))
 			for arrival: Combat.Fighter in game.enemies:
 				if arrival not in targets:
@@ -940,10 +956,10 @@ func _play_frame(dt: float) -> void:
 				elite_defeated = true
 				if enemy.old_city == "general":
 					sound.cue("hour_chime")
-			if station_poses[i] != "warn" and enemy.pose == "warn" and enemy.old_city == "general":
+			if station_poses[i] != "warn" and enemy.pose == "warn" and enemy.old_city == "general" and not enemy.guardian:
 				sound.cue("hour_chime")
 			elif station_poses[i] != "warn" and enemy.pose == "warn" and (
-					enemy.mirror_active or StationView.OldCityView.MALL.has(enemy.old_city) or enemy.old_city == "ghost_driver"
+					enemy.guardian or enemy.mirror_active or StationView.OldCityView.MALL.has(enemy.old_city) or enemy.old_city == "ghost_driver"
 					or (stage == 0 and enemy.kind == Station.CART_KIND) or enemy.kind >= Station.LOADER_KIND):
 				sound.cue("station_warn")
 			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast"]:
@@ -992,6 +1008,10 @@ func _play_frame(dt: float) -> void:
 		_kick_landed = game.kick_connected
 		buffered.punch = 0.0
 		buffered.kick = 0.0
+	elif height == 0.0 and game.hero.height > 0.0 and holding \
+			and not _combo_taps.is_empty() and _combo_taps.back() == "punch":
+		# Takeoff discards the ground combo, but a held J can still start charging.
+		_punch_hold = dt
 	if game.remaining_ground_hits() == 0 or game.hero.hp < hp or stage != game.stage or game.state != "fight":
 		_combo_taps.clear()
 	if game.hero.hp < hp or stage != game.stage or game.state not in ["fight", "clear"]:
@@ -1035,7 +1055,7 @@ func _play_frame(dt: float) -> void:
 				sound.cue("station_defeat")
 			station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite,
 					stage, game._street_roll, targets[i].old_city, targets[i].porter,
-					0.0 if collision_directions.has(targets[i]) else contact_delay)
+					0.0 if collision_directions.has(targets[i]) else contact_delay, targets[i].guardian)
 	if game.hero.hp < hp:
 		_kick_landed = false
 		if game.guard_flash <= 0.0:
@@ -1135,13 +1155,13 @@ func _update_street_zoom(dt: float) -> void:
 	var left := false
 	var right := false
 	var count := 0
-	var porter_x := -1.0
+	var intro_x := -1.0
 	for enemy in game.enemies:
 		if enemy.hp <= 0:
 			continue
 		count += 1
-		if enemy.porter and enemy.pose == "entry":
-			porter_x = enemy.pos.x - camera_x
+		if (enemy.porter or enemy.guardian) and enemy.pose == "entry":
+			intro_x = enemy.pos.x - camera_x
 		left = left or enemy.pos.x < game.hero.pos.x - 32.0
 		right = right or enemy.pos.x > game.hero.pos.x + 32.0
 	if count >= 5 or (left and right):
@@ -1150,14 +1170,14 @@ func _update_street_zoom(dt: float) -> void:
 		_wide_hold = maxf(0.0, _wide_hold - dt)
 	# The widest frame uses the full 1280 x 720 artwork, with no exposed edges.
 	var target := 1.0 if _wide_hold > 0.0 else 1.03
-	if porter_x >= 0.0:
+	if intro_x >= 0.0:
 		target = 1.08
 	var zoom := move_toward(scale.x, target, 0.075 * dt)
 	scale = Vector2.ONE * zoom
-	# Ease the crop toward the entering porter without moving the arena bounds.
+	# Ease the crop toward the entering guardian without moving the arena bounds.
 	var crop := Vector2(640, 360) * (1.0 - zoom)
-	if porter_x >= 0.0:
-		crop.x = clampf(porter_x, 480.0, 800.0) * (1.0 - zoom)
+	if intro_x >= 0.0:
+		crop.x = clampf(intro_x, 480.0, 800.0) * (1.0 - zoom)
 	position = position.move_toward(crop, 120.0 * dt)
 
 
@@ -1777,6 +1797,8 @@ func _draw_game() -> void:
 			_label("行李", feet - Vector2(18, Cels.BAG_HEIGHT[id] + 9), 18, MINT)
 		if game.stage == 0:
 			station_view.draw_pickup(self, offset.x, game.hero.pos.x)
+		if game.stage in [1, 4, Station.MUSEUM_PLAZA_STOP]:
+			_draw_street_event(offset)
 		if game.noodle_alley != Vector2.ZERO:
 			_draw_noodle_alley(game.noodle_alley - offset)
 		if game.cargo_pos != Vector2.ZERO:
@@ -1854,6 +1876,9 @@ func _draw_game() -> void:
 				feet = start.lerp(fighter.pos, flight) - offset
 			var away := 1 if fighter.pos.x >= game.team_origin.x else -1
 			station_view.knockdown(self, fighter, feet, flight, away, game.stage, game._street_roll)
+			continue
+		if fighter.guardian:
+			StationView.OldCityView.guardian(self, fighter.pos - offset, fighter, elapsed)
 			continue
 		if fighter.kind >= Station.CART_KIND:
 			var feet := fighter.pos - offset
@@ -2023,6 +2048,37 @@ func _draw_game() -> void:
 	_hud()
 	if transition > 0:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
+
+
+func _draw_street_event(offset: Vector2) -> void:
+	var event := game.street_events
+	if event.pickup != Vector2.ZERO:
+		var at := event.pickup - offset - Vector2(0, 18 + roundf(4 * sin(elapsed * 5)))
+		if game.stage == 4:
+			StationView.NightStallView._ticket(self, at, 0, Color.WHITE)
+			draw_set_transform(Vector2.ZERO)
+			_label("一號", at - Vector2(18, 23), 18, GOLD)
+		else:
+			_label("代幣", at - Vector2(20, 0), 20, GOLD)
+	if event.destination != Vector2.ZERO:
+		var name_tag: String = {1: "老機台", 4: "櫃台", 28: "展示窗"}[game.stage]
+		_label(name_tag, event.destination - offset - Vector2(name_tag.length() * 10, 26),
+				20, GOLD if sin(elapsed * 6) > 0 else MINT)
+	if event.puppet != Vector2.ZERO:
+		var show := event.puppet_hp == 0
+		var feet := event.puppet - offset
+		if show:
+			feet.x += 118
+		var bow := show and event.performance == 3
+		var frame := 3 if event.raising else (5 if bow or (event.since_bell >= 0 and event.since_bell < 0.3) else 0)
+		StationView.OldCityView.clockwork(self, feet, frame, bow)
+		var tag := "報時木人"
+		if show:
+			tag = "行禮" if bow else "%d / 3" % event.performance
+		else:
+			draw_rect(Rect2(feet.x - 36, feet.y - 142, 72, 8), INK)
+			draw_rect(Rect2(feet.x - 34, feet.y - 140, 68.0 * event.puppet_hp / 24, 4), GOLD)
+		_label(tag, feet - Vector2(36, 150), 18, MINT if show else GOLD)
 
 
 func _draw_noodle_alley(feet: Vector2) -> void:
@@ -2434,7 +2490,8 @@ func _hud() -> void:
 		if paused:
 			_overlay(stop)
 		return
-	if street_reward_time > 0.0:
+	var guardian_active := game.station != null and Station.has_segments(game.stage) and game.station.active and game.station.cleared == game.station.waves.size() - 1
+	if street_reward_time > 0.0 and not guardian_active:
 		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
 		_center(street_reward, 119, 19, MINT)
 	if not game.started:
@@ -2486,6 +2543,8 @@ func _hud() -> void:
 		_center(rest_hint, 694, 22)
 	var calling := game.executive != null and game.executive.phase == "call"
 	var opening := game.ghost_room < 0 and visit_time < 4.0 and (game.stage != Traffic.STAGE or game.traffic != null)
+	if game.station != null and Station.has_segments(game.stage) and game.station.cleared > 0:
+		opening = false
 	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (opening or calling):
 		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
 		if calling:
@@ -2521,14 +2580,30 @@ func _old_city_notice() -> String:
 				return "收到學姊的泛黃照片。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
 			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？" if game.has_plaza_shadow else "E  回看玻璃上的倒影"
 			4: return "銀幕亮了。黑白電影裡，阿凱站在一座大鐘下。" if game.has_movie else "E  回看黑白電影"
-			Station.MUSEUM_PLAZA_STOP: return "大將敲完最後一響。館裡傳來一聲低吼……"
+			Station.MUSEUM_PLAZA_STOP: return "機關師敲完最後一響。館裡傳來一聲低吼……"
 		return ""
+	if game.street_events.hint != "":
+		return game.street_events.hint
 	if not game.station.active:
 		return ""
 	if game.stage == Station.DADU_STOP:
 		return StreetEnemiesView.jelly_notice(game.enemies)
 	var names := PackedStringArray()
 	for foe in game.enemies:
+		if foe.guardian:
+			if foe.pose == "entry":
+				return {1: "跟不上，就讓開！", 4: "這攤我顧的啦！", 28: "差一秒都不行。"}[game.stage]
+			if foe.pose == "warn":
+				match foe.street_move:
+					"rhythm", "finale": return "節奏連擊　上下換線"
+					"sonic": return "音波震盪　退後"
+					"cart": return "攤車突進　上下換線"
+					"flip": return "翻桌　退後"
+					"gears", "gear_finish": return "齒輪連擊　上下換線"
+					"summon": return "機關召喚　留意報時木人"
+			if foe.street_move == "brake" and foe.pose == "idle":
+				return "煞車！退後"
+			return ""
 		if foe.porter:
 			if foe.pose == "entry":
 				return "這裡的貨，都得過我這關！"
@@ -2610,11 +2685,12 @@ func _draw_phone_call(line: String) -> void:
 
 func _draw_station_route(current: int, total: int) -> void:
 	var section := floori((current - 1) / 3.0)
-	var title: String = ["舊站風情", "市區人潮", "客運轉運區", "站前決戰"][section]
+	var title: String = Station.SEGMENT_NAMES[game.stage][section]
 	var landmark: String = "出口" if game.state == "clear" else game.station.waves[current - 1].landmark
 	draw_rect(Rect2(368, 19, 544, 74), Color("10152be8"))
-	var line := "%s    /    %s       %02d / %02d" % [title, landmark, current, total]
-	if game.station.segment_left == Station.START_X and game.started:
+	var location := title if title == landmark else "%s    /    %s" % [title, landmark]
+	var line := "%s       %02d / %02d" % [location, current, total]
+	if game.stage == 0 and game.station.segment_left == Station.START_X and game.started:
 		line += "      行李 %d/3" % game.luggage_count()
 	_center(line, 49, 22, GOLD)
 	for i in total:
@@ -2622,9 +2698,9 @@ func _draw_station_route(current: int, total: int) -> void:
 		var color := MINT if i < game.station.cleared else (GOLD if i == current - 1 else Color("546173"))
 		draw_rect(Rect2(x, 67, 36, 7), color)
 	for foe in game.enemies:
-		if foe.porter:
+		if foe.porter or foe.guardian:
 			draw_rect(Rect2(410, 99, 460, 59), INK)
-			_center("站前搬運王     %d / %d" % [foe.hp, foe.max_hp], 124, 20, GOLD)
+			_center("%s     %d / %d" % [game.station.waves.back().intro, foe.hp, foe.max_hp], 124, 20, GOLD)
 			draw_rect(Rect2(425, 136, 430, 10), Color("546173"))
 			draw_rect(Rect2(425, 136, 430.0 * foe.hp / foe.max_hp, 10), Color("ff6445"))
 			break
@@ -2634,7 +2710,7 @@ func _draw_station_progress() -> void:
 	var progress := game.station
 	var total: int = progress.waves.size()
 	var current := mini(progress.cleared + 1, total)
-	if game.stage == 0:
+	if Station.has_segments(game.stage):
 		_draw_station_route(current, total)
 	else:
 		var width := minf((total + 1) * 93.0 + 24.0, 544.0)
@@ -2683,7 +2759,7 @@ func _draw_station_progress() -> void:
 		_center(notice, 211, 22, MINT if game.state == "clear" else GOLD)
 	elif progress.active:
 		var intro: String = progress.waves[progress.cleared].get("intro", "")
-		if not intro.is_empty() and game.enemies.size() == 1 and not game.enemies[0].porter:
+		if not intro.is_empty() and game.enemies.size() == 1 and not game.enemies[0].porter and not game.enemies[0].guardian:
 			_center(intro, 215, 24, GOLD)
 	if progress.rear_pending:
 		var from_left := progress.rear_from_left(game.hero.pos.x)
