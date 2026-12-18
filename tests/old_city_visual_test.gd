@@ -31,6 +31,7 @@ func _run() -> void:
 	scene.set_physics_process(false)
 	for id: String in CASES:
 		await _check_actor(id)
+	await _check_bouncers()
 	await _check_porter()
 	await _check_midnight_hud()
 	await _check_street_warnings()
@@ -93,10 +94,11 @@ func _image(label := "") -> Image:
 	return image
 
 
-func _check_frame(image: Image, foe: Combat.Fighter, frame: int) -> void:
-	var sheet := "station_driver" if foe.old_city == "driver" else foe.old_city
+func _check_frame(image: Image, foe: Combat.Fighter, frame: int, feet := FEET, sheet := "") -> void:
+	if sheet.is_empty():
+		sheet = "station_driver" if foe.old_city == "driver" else foe.old_city
 	var texture: Texture2D = load("res://assets/characters/%s.png" % sheet)
-	var height := 192 if foe.old_city == "driver" else 208
+	var height := 192 if sheet in ["station_driver", "plaza_bouncer"] else 208
 	var region := Rect2i(frame % 4 * 256, floori(frame / 4.0) * height, 256, height)
 	var expected := texture.get_image().get_region(region)
 	if foe.facing < 0:
@@ -109,12 +111,38 @@ func _check_frame(image: Image, foe: Combat.Fighter, frame: int) -> void:
 			if pixel.a < 0.98:
 				continue
 			samples += 1
-			var actual := image.get_pixel(FEET.x + x - 128, FEET.y + y - height)
+			var actual := image.get_pixel(feet.x + x - 128, feet.y + y - height)
 			if abs(pixel.r8 - actual.r8) + abs(pixel.g8 - actual.g8) + abs(pixel.b8 - actual.b8) <= 12:
 				matches += 1
 	if samples < 300 or matches < samples * 0.75:
 		failures += 1
-		printerr("%s %s frame %d: %d/%d matching pixels" % [foe.old_city, foe.pose, frame, matches, samples])
+		printerr("%s %s frame %d: %d/%d matching pixels" % [sheet, foe.pose, frame, matches, samples])
+
+
+func _check_bouncers() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.stage = 1
+	game.station = Station.new(1, 0)
+	game.station.cleared = 1
+	game.station.active = true
+	game._street_roll = 0
+	scene.camera_x = 0
+	game.hero.pos = Vector2(230, 600)
+	for x in [630, 1040]:
+		var foe := Combat.Fighter.new(Vector2(x, 600), 58, 1, -1, "melee")
+		foe.pose = "walk"
+		game.enemies.append(foe)
+	# Even while combat advances, the seat stays put until each man lifts it.
+	for sample in [[0.0, 0], [0.12, 1], [0.20, 2], [0.50, 4], [0.60, 5], [0.70, 6]]:
+		scene.elapsed = sample[0]
+		for i in 2:
+			game.enemies[i].pos.x = 630 + 410 * i - roundf(scene.elapsed * 120)
+		var image := await _image("chairs-" + str(sample[1]))
+		for i in 2:
+			var feet := Vector2i(630 + 410 * i, 600) if sample[1] <= 2 else Vector2i(game.enemies[i].pos)
+			_check_frame(image, game.enemies[i], sample[1], feet, "plaza_bouncer")
 
 
 func _check_porter() -> void:

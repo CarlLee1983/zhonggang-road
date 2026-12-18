@@ -9,11 +9,20 @@ const CELL := Vector2(256, 192)
 const DEFEAT_TIME := 0.82
 const WALK := [4, 5, 6, 5]
 
-# Each plaza wave has at most one bouncer. Keep only his first world position
-# and id so camera movement and re-entry cannot slide or replay the seat.
-var _id := 0
-var _start := Vector2.ZERO
-var _arrival := 0.0
+const WALK_START := 0.25
+
+
+class Entry:
+	var start: Vector2
+	var arrival: float
+
+	func _init(pos: Vector2, time: float) -> void:
+		start = pos
+		arrival = time
+
+
+# Track simultaneous arrivals independently without retaining defeated fighters.
+var _entries: Dictionary[int, Entry] = {}
 
 
 static func applies(stop: int, kind: int, style: String) -> bool:
@@ -21,17 +30,21 @@ static func applies(stop: int, kind: int, style: String) -> bool:
 
 
 func entry_age(foe: Combat.Fighter, time: float) -> float:
-	if _id != foe.get_instance_id():
-		_id = foe.get_instance_id()
-		_start = foe.pos
-		_arrival = time
+	var id := foe.get_instance_id()
+	if not _entries.has(id):
+		for previous in _entries.keys():
+			if not is_instance_id_valid(previous):
+				_entries.erase(previous)
+		_entries[id] = Entry.new(foe.pos, time)
+	var entry := _entries[id]
 	if foe.pose not in ["idle", "walk"] or foe.hp < foe.max_hp:
-		_arrival = time - 1.0
-	return time - _arrival
+		entry.arrival = time - 1.0
+	return time - entry.arrival
 
 
 func entry_offset(foe: Combat.Fighter, age: float) -> Vector2:
-	return (_start - foe.pos) * (1.0 - smoothstep(0.18, 0.40, age))
+	var start := _entries[foe.get_instance_id()].start
+	return (start - foe.pos) * (1.0 - smoothstep(WALK_START, 0.40, age))
 
 
 static func _body(canvas: CanvasItem, feet: Vector2, facing: int, frame: int, tint: Color) -> void:
@@ -64,6 +77,8 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		"walk", "idle":
 			if age < 0.18:
 				frame = 0 if age < 0.10 else 1
+			elif age < WALK_START:
+				frame = 2
 			elif foe.pose == "walk":
 				frame = WALK[posmod(floori(time * 9.0), 4)]
 			elif foe._recovery > 0.48 or fposmod(time, 1.6) > 1.1:
