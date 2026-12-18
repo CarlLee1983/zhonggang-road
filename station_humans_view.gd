@@ -125,7 +125,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			elif fposmod(time, 1.6) > 1.1:
 				frame = 1
 	# Combat can resume walking on the first tick after a dash.
-	if driver and foe.pose in ["walk", "idle"] and foe._recovery > 0.0:
+	if driver and foe.pose == "idle" and foe.street_move == "dash" and foe._recovery > 0.0:
 		var elapsed := float(Combat.street_attack("dash").rest) - foe._recovery
 		if elapsed < 0.48:
 			frame = 2 if elapsed < 0.22 else 3

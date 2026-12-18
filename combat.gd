@@ -71,6 +71,7 @@ const CHARGED_PUNCH_LANE := 51.0
 const WALK_CYCLE_DISTANCE := 172.5
 const WALK_BLEND_SPEED := 9.0
 const ARRIVAL_SPACING := 1.2
+const BOUNCER_ENTRY := 0.25
 const FRONT_CLEARANCE := 350.0
 const WAVE_CASH := 60
 const ELITE_CASH := 50
@@ -429,6 +430,8 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 	_clear_parcel()
 	cargo_pushed = false
 	throw_impacts.clear()
+	if street_events != null:
+		street_events.begin_frame()
 	_end_super()
 	_end_team()
 	_next_front_foe = 0
@@ -480,6 +483,8 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		repeat_kick: bool = false, controls: Controls = null) -> void:
 	cargo_pushed = false
 	throw_impacts.clear()
+	if street_events != null:
+		street_events.begin_frame()
 	if dt <= 0.0 or state in ["lost", "won", "dialogue"]:
 		return
 	if not started:
@@ -1965,8 +1970,10 @@ func _remove_defeated(index: int) -> void:
 		enemy.throw_hits.clear()
 		enemies_defeated += 1
 		if station != null:
-			if enemy.porter or enemy.guardian:
+			if enemy.porter:
 				station.porter_fall = Station.PORTER_FALL_TIME
+			elif enemy.guardian:
+				station.porter_fall = Station.STALL_GUARDIAN_FALL_TIME if enemy.kind == Station.STALL_KIND else Station.GUARDIAN_FALL_TIME
 			if enemy.kind == Station.GUARDIAN_KIND:
 				station.noise = 0
 			if enemy.kind == Station.JELLY_KIND:
@@ -2070,6 +2077,8 @@ func _clear_cargo() -> void:
 func _break_cargo(direction: int, target: Fighter) -> void:
 	if target != null and stage == 0 and station.cleared == 0:
 		noodle_alley = Vector2(_pile_origin_x, 530.0)
+	if target != null and not cargo_is_cart and stage == 1 and station.cleared == 1:
+		street_events.pickup = cargo_pos
 	throw_impacts.append({"target": target, "pos": cargo_pos - Vector2(0, 42), "direction": direction, "cargo": true,
 		"cart": cargo_is_cart, "has_top": cargo_has_top})
 	_clear_cargo()
@@ -2106,8 +2115,6 @@ func _step_cargo(dt: float, stepped: Array[Fighter]) -> void:
 			break
 		cargo_pos.x = _cargo_contact(cargo_pos.x, target, cargo_direction, dt, stepped)
 		if not cargo_is_cart:
-			if stage == 1 and station.cleared == 1:
-				street_events.pickup = cargo_pos
 			_break_cargo(cargo_direction, target)
 			return
 		_cart_hits.append(target)
@@ -2405,6 +2412,9 @@ func _station_fighter(spawn: Array, feet: Vector2, facing: int) -> Fighter:
 	if enemy.elite or enemy.porter or enemy.guardian:
 		enemy.pose = "entry"
 		enemy._pose_time = Station.ELITE_ENTRY
+	elif stage == 1 and enemy.kind == 1 and enemy._style == "melee" and (_street_roll & 16) == 0 and enemy.old_city.is_empty():
+		enemy.pose = "entry"
+		enemy._pose_time = BOUNCER_ENTRY
 	return enemy
 
 

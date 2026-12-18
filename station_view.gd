@@ -65,7 +65,6 @@ static var _loader_fall: Array[ImageTexture] = []
 static var _foliage: Array[ImageTexture] = []
 var _walker := StationWalker.new()
 var _luggage := StationLuggageView.new()
-var plaza_bouncer := PlazaBouncerView.new()
 var bursts: Array[Dictionary] = []
 var _phone_feet := Vector2.ZERO
 var _ticket_side := 0
@@ -93,10 +92,15 @@ func evade(feet: Vector2, direction: int) -> void:
 	_evade_time = 0.24
 
 
+func puppet_exit(feet: Vector2, broken: bool) -> void:
+	bursts.append({"clockwork": true, "feet": feet, "broken": broken, "duration": 0.46, "age": 0.0})
+
+
 func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool,
-		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false) -> void:
+		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false, facing := 0) -> void:
 	if guardian and kind == Station.STALL_KIND:
-		defeat(feet + Vector2(direction * 85, 0), 2, direction, "", false, stop, roll, "chef")
+		var driver_facing := facing if facing != 0 else -direction
+		defeat(feet - Vector2(driver_facing * 85, 0), 2, direction, "", false, stop, roll, "chef")
 	if porter:
 		bursts.append({"porter": true, "feet": feet, "direction": direction,
 			"duration": Station.PORTER_FALL_TIME, "age": 0.0})
@@ -601,6 +605,8 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	var anchor := feet - Vector2(away * 58, 58) * tilt
 	anchor.y -= 96 * sin(PI * flight)
 	if NightStallView.applies(stop, foe.kind):
+		if foe.guardian:
+			OldCityView.knockdown(canvas, feet - Vector2(foe.facing * 85, 0), away, flight, "chef")
 		NightStallView.draw(canvas, anchor, foe.facing, foe.pose, foe._pose_time, 0.0, away * tilt * 1.46)
 		return
 	if StationCartView.applies(stop, foe.kind):
@@ -734,6 +740,15 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
+		if burst.get("clockwork", false):
+			var progress: float = burst.age / burst.duration
+			var tint := Color("ffb9a2") if burst.broken else Color("b3e6ed")
+			tint.a = 1.0 - smoothstep(0.25, 1.0, progress)
+			var pos: Vector2 = feet - Vector2(left, 0)
+			if burst.broken:
+				pos.x += progress * 14.0
+			OldCityView.clockwork(canvas, pos, 7 if burst.broken else 0, false, tint)
+			continue
 		if burst.get("station_loader", false):
 			_draw_loader_fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))
 			continue

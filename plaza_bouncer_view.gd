@@ -12,39 +12,8 @@ const WALK := [4, 5, 6, 5]
 const WALK_START := 0.25
 
 
-class Entry:
-	var start: Vector2
-	var arrival: float
-
-	func _init(pos: Vector2, time: float) -> void:
-		start = pos
-		arrival = time
-
-
-# Track simultaneous arrivals independently without retaining defeated fighters.
-var _entries: Dictionary[int, Entry] = {}
-
-
 static func applies(stop: int, kind: int, style: String) -> bool:
 	return stop == 1 and kind == 1 and style == "melee"
-
-
-func entry_age(foe: Combat.Fighter, time: float) -> float:
-	var id := foe.get_instance_id()
-	if not _entries.has(id):
-		for previous in _entries.keys():
-			if not is_instance_id_valid(previous):
-				_entries.erase(previous)
-		_entries[id] = Entry.new(foe.pos, time)
-	var entry := _entries[id]
-	if foe.pose not in ["idle", "walk"] or foe.hp < foe.max_hp:
-		entry.arrival = time - 1.0
-	return time - entry.arrival
-
-
-func entry_offset(foe: Combat.Fighter, age: float) -> Vector2:
-	var start := _entries[foe.get_instance_id()].start
-	return (start - foe.pos) * (1.0 - smoothstep(WALK_START, 0.40, age))
 
 
 static func _body(canvas: CanvasItem, feet: Vector2, facing: int, frame: int, tint: Color) -> void:
@@ -54,7 +23,7 @@ static func _body(canvas: CanvasItem, feet: Vector2, facing: int, frame: int, ti
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, age: float) -> void:
+static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
 	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
 	canvas.draw_circle(Vector2.ZERO, 55.0, Color("15112699"))
 	var frame := 2
@@ -62,6 +31,9 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	var fx := -1
 	var socket := Vector2.ZERO
 	match foe.pose:
+		"entry":
+			var age := WALK_START - foe._pose_time
+			frame = 0 if age < 0.10 else (1 if age < 0.18 else 2)
 		"warn":
 			frame = 7
 			socket = Vector2(11, -148)
@@ -74,15 +46,10 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		"hurt":
 			frame = 10
 			tint = Color("ffb9a2")
-		"walk", "idle":
-			if age < 0.18:
-				frame = 0 if age < 0.10 else 1
-			elif age < WALK_START:
-				frame = 2
-			elif foe.pose == "walk":
-				frame = WALK[posmod(floori(time * 9.0), 4)]
-			elif foe._recovery > 0.48 or fposmod(time, 1.6) > 1.1:
-				frame = 3
+		"walk":
+			frame = WALK[posmod(floori(time * 9.0), 4)]
+		"idle":
+			frame = 3 if (foe._recovery > 0.48 or fposmod(time, 1.6) > 1.1) else 2
 	_body(canvas, feet, foe.facing, frame, tint)
 	if fx >= 0:
 		BossVfx.draw(canvas, HumanFx.SHEET, feet + socket * Vector2(foe.facing, 1), fx, foe.facing)

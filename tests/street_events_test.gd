@@ -8,6 +8,7 @@ var failures := 0
 
 func _initialize() -> void:
 	_plaza()
+	_plaza_throw_token()
 	_night()
 	_clock()
 	_avoid_quake()
@@ -62,6 +63,41 @@ func _plaza() -> void:
 	_expect(events.discovery == "阿凱的最高分" and events.hint.contains("99900"), "read high score")
 
 
+func _plaza_throw_token() -> void:
+	var game := _wave(1, 2)
+	game.hero.pos = game.cargo_pos - Vector2(70, 0)
+	var foe := game.enemies[0]
+	foe.pos = game.hero.pos + Vector2(55, 0)
+	var controls := Combat.Controls.new()
+	controls.grab_pressed = true
+	game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+	_expect(game.grabbed == foe, "grab light foe beside arcade box")
+	game.cargo_pos = game.hero.pos + Vector2(198, 0)
+	controls.grab_pressed = true
+	game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+	_tick(game, 30)
+	var events := game.street_events
+	_expect(game.cargo_pos == Vector2.ZERO and events.pickup != Vector2.ZERO, "throwing foe into box also drops token")
+	game.hero.pos = events.pickup
+	_tick(game)
+	_expect(events.pickup == Vector2.ZERO, "thrown-box token can be picked up")
+	game.station.active = false
+	game.station.cleared = 3
+	_tick(game)
+	game.hero.pos = events.destination
+	_tick(game)
+	_expect(events.discovery == "阿凱的最高分", "thrown-box token completes arcade discovery")
+
+	var miss := _wave(1, 2)
+	miss.cargo_pos.x = miss.station.enemy_right - 30
+	miss.hero.pos.x = miss.cargo_pos.x - 60
+	miss.enemies[0].pos.y = 530
+	controls.grab_pressed = true
+	miss.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+	_tick(miss, 10)
+	_expect(miss.cargo_pos == Vector2.ZERO and miss.street_events.pickup == Vector2.ZERO, "wall break without target drops no token")
+
+
 func _night() -> void:
 	var game := _wave(4, 4)
 	var events := game.street_events
@@ -93,12 +129,23 @@ func _clock() -> void:
 	_tick(game, 60)
 	_expect(events.since_bell >= 0 and not game.station.projectiles.is_empty(), "quake follows bell")
 	game.hero.pos = events.puppet - Vector2(80, 0)
+	game.hero.invuln = 5.0
 	var cash := game.cash
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(events.puppet != Vector2.ZERO and events.puppet_hit and events.puppet_hurt > 0.0,
+		"non-lethal hit triggers puppet hit feedback")
+	_tick(game, 1)
+	_expect(not events.puppet_hit, "puppet_hit resets on the following step")
+	for frame in 25:
+		if game.can_attack():
+			break
+		_tick(game, 1)
 	game.step(FRAME, Vector2.ZERO, false, true, false)
-	_expect(events.puppet == Vector2.ZERO and game.cash == cash and game.enemies_defeated == 0,
-		"kick breaks clock without bounty")
+	_expect(events.puppet == Vector2.ZERO and events.puppet_hit and events.puppet_broken and events.puppet_stop_pos != Vector2.ZERO
+		and game.cash == cash and game.enemies_defeated == 0,
+		"kick breaks clock with exit position and without bounty")
 	_tick(game, 5)
-	_expect(events.puppet == Vector2.ZERO, "clock stays broken until next encounter")
+	_expect(events.puppet == Vector2.ZERO and not events.puppet_broken, "clock stays broken until next encounter")
 
 
 func _performance() -> void:
@@ -180,7 +227,8 @@ func _last_bell() -> void:
 	game.hero.pos = foe.pos - Vector2(80, 0)
 	game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
 	_expect(game.state == "clear" and game.street_events.bell and game.street_events.puppet == Vector2.ZERO
-		and game.station.projectiles.is_empty(), "defeat ends the attack and plays the last bell")
+		and game.street_events.puppet_stop_pos != Vector2.ZERO and not game.street_events.puppet_broken
+		and game.station.projectiles.is_empty(), "defeat ends the attack, records exit pos, and plays the last bell")
 	var health := game.hero.hp
 	_tick(game, 45)
 	_expect(not game.street_events.bell and game.hero.hp == health, "no lingering quake or bell")

@@ -119,7 +119,7 @@ static func _draw_port_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Figh
 		feet - Vector2(0, foe.height), foe.facing)
 
 
-static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1, entry_age := 1.0) -> void:
+static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float, stop := -1) -> void:
 	if foe.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
 		_draw_port_enemy(canvas, feet, foe, time)
 		return
@@ -145,7 +145,7 @@ static func draw_enemy(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, t
 		PlazaKingpinView.draw(canvas, feet, foe, time)
 		return
 	if PlazaBouncerView.applies(stop, foe.kind, foe._style):
-		PlazaBouncerView.draw(canvas, feet, foe, time, entry_age)
+		PlazaBouncerView.draw(canvas, feet, foe, time)
 		return
 	if PlazaDancerView.applies(stop, foe.kind, foe._style):
 		PlazaDancerView.draw(canvas, feet, foe, time)

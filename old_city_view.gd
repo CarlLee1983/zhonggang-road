@@ -206,10 +206,19 @@ static func guardian(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, tim
 		var brake := foe.street_move == "brake" and foe.pose == "idle"
 		var driver := feet - Vector2(foe.facing * 85, 0)
 		var cel := 5 if pushing else (3 if foe.pose in ["warn", "canopy"] else 0)
+		var angle := -0.18 * foe.facing if brake else 0.0
+		var tint := Color.WHITE
 		if foe.pose == "charge":
 			cel = 4
-		_body(canvas, driver, foe.facing, "chef", cel, -0.18 * foe.facing if brake else 0.0)
-		preload("res://night_stall_view.gd").draw(canvas, feet, foe.facing, "walk" if pushing else foe.pose,
+		elif foe.pose == "walk":
+			cel = [0, 1, 0, 7][floori(time * 12) % 4]
+		elif foe.pose == "hurt":
+			cel = 7
+			angle = -0.18 * foe.facing
+			tint = Color("ffb9a2")
+		_body(canvas, driver, foe.facing, "chef", cel, angle, tint)
+		var cart_pose := "walk" if foe.pose == "charge" else ("idle" if pushing else foe.pose)
+		preload("res://night_stall_view.gd").draw(canvas, feet, foe.facing, cart_pose,
 				foe._pose_time, time, (0.12 if pushing else (-0.17 if brake else 0.0)) * foe.facing)
 		return
 	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
@@ -235,10 +244,10 @@ static func guardian(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, tim
 	_body(canvas, feet, foe.facing, foe.old_city, frame, 0, Color("ffb9a2") if foe.pose == "hurt" else Color.WHITE)
 
 
-static func clockwork(canvas: CanvasItem, feet: Vector2, frame: int, bow: bool) -> void:
+static func clockwork(canvas: CanvasItem, feet: Vector2, frame: int, bow: bool, tint := Color("b3e6ed")) -> void:
 	var source := Rect2(Vector2(frame % 4, floori(frame / 4.0)) * CELL, CELL)
 	canvas.draw_set_transform(feet.round(), -0.32 if bow else 0.0, Vector2(-0.7, 0.7))
-	canvas.draw_texture_rect_region(SHEETS.general, Rect2(Vector2(-128, -208), CELL), source, Color("b3e6ed"))
+	canvas.draw_texture_rect_region(SHEETS.general, Rect2(Vector2(-128, -208), CELL), source, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

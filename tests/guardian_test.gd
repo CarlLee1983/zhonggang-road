@@ -126,11 +126,13 @@ func _test_fall(stage: int) -> void:
 		_tick(game)
 	game.hero.pos = Vector2(game.station.exit_x, 600)
 	foe.pos = game.hero.pos + Vector2(75, 0)
+	var expected_fall := Station.STALL_GUARDIAN_FALL_TIME if stage == 4 else Station.GUARDIAN_FALL_TIME
 	for frame in 30:
 		game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
 		if game.state == "clear":
 			break
-	_expect(game.state == "clear", "The guardian settles on the last hit at stop %d" % stage)
+	_expect(game.state == "clear" and is_equal_approx(game.station.porter_fall, expected_fall - FRAME),
+		"The guardian settles on the last hit at stop %d with %.2fs fall lock" % [stage, expected_fall])
 	for frame in 40:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 	_expect(game.stage == stage, "The guardian must land before the exit opens")

@@ -30,7 +30,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	match foe.pose:
 		"idle", "walk":
 			# Walking can resume on the first tick after the slide.
-			if foe._recovery > float(Combat.street_attack("dash").rest) - 0.36:
+			if foe.pose == "idle" and foe._recovery > float(Combat.street_attack("dash").rest) - 0.36:
 				frame = 9
 			elif foe.pose == "walk":
 				frame = WALK[posmod(floori(time * 12.0), 4)]

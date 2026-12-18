@@ -10,6 +10,10 @@ var calling := false
 var call_number := false
 var puppet := Vector2.ZERO
 var puppet_hp := 0
+var puppet_hurt := 0.0
+var puppet_hit := false
+var puppet_broken := false
+var puppet_stop_pos := Vector2.ZERO
 var raising := false
 var bell := false
 var since_bell := -1.0
@@ -23,7 +27,14 @@ var _clock_wave := -1
 var _bandages_out := false
 
 
+func begin_frame() -> void:
+	puppet_hit = false
+	puppet_broken = false
+	puppet_stop_pos = Vector2.ZERO
+
+
 func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> void:
+	puppet_hurt = maxf(0.0, puppet_hurt - dt)
 	call_number = false
 	calling = false
 	bell = false
@@ -38,6 +49,8 @@ func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> v
 			if street.cleared == 12 and _clock_wave != 12:
 				bell = true
 				_clock_wave = 12
+				if puppet != Vector2.ZERO:
+					puppet_stop_pos = puppet
 			_stop_clock()
 			return
 	if street.stage == 4 and (street.cleared > 6 or (street.cleared == 6 and street.active)):
@@ -148,8 +161,12 @@ func summon(street: Station, feet: Vector2) -> void:
 func hit(damage: int) -> void:
 	if puppet_hp <= 0:
 		return
+	puppet_hit = true
+	puppet_hurt = 0.16
 	puppet_hp -= damage
 	if puppet_hp <= 0:
+		puppet_broken = true
+		puppet_stop_pos = puppet
 		_stop_clock()
 
 

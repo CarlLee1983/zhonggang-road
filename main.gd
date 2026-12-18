@@ -1055,7 +1055,18 @@ func _play_frame(dt: float) -> void:
 				sound.cue("station_defeat")
 			station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite,
 					stage, game._street_roll, targets[i].old_city, targets[i].porter,
-					0.0 if collision_directions.has(targets[i]) else contact_delay, targets[i].guardian)
+					0.0 if collision_directions.has(targets[i]) else contact_delay, targets[i].guardian, targets[i].facing)
+	if room < 0 and game.street_events != null:
+		if game.street_events.puppet_hit:
+			if not hit_shown and team_before < 0.0 and super_before < 0.0:
+				var puppet_pos := game.street_events.puppet if game.street_events.puppet != Vector2.ZERO else game.street_events.puppet_stop_pos
+				_hit(null, "kick" if game.hero.pose == "kick" else "punch", dt, puppet_pos - Vector2(0, 72))
+				hit_shown = true
+			hit_stop = maxf(hit_stop, 0.04)
+		if game.street_events.puppet_stop_pos != Vector2.ZERO:
+			station_view.puppet_exit(game.street_events.puppet_stop_pos, game.street_events.puppet_broken)
+			if game.street_events.puppet_broken:
+				sound.cue("station_defeat")
 	if game.hero.hp < hp:
 		_kick_landed = false
 		if game.guard_flash <= 0.0:
@@ -1664,16 +1675,20 @@ func _add_allies(actors: Array, behind_boss: bool) -> void:
 			actors.append(player)
 
 
+func _actor_rank(actor) -> int:
+	if actor is BaseballView.Player:
+		return 0
+	if actor is Dictionary:
+		return 1 if actor.has("prop") else 3
+	if actor is Combat.Fighter and actor == game.hero:
+		return 4
+	return 2
+
+
 func _actor_before(a, b) -> bool:
 	if a.pos.y != b.pos.y:
 		return a.pos.y < b.pos.y
-	if a is BaseballView.Player or b is BaseballView.Player:
-		return a is BaseballView.Player and not b is BaseballView.Player
-	if a is Combat.Fighter and a == game.hero:
-		return false
-	if b is Combat.Fighter and b == game.hero:
-		return true
-	return a is Combat.Fighter and b is Dictionary
+	return _actor_rank(a) < _actor_rank(b)
 
 
 func _draw_river_bench(left: float) -> void:
@@ -1788,24 +1803,20 @@ func _draw_game() -> void:
 	if game.traffic != null:
 		actors.append_array(game.traffic.cars)
 	if game.station != null:
-		const Cels = preload("res://station_cels.gd")
 		for bag in game.remaining_luggage():
-			var feet := bag - offset
-			var id := Combat.LUGGAGE.find(bag)
-			Cels.shadow(self, feet, Cels.SHADOW[id], 0.55)
-			Cels.bag(self, feet, id)
-			_label("行李", feet - Vector2(18, Cels.BAG_HEIGHT[id] + 9), 18, MINT)
+			actors.append({"pos": bag, "prop": "luggage", "id": Combat.LUGGAGE.find(bag)})
 		if game.stage == 0:
 			station_view.draw_pickup(self, offset.x, game.hero.pos.x)
 		if game.stage in [1, 4, Station.MUSEUM_PLAZA_STOP]:
 			_draw_street_event(offset)
+			if game.stage == Station.MUSEUM_PLAZA_STOP and game.street_events.puppet != Vector2.ZERO:
+				actors.append({"pos": game.street_events.puppet, "prop": "puppet"})
 		if game.noodle_alley != Vector2.ZERO:
 			_draw_noodle_alley(game.noodle_alley - offset)
 		if game.cargo_pos != Vector2.ZERO:
-			_throw_fx.pile(self, game.cargo_pos - offset, game.cargo_has_top, game.cargo_is_cart, game.cargo_direction,
-				_throw_fx.cart_bumped())
+			actors.append({"pos": game.cargo_pos, "prop": "cargo"})
 		if game.parcel_pos != Vector2.ZERO and game.parcel_direction == 0:
-			_throw_fx.parcel(self, game.parcel_pos - offset)
+			actors.append({"pos": game.parcel_pos, "prop": "parcel"})
 		station_view.draw_effects(self, offset.x, game.station.phone_phase != "")
 		if game.station.jelly_box != Vector2.ZERO:
 			var box := game.station.jelly_box - offset
@@ -1849,6 +1860,23 @@ func _draw_game() -> void:
 				_label("!", feet - Vector2(6, 190 if actor.actor == 3 else 155), 38, GOLD)
 			continue
 		if actor is Dictionary:
+			if actor.has("prop"):
+				match actor.prop:
+					"luggage":
+						const Cels = preload("res://station_cels.gd")
+						var feet: Vector2 = actor.pos - offset
+						var id: int = actor.id
+						Cels.shadow(self, feet, Cels.SHADOW[id], 0.55)
+						Cels.bag(self, feet, id)
+						_label("行李", feet - Vector2(18, Cels.BAG_HEIGHT[id] + 9), 18, MINT)
+					"puppet":
+						_draw_clockwork_puppet(offset)
+					"cargo":
+						_throw_fx.pile(self, game.cargo_pos - offset, game.cargo_has_top, game.cargo_is_cart, game.cargo_direction,
+							_throw_fx.cart_bumped())
+					"parcel":
+						_throw_fx.parcel(self, game.parcel_pos - offset)
+				continue
 			if actor.get("book", false):
 				station_view.book(self, actor.pos - offset, actor.direction, actor.remaining)
 				continue
@@ -1878,12 +1906,17 @@ func _draw_game() -> void:
 			station_view.knockdown(self, fighter, feet, flight, away, game.stage, game._street_roll)
 			continue
 		if fighter.guardian:
-			StationView.OldCityView.guardian(self, fighter.pos - offset, fighter, elapsed)
+			var feet := fighter.pos - offset
+			StationView.OldCityView.guardian(self, feet, fighter, elapsed)
+			if fighter.has_armor() and fighter.pose != "entry":
+				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			continue
 		if fighter.kind >= Station.CART_KIND:
 			var feet := fighter.pos - offset
 			if fighter.porter:
 				StationView.StationPorterView.draw(self, feet, fighter, elapsed)
+				if fighter.has_armor() and fighter.pose != "entry":
+					StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 				continue
 			var speaker := StationView.PlazaSpeakerView.applies(game.stage, fighter.kind, fighter._style)
 			if speaker:
@@ -1934,11 +1967,7 @@ func _draw_game() -> void:
 			elif StationView.PlazaHeavyView.applies(game.stage, fighter.kind, fighter._style):
 				StationView.PlazaHeavyView.draw(self, feet, fighter, elapsed)
 			else:
-				var entry_age := 1.0
-				if StationView.PlazaBouncerView.applies(game.stage, fighter.kind, fighter._style):
-					entry_age = station_view.plaza_bouncer.entry_age(fighter, elapsed)
-					feet += station_view.plaza_bouncer.entry_offset(fighter, entry_age)
-				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed, game.stage, entry_age)
+				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed, game.stage)
 			if fighter.has_armor():
 				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			if StationView.PlazaKingpinView.applies(game.stage, fighter.kind, fighter._style):
@@ -2064,21 +2093,27 @@ func _draw_street_event(offset: Vector2) -> void:
 		var name_tag: String = {1: "老機台", 4: "櫃台", 28: "展示窗"}[game.stage]
 		_label(name_tag, event.destination - offset - Vector2(name_tag.length() * 10, 26),
 				20, GOLD if sin(elapsed * 6) > 0 else MINT)
-	if event.puppet != Vector2.ZERO:
-		var show := event.puppet_hp == 0
-		var feet := event.puppet - offset
-		if show:
-			feet.x += 118
-		var bow := show and event.performance == 3
-		var frame := 3 if event.raising else (5 if bow or (event.since_bell >= 0 and event.since_bell < 0.3) else 0)
-		StationView.OldCityView.clockwork(self, feet, frame, bow)
-		var tag := "報時木人"
-		if show:
-			tag = "行禮" if bow else "%d / 3" % event.performance
-		else:
-			draw_rect(Rect2(feet.x - 36, feet.y - 142, 72, 8), INK)
-			draw_rect(Rect2(feet.x - 34, feet.y - 140, 68.0 * event.puppet_hp / 24, 4), GOLD)
-		_label(tag, feet - Vector2(36, 150), 18, MINT if show else GOLD)
+
+
+func _draw_clockwork_puppet(offset: Vector2) -> void:
+	var event := game.street_events
+	var show := event.puppet_hp == 0
+	var feet := event.puppet - offset
+	if show:
+		feet.x += 118
+	elif event.puppet_hurt > 0.0:
+		feet.x += roundf(sin(event.puppet_hurt * 90.0) * 4.0)
+	var bow := show and event.performance == 3
+	var frame := 3 if event.raising else (5 if bow or (event.since_bell >= 0 and event.since_bell < 0.3) else 0)
+	var tint := Color("ffb9a2") if event.puppet_hurt > 0.0 else Color("b3e6ed")
+	StationView.OldCityView.clockwork(self, feet, frame, bow, tint)
+	var tag := "報時木人"
+	if show:
+		tag = "行禮" if bow else "%d / 3" % event.performance
+	else:
+		draw_rect(Rect2(feet.x - 36, feet.y - 142, 72, 8), INK)
+		draw_rect(Rect2(feet.x - 34, feet.y - 140, 68.0 * event.puppet_hp / 24, 4), GOLD)
+	_label(tag, feet - Vector2(36, 150), 18, MINT if show else GOLD)
 
 
 func _draw_noodle_alley(feet: Vector2) -> void:

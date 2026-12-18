@@ -62,10 +62,10 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		"idle", "walk":
 			# The punch timer includes its 0.22 s contact pose. Dash cooldown begins at the stop.
 			var elapsed := float(move.get("rest", 0.95)) - foe._recovery
-			if id == 15 and elapsed < BRAKE_TIME:
+			if foe.pose == "idle" and id == 15 and elapsed < BRAKE_TIME:
 				frame = 9
 				_brake(canvas, feet, foe.facing, elapsed / BRAKE_TIME)
-			elif id != 15 and elapsed < 0.52:
+			elif foe.pose == "idle" and id != 15 and elapsed < 0.52:
 				frame = 9
 			elif foe.pose == "walk":
 				frame = WALK[posmod(floori(time * 12.0), 4)]

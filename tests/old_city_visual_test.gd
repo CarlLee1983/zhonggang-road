@@ -32,6 +32,7 @@ func _run() -> void:
 	for id: String in CASES:
 		await _check_actor(id)
 	await _check_bouncers()
+	await _check_old_city_polish()
 	await _check_porter()
 	await _check_guardians()
 	await _check_events()
@@ -96,11 +97,11 @@ func _image(label := "") -> Image:
 	return image
 
 
-func _check_frame(image: Image, foe: Combat.Fighter, frame: int, feet := FEET, sheet := "") -> void:
+func _check_frame(image: Image, foe: Combat.Fighter, frame: int, feet := FEET, sheet := "", tint := Color.WHITE) -> void:
 	if sheet.is_empty():
 		sheet = "station_driver" if foe.old_city == "driver" else foe.old_city
 	var texture: Texture2D = load("res://assets/characters/%s.png" % sheet)
-	var height := 192 if sheet in ["station_driver", "plaza_bouncer"] else 208
+	var height := 192 if sheet in ["station_driver", "plaza_bouncer", "plaza_kingpin"] else 208
 	var region := Rect2i(frame % 4 * 256, floori(frame / 4.0) * height, 256, height)
 	var expected := texture.get_image().get_region(region)
 	if foe.facing < 0:
@@ -112,6 +113,7 @@ func _check_frame(image: Image, foe: Combat.Fighter, frame: int, feet := FEET, s
 			var pixel := expected.get_pixel(x, y)
 			if pixel.a < 0.98:
 				continue
+			pixel *= tint
 			samples += 1
 			var actual := image.get_pixel(feet.x + x - 128, feet.y + y - height)
 			if abs(pixel.r8 - actual.r8) + abs(pixel.g8 - actual.g8) + abs(pixel.b8 - actual.b8) <= 12:
@@ -122,29 +124,262 @@ func _check_frame(image: Image, foe: Combat.Fighter, frame: int, feet := FEET, s
 
 
 func _check_bouncers() -> void:
+	const FRAME := 1.0 / 60.0
 	var game := Combat.new()
 	scene.game = game
 	game.started = true
 	game.stage = 1
-	game.station = Station.new(1, 0)
-	game.station.cleared = 1
-	game.station.active = true
 	game._street_roll = 0
-	scene.camera_x = 0
-	game.hero.pos = Vector2(230, 600)
-	for x in [630, 1040]:
-		var foe := Combat.Fighter.new(Vector2(x, 600), 58, 1, -1, "melee")
-		foe.pose = "walk"
-		game.enemies.append(foe)
-	# Even while combat advances, the seat stays put until each man lifts it.
-	for sample in [[0.0, 0], [0.12, 1], [0.20, 2], [0.50, 4], [0.60, 5], [0.70, 6]]:
-		scene.elapsed = sample[0]
-		for i in 2:
-			game.enemies[i].pos.x = 630 + 410 * i - roundf(scene.elapsed * 120)
+	game._load_encounter()
+	scene._reset_presentation()
+	scene.wait_for_release = false
+	game.station.cleared = 1
+	game.hero.pos.x = game.station.waves[1].at
+	game.hero.invuln = 20.0
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	game.cargo_pos = Vector2.ZERO
+	scene.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
+	var foe0 := game.enemies[0]
+	var start0 := foe0.pos
+	if foe0.pose != "entry":
+		failures += 1
+		printerr("First plaza bouncer must start in entry pose")
+		return
+	var offset := Vector2i(int(roundf(scene.camera_x)), 0)
+	for sample in [[0, 0], [7, 1], [12, 2]]:
+		while sample[0] > 0 and roundi(scene.elapsed * 60.0) < sample[0]:
+			game.step(FRAME, Vector2.ZERO, false, false, false, scene.camera_x)
+			scene.elapsed += FRAME
+		if foe0.pos != start0:
+			failures += 1
+			printerr("Bouncer 0 must stay put while rising from chair")
 		var image := await _image("chairs-" + str(sample[1]))
-		for i in 2:
-			var feet := Vector2i(630 + 410 * i, 600) if sample[1] <= 2 else Vector2i(game.enemies[i].pos)
-			_check_frame(image, game.enemies[i], sample[1], feet, "plaza_bouncer")
+		_check_frame(image, foe0, sample[1], Vector2i(foe0.pos.round()) - offset, "plaza_bouncer")
+	for tick in 18:
+		game.step(FRAME, Vector2.ZERO, false, false, false, scene.camera_x)
+		scene.elapsed += FRAME
+	if foe0.pose != "walk" or foe0.pos == start0:
+		failures += 1
+		printerr("Bouncer 0 must transition to walking after rising")
+	var walk_frame: int = preload("res://plaza_bouncer_view.gd").WALK[posmod(floori(scene.elapsed * 9.0), 4)]
+	_check_frame(await _image("chairs-walk"), foe0, walk_frame, Vector2i(foe0.pos.round()) - offset, "plaza_bouncer")
+	for tick in 60:
+		game.step(FRAME, Vector2.ZERO, false, false, false, scene.camera_x)
+		scene.elapsed += FRAME
+		if game.enemies.size() >= 2:
+			break
+	if game.enemies.size() < 2 or game.enemies[1].pose != "entry":
+		failures += 1
+		printerr("Second bouncer must enter independently in entry pose")
+		return
+	var foe1 := game.enemies[1]
+	var start1 := foe1.pos
+	for tick in 7:
+		game.step(FRAME, Vector2.ZERO, false, false, false, scene.camera_x)
+		scene.elapsed += FRAME
+	if foe1.pos != start1:
+		failures += 1
+		printerr("Bouncer 1 must stay put while rising from chair")
+	var pair_img := await _image("chairs-second")
+	_check_frame(pair_img, foe1, 1, Vector2i(foe1.pos.round()) - offset, "plaza_bouncer")
+	var walk0: int = preload("res://plaza_bouncer_view.gd").WALK[posmod(floori(scene.elapsed * 9.0), 4)]
+	_check_frame(pair_img, foe0, walk0, Vector2i(foe0.pos.round()) - offset, "plaza_bouncer")
+	# Interrupting a bouncer mid-entry switches immediately to hurt at his actual position.
+	game.hero.pos = foe1.pos - Vector2(70, 0)
+	game.hero.facing = 1
+	game.step(FRAME, Vector2.ZERO, true, false, false, scene.camera_x)
+	scene.elapsed += FRAME
+	if foe1.pose != "hurt" or absf(foe1.pos.x - start1.x) > 12.0:
+		failures += 1
+		printerr("Interrupting bouncer entry must hurt in place without teleporting")
+	_check_frame(await _image("chairs-interrupt"), foe1, 10, Vector2i(foe1.pos.round()) - offset, "plaza_bouncer", Color("ffb9a2"))
+	# Verify tell, strike, and recovery poses.
+	foe0.pose = "warn"
+	foe0.street_move = "melee"
+	foe0._pose_time = 0.2
+	_check_frame(await _image("chairs-warn"), foe0, 7, Vector2i(foe0.pos.round()) - offset, "plaza_bouncer")
+	foe0.pose = "punch"
+	foe0._pose_time = 0.18
+	_check_frame(await _image("chairs-punch"), foe0, 8, Vector2i(foe0.pos.round()) - offset, "plaza_bouncer")
+	foe0.pose = "idle"
+	foe0._recovery = 0.6
+	_check_frame(await _image("chairs-recover"), foe0, 3, Vector2i(foe0.pos.round()) - offset, "plaza_bouncer")
+	scene._reset_presentation()
+
+
+func _check_old_city_polish() -> void:
+	# 1. Kingpin does not freeze on frame 0 when newly visible while walking.
+	var game := Combat.new()
+	scene.game = game
+	scene.camera_x = 0.0
+	game.started = true
+	game.stage = 1
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.active = true
+	var kingpin := Combat.Fighter.new(Vector2(FEET), 180, 2, -1, "kingpin")
+	kingpin.pose = "walk"
+	kingpin._visible_time = 0.05
+	game.enemies.append(kingpin)
+	scene.elapsed = 0.15
+	var kingpin_walk: int = preload("res://plaza_kingpin_view.gd").WALK[posmod(floori(scene.elapsed * 8.0), 4)]
+	_check_frame(await _image("kingpin-walk"), kingpin, kingpin_walk, FEET, "plaza_kingpin")
+
+	# 2. Station driver does not play dash brake immediately on spawn when street_move is empty.
+	game = Combat.new()
+	scene.game = game
+	scene.camera_x = 0.0
+	game.started = true
+	game.stage = 0
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.active = true
+	var driver := Combat.Fighter.new(Vector2(FEET), 108, 1, -1, "dash")
+	driver.pose = "walk"
+	driver._recovery = 1.1
+	driver.street_move = ""
+	game.enemies.append(driver)
+	scene.elapsed = 0.10
+	var driver_walk := 4 + posmod(floori(scene.elapsed * 12.0), 4)
+	_check_frame(await _image("driver-walk"), driver, driver_walk, FEET, "station_driver")
+
+	# 3. Night stall guardian: walk, hurt, stationary wheel on cart warn, knocked_down chef, rear defeat origin.
+	game = Combat.new()
+	scene.game = game
+	scene.camera_x = 0.0
+	game.started = true
+	game.stage = 4
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.cleared = 11
+	game.station.active = true
+	var stall := Combat.Fighter.new(Vector2(FEET), 320, Station.STALL_KIND, -1, "stall")
+	stall.guardian = true
+	game.enemies.append(stall)
+	var chef_area := Rect2i(FEET.x + 85 - 50, FEET.y - 160, 100, 160)
+	var wheel_area := Rect2i(FEET.x - 40, FEET.y - 45, 80, 45)
+	stall.pose = "walk"
+	scene.elapsed = 0.0
+	var walk_a := (await _image()).get_region(chef_area)
+	scene.elapsed = 0.10
+	var walk_b := (await _image()).get_region(chef_area)
+	if walk_a.get_data() == walk_b.get_data():
+		failures += 1
+		printerr("Night stall guardian chef must animate while walking")
+	stall.pose = "idle"
+	var stall_idle := (await _image()).get_region(chef_area)
+	stall.pose = "hurt"
+	var stall_hurt := (await _image()).get_region(chef_area)
+	if stall_idle.get_data() == stall_hurt.get_data():
+		failures += 1
+		printerr("Night stall guardian chef must show hurt pose")
+	stall.pose = "warn"
+	stall.street_move = "cart"
+	stall._pose_time = 0.3
+	scene.elapsed = 0.0
+	var warn_wheel_a := (await _image()).get_region(wheel_area)
+	scene.elapsed = 0.12
+	var warn_wheel_b := (await _image()).get_region(wheel_area)
+	if warn_wheel_a.get_data() != warn_wheel_b.get_data():
+		failures += 1
+		printerr("Night stall cart wheel must not spin during windup")
+	stall.pose = "knocked_down"
+	stall._pose_time = 0.25
+	var down_img := await _image()
+	stall.guardian = false
+	var down_no_chef := await _image()
+	if down_img.get_region(chef_area).get_data() == down_no_chef.get_region(chef_area).get_data():
+		failures += 1
+		printerr("Night stall guardian must keep driver visible during knockdown")
+	game.enemies.clear()
+	scene.station_view.defeat(Vector2(FEET), Station.STALL_KIND, -1, "", false, 4, 0, "", false, 0.0, true, -1)
+	scene.station_view.tick(0.01)
+	var rear_defeat := await _image()
+	scene.station_view.reset()
+	var empty_scene := await _image()
+	if rear_defeat.get_region(chef_area).get_data() == empty_scene.get_region(chef_area).get_data():
+		failures += 1
+		printerr("Night stall guardian rear defeat must start at driver's side behind cart")
+
+	# 4. Y-axis sorting for cargo and clockwork puppet + puppet hurt tint + guardian armor sparks.
+	game = Combat.new()
+	scene.game = game
+	scene.camera_x = 0.0
+	game.started = true
+	game.stage = 1
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.active = true
+	game.cargo_pos = Vector2(FEET)
+	game.cargo_has_top = true
+	var mover := Combat.Fighter.new(Vector2(FEET.x, 565), 74, 2, -1, "heavy")
+	game.enemies.append(mover)
+	var box_region := Rect2i(FEET.x - 45, FEET.y - 75, 90, 75)
+	var behind_box := (await _image()).get_region(box_region)
+	mover.pos.y = 635
+	var front_box := (await _image()).get_region(box_region)
+	if behind_box.get_data() == front_box.get_data():
+		failures += 1
+		printerr("Cargo box must sort by Y against fighters")
+
+	game.cargo_pos = Vector2.ZERO
+	game.stage = Station.MUSEUM_PLAZA_STOP
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.active = true
+	game.street_events.puppet = Vector2(FEET)
+	game.street_events.puppet_hp = 24
+	mover.pos = Vector2(FEET.x, 565)
+	game.enemies.append(mover)
+	var puppet_region := Rect2i(FEET.x - 50, FEET.y - 135, 100, 135)
+	var behind_puppet := (await _image()).get_region(puppet_region)
+	mover.pos.y = 635
+	var front_puppet := (await _image()).get_region(puppet_region)
+	if behind_puppet.get_data() == front_puppet.get_data():
+		failures += 1
+		printerr("Clockwork puppet must sort by Y against fighters")
+	game.enemies.clear()
+	var calm_puppet := (await _image()).get_region(puppet_region)
+	game.street_events.puppet_hurt = 0.16
+	var hurt_puppet := (await _image()).get_region(puppet_region)
+	if calm_puppet.get_data() == hurt_puppet.get_data():
+		failures += 1
+		printerr("Clockwork puppet must react visually when hurt")
+
+	game = Combat.new()
+	scene.game = game
+	scene.camera_x = 0.0
+	game.started = true
+	game.stage = 1
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.cleared = 11
+	game.station.active = true
+	var boss := Combat.Fighter.new(Vector2(FEET), 300, 1, -1, "dash")
+	boss.old_city = "dancer"
+	boss.guardian = true
+	boss.pose = "entry"
+	game.enemies.append(boss)
+	var spark_region := Rect2i(FEET.x + 22 - 36, FEET.y - 80 - 36, 72, 72)
+	var entry_sparks := _blue_pixels((await _image()).get_region(spark_region))
+	boss.pose = "warn"
+	boss.street_move = "rhythm"
+	boss._pose_time = 0.24
+	var warn_sparks := _blue_pixels((await _image()).get_region(spark_region))
+	if warn_sparks <= entry_sparks + 20:
+		failures += 1
+		printerr("Guardian must show armor sparks during warn (%d vs %d)" % [warn_sparks, entry_sparks])
+	scene._reset_presentation()
+
+
+func _blue_pixels(img: Image) -> int:
+	var count := 0
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.b8 > c.r8 + 40 and c.g8 > 140:
+				count += 1
+	return count
 
 
 func _check_porter() -> void:

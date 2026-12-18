@@ -37,7 +37,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	var tint := Color.WHITE
 	match foe.pose:
 		"idle", "walk":
-			if foe._recovery > float(Combat.street_attack("pulse").rest) - 0.24:
+			if foe.pose == "idle" and foe._recovery > float(Combat.street_attack("pulse").rest) - 0.24:
 				frame = 9
 			elif foe.pose == "walk":
 				frame = 2 + posmod(floori(time * 10.0), 2)

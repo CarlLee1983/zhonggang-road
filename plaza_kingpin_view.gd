@@ -33,10 +33,8 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	var socket := Vector2.ZERO
 	match foe.pose:
 		"idle", "walk":
-			if foe._recovery > float(move.rest) - (0.31 if jab else 0.55):
+			if foe.pose == "idle" and foe._recovery > float(move.rest) - (0.31 if jab else 0.55):
 				frame = 9
-			elif foe._visible_time > 0.0 and foe._visible_time < 0.20 and foe.hp == foe.max_hp:
-				frame = 0
 			elif foe.pose == "walk":
 				frame = WALK[posmod(floori(time * 8.0), 4)]
 			else:

@@ -58,7 +58,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 		"idle", "walk":
 			# Punch recovery starts with the strike, dash recovery starts after the charge.
 			var recovery := 0.34 if foe._style == "dash" else 0.22 + 0.24
-			if foe._recovery > float(move.get("rest", 0.95)) - recovery:
+			if foe.pose == "idle" and foe._recovery > float(move.get("rest", 0.95)) - recovery:
 				frame = 9
 			elif foe.pose == "walk":
 				frame = WALK[posmod(floori(time * 12.0), 4)]

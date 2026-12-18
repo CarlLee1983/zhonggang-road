@@ -31,7 +31,7 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 	match foe.pose:
 		"idle", "walk":
 			# Recovery already ticks during the 0.22 s punch.
-			if foe._recovery > float(Combat.street_attack("heavy").rest) - 0.46:
+			if foe.pose == "idle" and foe._recovery > float(Combat.street_attack("heavy").rest) - 0.46:
 				frame = 9
 			elif foe.pose == "walk":
 				frame = WALK[posmod(floori(time * 7.5), 4)]
