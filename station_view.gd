@@ -93,7 +93,7 @@ func evade(feet: Vector2, direction: int) -> void:
 
 
 func puppet_exit(feet: Vector2, broken: bool) -> void:
-	bursts.append({"clockwork": true, "feet": feet, "broken": broken, "duration": 0.46, "age": 0.0})
+	bursts.append({"clockwork": true, "feet": feet, "direction": 1, "broken": broken, "duration": 0.46, "age": 0.0})
 
 
 func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool,
@@ -737,8 +737,6 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 			HeroView.draw_afterimage(canvas, tint)
 		canvas.draw_set_transform(Vector2.ZERO)
 	for burst: Dictionary in bursts:
-		var age: float = burst.age / BURST_LENGTH
-		var direction: int = burst.direction
 		var feet: Vector2 = burst.feet
 		if burst.get("clockwork", false):
 			var progress: float = burst.age / burst.duration
@@ -749,6 +747,8 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 				pos.x += progress * 14.0
 			OldCityView.clockwork(canvas, pos, 7 if burst.broken else 0, false, tint)
 			continue
+		var age: float = burst.age / BURST_LENGTH
+		var direction: int = burst.get("direction", 1)
 		if burst.get("station_loader", false):
 			_draw_loader_fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))
 			continue

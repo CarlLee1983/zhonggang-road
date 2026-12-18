@@ -643,3 +643,14 @@ func _check_events() -> void:
 		if before.get_data() == active.get_data() or active.get_data() == after.get_data() or before.get_data() == after.get_data():
 			failures += 1
 			printerr("Street event must be visible and change state at ", stage)
+		if stage == 28:
+			event.puppet = Vector2.ZERO
+			for broken in [true, false]:
+				scene.station_view.reset()
+				scene.station_view.puppet_exit(Vector2(FEET), broken)
+				scene.station_view.tick(0.1)
+				var fade := (await _image("28-exit-broken" if broken else "28-exit-calm")).get_region(area)
+				if fade.get_data() == before.get_data():
+					failures += 1
+					printerr("Clockwork exit fade must render when broken=", broken)
+			scene.station_view.reset()
