@@ -364,6 +364,7 @@ godot --mute-audio --script tests/scenery_test.gd
 godot --mute-audio --script tests/district_scenery_test.gd
 godot --mute-audio --script tests/throw_visual_test.gd
 godot --mute-audio --script tests/hero_visual_test.gd
+godot --mute-audio --script tests/crowd_visual_test.gd
 godot --mute-audio --script tests/special_charge_visual_test.gd
 godot --mute-audio --script tests/mob_visual_test.gd
 godot --mute-audio --script tests/boss_visual_test.gd

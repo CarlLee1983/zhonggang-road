@@ -170,6 +170,14 @@ class Silhouette:
 	var bounds: Rect2
 	var source: Rect2
 	var to_atlas: Transform2D
+	var placement: Transform2D
+	var destination: Rect2
+	var tint: Color
+
+	func draw_over_crowd(canvas: CanvasItem, overlap: float) -> void:
+		canvas.draw_set_transform_matrix(placement)
+		canvas.draw_texture_rect_region(texture, destination, source, Color(tint, 0.83 * overlap))
+		canvas.draw_set_transform(Vector2.ZERO)
 
 	func covers(point: Vector2) -> bool:
 		if not bounds.has_point(point):
@@ -708,17 +716,21 @@ static func _draw_frame(canvas: CanvasItem, frame: int, tint: Color,
 		var pose: Array = RUN_POSES[frame - RUN_FIRST]
 		var crop: Rect2 = pose[0]
 		var pivot: Vector2 = pose[1]
-		var scale := Vector2(SCALE, pose[2])
-		canvas.draw_texture_rect_region(RUN, Rect2((crop.position - pivot) * scale, crop.size * scale), crop, tint)
+		_draw_action(canvas, RUN, crop, pivot, SCALE, tint, silhouette, placement, pose[2])
 		return
 	_draw_action(canvas, ACTIONS, REGIONS[frame], PIVOTS[frame], SCALE, tint, silhouette, placement)
 
 
 static func _draw_action(canvas: CanvasItem, texture: Texture2D, crop: Rect2, pivot: Vector2,
-		scale: float, tint: Color, silhouette: Silhouette, placement: Transform2D) -> void:
-	canvas.draw_texture_rect_region(texture, Rect2((crop.position - pivot) * scale, crop.size * scale), crop, tint)
+		scale: float, tint: Color, silhouette: Silhouette, placement: Transform2D, scale_y := 0.0) -> void:
+	var size := Vector2(scale, scale_y if scale_y > 0.0 else scale)
+	var destination := Rect2((crop.position - pivot) * size, crop.size * size)
+	canvas.draw_texture_rect_region(texture, destination, crop, tint)
 	if silhouette != null:
-		var to_screen := placement.scaled_local(Vector2.ONE * scale)
+		silhouette.placement = placement
+		silhouette.destination = destination
+		silhouette.tint = tint
+		var to_screen := placement.scaled_local(size)
 		to_screen.origin -= to_screen.basis_xform(pivot)
 		silhouette.texture = texture
 		silhouette.source = crop

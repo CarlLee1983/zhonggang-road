@@ -1756,6 +1756,36 @@ func _actor_before(a, b) -> bool:
 	return _actor_rank(a) < _actor_rank(b)
 
 
+# Fade in as a second foreground body crosses the hero, only if one is
+# covering his centre. Count from the original foot order, even mid-jump.
+func _crowd_overlap(actors: Array) -> float:
+	var hero := game.hero
+	if game.station == null or game.enemies.size() < 2 or hero.hp <= 0 or hero.height > 0.0 \
+			or hero.pose in ["knocked_down", "launched"] or game.super_time >= 0.0 or game.team_time >= 0.0 \
+			or game.carrying_parcel or game.parcel_swing:
+		return 0.0
+	var coverage := 0.0
+	var centre := 0.0
+	var clear := 1.0
+	for actor in actors:
+		var gap: Vector2 = actor.pos - hero.pos
+		if gap.y <= 0.0:
+			continue
+		var dx := absf(gap.x)
+		if not actor is Combat.Fighter or actor.hp <= 0 or actor.pose in ["knocked_down", "launched"]:
+			# Keep foreground props, projectiles and fallen bodies in front.
+			var margin := 170.0 if hero.pose in ["idle", "guard", "walk", "hurt"] else 220.0
+			clear = minf(clear, smoothstep(margin, margin + 24.0, dx))
+			continue
+		# A deeper lane can put the attack warning at head height.
+		if actor.pose == "warn" and dx < 120.0:
+			clear = minf(clear, 1.0 - smoothstep(22.0, 34.0, gap.y))
+		var depth := 1.0 - smoothstep(24.0, 65.0, absf(gap.y - actor.height))
+		coverage += depth * (1.0 - smoothstep(62.0, 80.0, dx))
+		centre = maxf(centre, depth * (1.0 - smoothstep(32.0, 54.0, dx)))
+	return minf(clear, minf(centre, maxf(0.0, coverage - 1.0)))
+
+
 func _draw_river_bench(left: float) -> void:
 	var bench := Vector2(roundf(left + 147.0), 442.0)
 	var shimmer := 0.65 + 0.25 * sin(elapsed * 3.0)
@@ -1889,6 +1919,9 @@ func _draw_game() -> void:
 	# At one depth, draw the mast, then its box, then the hero.
 	actors.sort_custom(_actor_before)
 	var airborne: HeroView.Silhouette
+	var crowd: HeroView.Silhouette
+	var foreground_markers: Dictionary[Combat.Fighter, Vector2] = {}
+	var overlap := _crowd_overlap(actors)
 	for actor in actors:
 		if actor is BaseballView.Player:
 			BaseballView.draw_player(self, actor, offset)
@@ -1969,8 +2002,9 @@ func _draw_game() -> void:
 			if (fighter.has_armor() and fighter.pose != "entry") or fighter.block_time > 0.0:
 				StreetEnemiesView.armor_sparks(self, feet - Vector2(0, fighter.height), fighter.facing, elapsed)
 			continue
+		var feet_on_screen := fighter.pos - offset
 		if fighter.kind >= Station.CART_KIND:
-			var feet := fighter.pos - offset
+			var feet := feet_on_screen
 			if fighter.porter:
 				StationView.StationPorterView.draw(self, feet, fighter, elapsed)
 				if fighter.has_armor() and fighter.pose != "entry":
@@ -1985,27 +2019,12 @@ func _draw_game() -> void:
 					StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
 			else:
 				station_view.local_enemy(self, feet, fighter.kind, fighter.facing, fighter.pose, fighter._pose_time, elapsed, fighter.street_move, fighter._boxes_left, game.stage)
-			var night_stall := StationView.NightStallView.applies(game.stage, fighter.kind)
-			var tall := speaker or night_stall or StationView.StationCartView.applies(game.stage, fighter.kind)
-			var bar := feet + Vector2(-39, -192 if tall else -159)
-			if fighter.kind in [Station.KIOSK_KIND, Station.GHOST_KIND, Station.GUARDIAN_KIND]:
-				bar.y = feet.y - 230
-			elif fighter.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
-				bar.y = feet.y - fighter.height - 230
-			elif fighter.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
-				bar.y = feet.y - fighter.height - (171 if fighter.kind == Station.JELLY_KIND else 100)
-			draw_rect(Rect2(bar, Vector2(78, 11)), INK)
-			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
-			if fighter.boost_time > 0.0:
-				_draw_boost(bar)
-			if (speaker or night_stall) and fighter.pose == "warn":
-				_label("!", bar + Vector2(31, -5), 36, GOLD)
-			elif fighter.pose == "entry":
-				_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
 		elif fighter == game.hero:
 			if fighter.height >= 40.0 and game.station != null and not game.station.projectiles.is_empty():
 				airborne = HeroView.Silhouette.new()
-			_draw_hero(self, fighter.pos.round() - offset, airborne)
+			elif overlap > 0.0:
+				crowd = HeroView.Silhouette.new()
+			_draw_hero(self, fighter.pos.round() - offset, airborne if airborne != null else crowd)
 			if game.carrying_parcel:
 				var hand := Vector2(fighter.facing * Combat.PARCEL_RELEASE, -77)
 				_throw_fx.held_parcel(self, (fighter.pos - offset + hand).round())
@@ -2013,41 +2032,41 @@ func _draw_game() -> void:
 				var reach := smoothstep(0.0, 0.32, fighter.pose_progress)
 				var hand := Vector2(fighter.ground_punch_facing * lerpf(31, 105, reach), -77 - 27 * reach)
 				_throw_fx.held_parcel(self, (fighter.pos - offset + hand).round())
+			continue
 		elif fighter.kind in [1, 2]:
-			var feet := fighter.pos - offset
 			var night := StationView.PlazaNightView.variant(game.stage, fighter.kind, fighter._style, game._street_roll)
 			var old_city := StationView.OldCityView.SHEETS.has(fighter.old_city)
 			if old_city:
-				feet = StationView.OldCityView.entry_feet(feet, fighter)
-				StationView.OldCityView.draw(self, feet, fighter, elapsed)
+				feet_on_screen = StationView.OldCityView.entry_feet(feet_on_screen, fighter)
+				StationView.OldCityView.draw(self, feet_on_screen, fighter, elapsed)
 			elif night:
-				StationView.PlazaNightView.draw(self, feet, fighter, elapsed, night)
+				StationView.PlazaNightView.draw(self, feet_on_screen, fighter, elapsed, night)
 			elif StationView.PlazaHeavyView.applies(game.stage, fighter.kind, fighter._style):
-				StationView.PlazaHeavyView.draw(self, feet, fighter, elapsed)
+				StationView.PlazaHeavyView.draw(self, feet_on_screen, fighter, elapsed)
 			else:
-				StreetEnemiesView.draw_enemy(self, feet, fighter, elapsed, game.stage)
+				StreetEnemiesView.draw_enemy(self, feet_on_screen, fighter, elapsed, game.stage)
 			if fighter.has_armor():
-				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
-			if StationView.PlazaKingpinView.applies(game.stage, fighter.kind, fighter._style):
-				_draw_kingpin_bar(feet, fighter)
-				continue
-			var bar := feet + Vector2(-38, -201 if old_city else -187)
-			if fighter.old_city == "pom":
-				bar.y = feet.y - 116 - fighter.height
-			draw_rect(Rect2(bar, Vector2(76, 11)), INK)
-			draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * fighter.hp / fighter.max_hp, 7)), Color("ff644b"))
-			if fighter.boost_time > 0.0:
-				_draw_boost(bar)
-			if fighter.pose == "warn":
-				_label("!", bar + Vector2(31, -5), 36, GOLD)
-		elif game.market != null:
-			MarketFx.draw_effects(self, game.market, fighter, game.hero, offset, elapsed)
-		elif game.museum != null:
-			MuseumFx.draw_effects(self, game.museum, fighter, game.hero, offset)
-		elif game.executive != null:
-			ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, offset)
-		elif game.chapter_boss != null:
-			ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, offset)
+				StreetEnemiesView.armor_sparks(self, feet_on_screen, fighter.facing, elapsed)
+		else:
+			if game.market != null:
+				MarketFx.draw_effects(self, game.market, fighter, game.hero, offset, elapsed)
+			elif game.museum != null:
+				MuseumFx.draw_effects(self, game.museum, fighter, game.hero, offset)
+			elif game.executive != null:
+				ExecutiveFx.draw_effects(self, game.executive, fighter, game.hero, offset)
+			elif game.chapter_boss != null:
+				ChapterBossFx.draw_effects(self, game.chapter_boss, fighter, game.hero, offset)
+			continue
+		# The hero can cover even a shallow warning on a short enemy like the Pom.
+		# Preserve the ordinary depth order for markers outside the replayed body.
+		if crowd != null and crowd.bounds.intersects(Rect2(feet_on_screen - Vector2(90, 260), Vector2(180, 260))):
+			foreground_markers[fighter] = feet_on_screen
+		else:
+			_draw_street_marker(fighter, feet_on_screen)
+	if crowd != null:
+		crowd.draw_over_crowd(self, overlap)
+		for fighter in foreground_markers:
+			_draw_street_marker(fighter, foreground_markers[fighter])
 	if game.station != null and game.station.port_phase != "":
 		station_view.draw_port(self, game.station, offset.x)
 	if game.parcel_direction != 0:
@@ -2338,6 +2357,42 @@ func _label(value: String, pos: Vector2, size: int, color := Color.WHITE) -> voi
 func _center(value: String, baseline: int, size: int, color := Color.WHITE) -> void:
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	_label(value, Vector2(roundf(640 - width / 2), baseline), size, color)
+
+func _draw_street_marker(fighter: Combat.Fighter, feet: Vector2) -> void:
+	if fighter.kind >= Station.CART_KIND:
+		var speaker := StationView.PlazaSpeakerView.applies(game.stage, fighter.kind, fighter._style)
+		var night_stall := StationView.NightStallView.applies(game.stage, fighter.kind)
+		var tall := speaker or night_stall or StationView.StationCartView.applies(game.stage, fighter.kind)
+		var bar := feet + Vector2(-39, -192 if tall else -159)
+		if fighter.kind in [Station.KIOSK_KIND, Station.GHOST_KIND, Station.GUARDIAN_KIND]:
+			bar.y = feet.y - 230
+		elif fighter.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
+			bar.y = feet.y - fighter.height - 230
+		elif fighter.kind in [Station.JELLY_KIND, Station.MINI_KIND]:
+			bar.y = feet.y - fighter.height - (171 if fighter.kind == Station.JELLY_KIND else 100)
+		draw_rect(Rect2(bar, Vector2(78, 11)), INK)
+		draw_rect(Rect2(bar + Vector2(2, 2), Vector2(74.0 * fighter.hp / fighter.max_hp, 7)), GOLD)
+		if fighter.boost_time > 0.0:
+			_draw_boost(bar)
+		if (speaker or night_stall) and fighter.pose == "warn":
+			_label("!", bar + Vector2(31, -5), 36, GOLD)
+		elif fighter.pose == "entry":
+			_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
+		return
+	var old_city := StationView.OldCityView.SHEETS.has(fighter.old_city)
+	if StationView.PlazaKingpinView.applies(game.stage, fighter.kind, fighter._style):
+		_draw_kingpin_bar(feet, fighter)
+		return
+	var bar := feet + Vector2(-38, -201 if old_city else -187)
+	if fighter.old_city == "pom":
+		bar.y = feet.y - 116 - fighter.height
+	draw_rect(Rect2(bar, Vector2(76, 11)), INK)
+	draw_rect(Rect2(bar + Vector2(2, 2), Vector2(72.0 * fighter.hp / fighter.max_hp, 7)), Color("ff644b"))
+	if fighter.boost_time > 0.0:
+		_draw_boost(bar)
+	if fighter.pose == "warn":
+		_label("!", bar + Vector2(31, -5), 36, GOLD)
+
 
 func _draw_boost(bar: Vector2) -> void:
 	var x := bar.x + 84 if bar.x + 124 <= 1280 else bar.x - 42
