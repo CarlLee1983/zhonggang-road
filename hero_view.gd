@@ -386,52 +386,31 @@ static func draw_special(canvas: CanvasItem, feet: Vector2, game: Combat,
 	var windup := clampf(game.super_time / impact, 0.0, 1.0)
 	var recovery := clampf((game.super_time - impact) / (game.super_duration() - impact), 0.0, 1.0)
 	var before := game.super_time < impact
-	var air := fighter.height > 0.0
 	var origin := feet - Vector2(0, roundf(fighter.height))
 	var placement := Transform2D(0.0, Vector2(fighter.facing, 1), 0.0, origin)
 	canvas.draw_set_transform(feet, 0.0, Vector2(1.0, 0.17))
 	canvas.draw_circle(Vector2.ZERO, 55.0 - fighter.height * 0.23, Color("15112699"))
 	canvas.draw_set_transform(Vector2.ZERO)
 
-	var first := DODGE_FIRST
-	var cel: int
 	var load := mini(5, floori(windup * 6.0))
 	var release := mini(7, floori(recovery * 8.0))
-	match game.super_kind:
-		"burst":
-			cel = [0, 1, 2, 3, 3, 2][load] if before else 0
-			_gather(canvas, origin - Vector2(0, 80), game.super_time, windup * (1.0 - recovery), Color("ffce38"))
-		"slam":
-			if before:
-				first = AIR_HOOK_FIRST
-				cel = [0, 5, 7, 8, 6, 3][load]
-			else:
-				cel = [3, 3, 3, 2, 2, 1, 1, 0][release]
-		"hook":
-			first = AIR_HOOK_FIRST if air else HOOK_FIRST
-			cel = load if before else [6, 7, 7, 8, 9, 10, 11, 11][release]
-		"spin", "fly":
-			first = SPIN_KICK_FIRST if game.super_kind == "spin" else (AIR_KICK_FIRST if air else KICK_FIRST)
-			cel = load if before else [6, 6, 7, 7, 8, 9, 10, 11][release]
-		"rush", "ultimate":
-			var ultimate := game.super_kind == "ultimate"
-			cel = [1, 2, 3, 4, 5, 6][load] if before else [7, 7, 8, 8, 9, 9, 10, 11][release]
-			var path := game.super_origin - fighter.pos
-			var fade := 1.0 - smoothstep(0.0, 0.35, recovery)
-			if path.length() > 1.0 and fade > 0.0:
-				var count := 5 if ultimate else 3
-				var tint := Color("ffcd51") if ultimate else Color("87fff1")
-				for i in range(count, 0, -1):
-					var ghost := placement
-					ghost.origin += (path.limit_length(48.0 * count) * i / count).round()
-					canvas.draw_set_transform_matrix(ghost)
-					_draw_charge(canvas, maxi(3, cel - i), Color(tint, fade * (0.48 - 0.38 * i / count)))
+	var cel: int = [1, 2, 3, 4, 5, 6][load] if before else [7, 7, 8, 8, 9, 9, 10, 11][release]
+	var path := game.super_origin - fighter.pos
+	var fade := 1.0 - smoothstep(0.0, 0.35, recovery)
+	if path.length() > 1.0 and fade > 0.0:
+		var count := 5
+		var tint := Color("ffcd51")
+		for i in range(count, 0, -1):
+			var ghost := placement
+			ghost.origin += (path.limit_length(48.0 * count) * i / count).round()
+			canvas.draw_set_transform_matrix(ghost)
+			_draw_charge(canvas, maxi(3, cel - i), Color(tint, fade * (0.48 - 0.38 * i / count)))
 
 	canvas.draw_set_transform_matrix(placement)
-	if game.super_kind in ["burst", "ultimate"] and recovery < 0.75:
+	if recovery < 0.75:
 		_draw_charge(canvas, cel, Color.WHITE, silhouette, placement, false, game.super_time)
 	else:
-		_draw_frame(canvas, first + cel, Color.WHITE, silhouette, placement)
+		_draw_frame(canvas, DODGE_FIRST + cel, Color.WHITE, silhouette, placement)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

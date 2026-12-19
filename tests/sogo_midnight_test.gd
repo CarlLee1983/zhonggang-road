@@ -20,7 +20,7 @@ func _initialize() -> void:
 		"retry rewinds the clock and clears both arrivals")
 	_test_mirror()
 	_test_interrupt()
-	_test_grab_and_slam()
+	_test_grab_and_power()
 	_test_clear()
 	print("SOGO midnight failures: ", failures)
 	quit(1 if failures else 0)
@@ -96,7 +96,7 @@ func _test_interrupt() -> void:
 		_expect(game.hero.hp == hp, "a broken mirror cannot land a delayed hit")
 
 
-func _test_grab_and_slam() -> void:
+func _test_grab_and_power() -> void:
 	for grab in [true, false]:
 		var game := _midnight()
 		var queen := game.enemies[0]
@@ -110,14 +110,16 @@ func _test_grab_and_slam() -> void:
 			game.step(FRAME, Vector2.ZERO, false, false, false, -1.0, false, false, false, controls)
 			_expect(game.grabbed == queen, "the queen can be grabbed while casting")
 		else:
-			# Close to the slam radius after the long-range cast begins.
-			game.hero.pos = queen.pos + Vector2(queen.facing * 240, 0)
+			queen.pos = game.hero.pos + Vector2(60, 0)
 			game.energy = Combat.ENERGY_BAR
-			_expect(game.use_special(0.0, Vector2.DOWN, 1), "the slam starts during the cast")
+			_expect(game.use_special(0.0, Vector2.DOWN, 1), "power starts during the cast")
 			_tick(game, 18)
-			_expect(queen.pose == "knocked_down", "the slam knocks the queen down")
+			_expect(queen.hp == queen.max_hp and queen.mirror_active and partner.boost_time > 0.0,
+				"power alone leaves the mirror and command intact")
+			game.step(FRAME, Vector2.ZERO, true, false, false)
+			_expect(queen.hp == queen.max_hp - 23 and queen.pose == "hurt", "a powered jab interrupts the queen")
 		_expect(not queen.mirror_active and partner.boost_time == 0.0,
-			"a grab or knockdown breaks the reflection and the command")
+			"a grab or powered jab breaks the reflection and the command")
 
 
 func _test_clear() -> void:

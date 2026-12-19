@@ -247,6 +247,7 @@ func _ready() -> void:
 	_register("street_pulse", [Vector3(165, 66, 0.28)])
 	_register("station_defeat", [Vector3(440, 104, 0.10), Vector3(200, 78, 0.15)])
 	_register_player("special_burst", _effect([Vector3(215, 52, 0.16)], Voice.IMPACT), &"Combat")
+	_register("power_up", [Vector3(440, 660, 0.055), Vector3(880, 1320, 0.115)])
 	_register("punch_ready", [Vector3(587, 880, 0.06), Vector3(1175, 1397, 0.10)])
 	_register("jump", [Vector3(260, 680, 0.13)])
 	_register("clear", [Vector3(523, 523, 0.09), Vector3(784, 784, 0.18)])

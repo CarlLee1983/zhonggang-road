@@ -8,7 +8,7 @@ var failed := 0
 
 
 func _initialize() -> void:
-	for test: Callable in [_test_damage, _test_variety, _test_finishers, _test_defense,
+	for test: Callable in [_test_damage, _test_power, _test_variety, _test_finishers, _test_defense,
 			_test_timer, _test_progress, _test_chapter_reward]:
 		_expect(test.call() == true, "%s completed" % test.get_method())
 	print("Battle rating: %d failed" % failed)
@@ -45,6 +45,24 @@ func _test_damage() -> bool:
 	_expect(game.enemies_defeated == 1 and guard.hp == 100 and game.energy == 2, "two targets damaged")
 	_expect(game.rating.hits == 2 and game.rating.best == 2,
 		"count each damaged enemy, including a kill, excluding a block and a miss")
+	return true
+
+
+func _test_power() -> bool:
+	var game := _street()
+	game.energy = 24
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	var before := game.rating.snapshot()
+	var pos := game.enemies[0].pos
+	var guard := Combat.Fighter.new(pos, 100, Station.PATROL_KIND, -1, "patrol")
+	game.enemies.append(guard)
+	game.enemies.append(Combat.Fighter.new(pos, 100, Station.GUARDIAN_KIND, -1))
+	_expect(game.use_special(0.0, Vector2.ZERO, 1) and game.energy == 16 and game.station.noise == 1
+		and game.rating.snapshot() == before, "activation makes noise without earning points or filling energy")
+	game.step(0.4, Vector2.ZERO, true, false, false)
+	_expect(game.rating.hits == 3 and game.energy == 18 and guard.hp == 100 and game.station.noise == 2,
+		"two damaged targets each score and recharge, the blocked hit does neither")
+	_expect(is_equal_approx(game.rating.progress(), 0.425), "power does not reset the repeated jab penalty")
 	return true
 
 
@@ -85,7 +103,7 @@ func _test_finishers() -> bool:
 	_expect(game.grabbed != null and game.rating.hits == 0, "holding a captive does not score")
 	game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
 	_expect(game.rating.hits == 1, "a throw scores once")
-	for hold: float in [0.0, 0.4, 0.9]:
+	for hold: float in [0.4, 0.9]:
 		game = _street()
 		game.energy = 24
 		game.enemies.append(Combat.Fighter.new(game.enemies[0].pos, 1, 1, -1))

@@ -3,6 +3,23 @@ extends RefCounted
 const Ink = preload("res://strike_ink.gd")
 
 
+# The release opens outward from the shoulders, behind the unchanged action cel.
+static func power(canvas: CanvasItem, feet: Vector2, age: float, color: Color) -> void:
+	if age >= 0.38:
+		return
+	for i in 10:
+		var side := -1 if i % 2 else 1
+		var t := clampf(age / (0.24 + (i % 5) * 0.035), 0.0, 1.0)
+		var travel := 1.0 - (1.0 - t) * (1.0 - t)
+		var start := feet + Vector2(side * 24, -55 - i * 7)
+		var delta := Vector2(side * (40 + i * 17 % 54), -26 - i * 31 % 72)
+		var tip := (start + delta * (0.58 + 0.55 * travel)).round()
+		var tail := start.lerp(tip, travel)
+		var fade := 1.0 - smoothstep(0.1, 1.0, t)
+		Ink.sweep(canvas, tail, Vector2(tip.x, tail.y), tip, 8 + i % 4, color, Ink.PAPER, fade)
+		canvas.draw_rect(Rect2(tip, Vector2(4, 6)), Color(color, fade))
+
+
 # The hold clock also freezes the embers and lightning when combat pauses.
 static func behind(canvas: CanvasItem, feet: Vector2, tier: int, held: float, color: Color) -> void:
 	if tier == 1:

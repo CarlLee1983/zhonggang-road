@@ -1,6 +1,8 @@
 extends SceneTree
 
 const Combat = preload("res://combat.gd")
+const BossIntro = preload("res://boss_intro.gd")
+const POWER_HUD := Rect2i(21, 119, 327, 32)
 # Exclude the energy bars and the release prompt below the hero.
 const HERO_AREA := Rect2i(190, 320, 340, 310)
 var scene := preload("res://main.tscn").instantiate()
@@ -25,6 +27,9 @@ func _run() -> void:
 		if root.has_focus():
 			break
 	var game: Combat = scene.game
+	await _check_wave_flash(game)
+	scene.reset_run()
+	_advance(1)
 	game.started = true
 	game.stage = 3
 	game._load_encounter()
@@ -40,10 +45,11 @@ func _run() -> void:
 	_advance(1)
 	_press_i(false)
 	_advance(1)
-	if scene._special_hold >= 0 or game.super_time >= 0:
+	if scene._special_hold >= 0 or game.super_time >= 0 or game.power_time > 0:
 		failures += 1
 		printerr("Losing all energy must cancel the hold and its release")
 
+	await _check_power(game)
 	game.energy = Combat.MAX_ENERGY
 	_press_i(true)
 	# Sample 0.2 seconds into each tier, after the short transition shake.
@@ -66,6 +72,85 @@ func _run() -> void:
 	quit(int(failures > 0))
 
 
+func _check_wave_flash(game: Combat) -> void:
+	for tick in 150:
+		game.step(1.0 / 60, Vector2.RIGHT, false, false, false)
+		if not game.enemies.is_empty():
+			break
+	var foe := game.enemies[0]
+	foe.pos = game.hero.pos + Vector2(55, 0)
+	foe.hp = 1
+	game.energy = Combat.ENERGY_BAR
+	_press_i(true)
+	_press_i(false)
+	_advance(1)
+	_press_key(KEY_J, true)
+	_advance(1)
+	_press_key(KEY_J, false)
+	var remaining := game.power_time
+	_advance(30)
+	var between := await _frame()
+	if game.station.cleared != 1 or remaining <= 0.0 or game.power_time != remaining or not game.enemies.is_empty():
+		failures += 1
+		printerr("Expected the jab to clear wave one and freeze the power timer")
+	game.power_time = 0.0
+	var plain := await _frame()
+	if between.get_region(HERO_AREA).get_data() != plain.get_region(HERO_AREA).get_data():
+		failures += 1
+		printerr("The flash must fade between waves even when the power timer stops")
+
+
+func _check_power(game: Combat) -> void:
+	game.energy = Combat.ENERGY_BAR
+	# Keep the noodle countdown on the same second across the last two power frames.
+	game.noodle_time = 14.9
+	game.boss_stun = 10.0
+	scene.intro = BossIntro.new(game.stage)
+	scene.intro.time = BossIntro.FIGHT
+	_press_i(true)
+	_press_i(false)
+	_advance(1)
+	var flash := await _frame()
+	if scene._shake() != 0.0 or game.power_time <= 0 or game.super_time >= 0:
+		failures += 1
+		printerr("A one-bar release must power up without shake or a cinematic")
+	# Compare exactly the same pose with and without the effect.
+	var remaining := game.power_time
+	game.power_time = 0.0
+	var base := await _frame()
+	game.power_time = remaining
+	if flash.get_region(POWER_HUD).get_data() == base.get_region(POWER_HUD).get_data():
+		failures += 1
+		printerr("The first playable boss tick must show the power timer immediately")
+	var cyan := 0
+	for y in range(HERO_AREA.position.y, HERO_AREA.end.y):
+		for x in range(HERO_AREA.position.x, HERO_AREA.end.x):
+			var color := flash.get_pixel(x, y)
+			if color.g8 > 170 and color.b8 > color.r8 + 40 and color.g8 > base.get_pixel(x, y).g8 + 40:
+				cyan += 1
+	print("Power release: %d cyan pixels" % cyan)
+	if cyan < 100:
+		failures += 1
+		printerr("Expected a brief cyan flare around the hero")
+	_advance(358)
+	var last := await _frame()
+	remaining = game.power_time
+	game.power_time = 0.0
+	var without_power := await _frame()
+	game.power_time = remaining
+	if last.get_region(POWER_HUD).get_data() == without_power.get_region(POWER_HUD).get_data():
+		failures += 1
+		printerr("The last boosted tick must still show a timer")
+	if last.get_region(HERO_AREA).get_data() != without_power.get_region(HERO_AREA).get_data():
+		failures += 1
+		printerr("The release flare must fade while the timer is active")
+	_advance(1)
+	var expired := await _frame()
+	if expired.get_region(POWER_HUD).get_data() != without_power.get_region(POWER_HUD).get_data() or game.power_time != 0.0:
+		failures += 1
+		printerr("The boosted timer must disappear when power expires")
+
+
 func _check_rise(tier: int) -> void:
 	if scene._shake() == 0.0 or scene.game.special_tier(scene._special_hold) != tier:
 		failures += 1
@@ -73,8 +158,12 @@ func _check_rise(tier: int) -> void:
 
 
 func _press_i(down: bool) -> void:
+	_press_key(KEY_I, down)
+
+
+func _press_key(code: Key, down: bool) -> void:
 	var event := InputEventKey.new()
-	event.physical_keycode = KEY_I
+	event.physical_keycode = code
 	event.pressed = down
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
@@ -85,11 +174,15 @@ func _advance(frames: int) -> void:
 		scene._physics_process(1.0 / 60)
 
 
-func _image() -> Image:
+func _frame() -> Image:
 	scene.queue_redraw()
 	scene.scenery.queue_redraw()
 	await RenderingServer.frame_post_draw
-	return root.get_texture().get_image().get_region(HERO_AREA)
+	return root.get_texture().get_image()
+
+
+func _image() -> Image:
+	return (await _frame()).get_region(HERO_AREA)
 
 
 func _check_charge(tier: int) -> void:

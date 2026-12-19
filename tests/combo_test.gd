@@ -8,7 +8,8 @@ var failed := 0
 
 
 func _initialize() -> void:
-	for test: Callable in [_test_special_meter, _test_directional_specials, _test_special_wave]:
+	for test: Callable in [_test_special_meter, _test_power_activation, _test_power_time,
+			_test_power_damage, _test_power_counters, _test_power_recovery, _test_special_wave]:
 		_expect(test.call() == true, "%s completed" % test.get_method())
 	_test_grab()
 	_test_grab_exclusions()
@@ -68,44 +69,154 @@ func _test_special_meter() -> bool:
 	return true
 
 
-func _test_directional_specials() -> bool:
-	for move: Array in [
-		["burst", Vector2.ZERO], ["rush", Vector2.LEFT], ["spin", Vector2.RIGHT],
-		["hook", Vector2(-1, -1)], ["slam", Vector2(1, 1)], ["fly", Vector2.DOWN],
-	]:
+func _test_power_activation() -> bool:
+	var moves := [Vector2.ZERO, Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN,
+		Vector2(-1, -1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1)]
+	for airborne in [false, true]:
+		for move: Vector2 in moves:
+			var game := Combat.new()
+			var foe := _ready_target(game)
+			var origin := game.hero.pos
+			if airborne:
+				game.step(FRAME, Vector2.ZERO, false, false, true)
+			game.energy = 24
+			_expect(game.special_kind(1, move, -1) == "power", "one bar always selects power")
+			_expect(game.use_special(0.0, move, -1) and game.energy == 16 and game.super_time < 0.0
+				and game.team_time < 0.0 and game.super_kind == "", "power costs one bar without a cinematic")
+			if airborne:
+				var height := game.hero.height
+				_wait_frames(game, 1)
+				_expect(game.hero.height > height and height > 0, "power preserves upward jump velocity")
+			_wait_frames(game, 48)
+			_expect(foe.hp == 100 and game.hero.pos == origin and game.hero.height == 0.0
+				and game.hero.facing == 1 and game.attack_count == 0 and game.energy == 16,
+				"power never attacks, turns or moves the hero (air %s, direction %s)" % [airborne, move])
+	return true
+
+
+func _test_power_time() -> bool:
+	var game := Combat.new()
+	_ready_target(game)
+	game.energy = 16
+	_expect(game.use_special(0.0, Vector2.ZERO, 1) and game.power_time == 6.0, "power starts immediately")
+	_wait_frames(game, 120)
+	_expect(is_equal_approx(game.power_time, 4.0), "two seconds of combat count")
+	_expect(game.use_special(0.0, Vector2.ZERO, 1) and game.power_time == 6.0 and game.energy == 0,
+		"a second bar refreshes the six seconds")
+	game.step(0.0, Vector2.ZERO, false, false, false)
+	game.tick_ground_attack_interval(FRAME)
+	_expect(game.power_time == 6.0, "pause and hit-stop consume no power")
+	_wait_frames(game, 359)
+	_expect(is_equal_approx(game.power_time, FRAME) and not game.use_special(0.0, Vector2.ZERO, 1),
+		"one tick left and no energy to refresh it")
+	_tap_punch(game)
+	_expect(game.power_time == 0.0 and game.enemies[0].hp == 85, "the 360th tick deals ordinary damage")
+	for hold: float in [0.4, 0.9]:
+		game = Combat.new()
+		game.stage = 3
+		game.started = true
+		game._load_encounter()
+		game.energy = 24
+		game.use_special(0.0, Vector2.ZERO, 1)
+		game.energy = 24
+		_expect(game.use_special(hold, Vector2.LEFT, -1), "start a cinematic during power")
+		game.step(2.5 if hold == 0.4 else 1.12, Vector2.ZERO, false, false, false)
+		_expect(game.enemies[0].hp == (360 if hold == 0.4 else 270) and game.power_time == 6.0
+			and game.energy == (8 if hold == 0.4 else 0), "fixed cinematic damage and frozen power")
+		game.step(0.25, Vector2.ZERO, false, false, false)
+		_expect(game.power_time == 5.75, "a stunned boss is open for follow-up attacks")
+	return true
+
+
+func _test_power_damage() -> bool:
+	for attack: String in ["jab", "kick", "air_jab", "air_kick", "charge", "knee", "grab_kick", "throw"]:
 		var game := Combat.new()
 		var foe := _ready_target(game)
-		var kind: String = move[0]
-		var origin := game.hero.pos
-		if kind != "spin":
-			foe.pos.x = origin.x - 55
-		if kind == "fly":
+		game.attack_bonus = 3
+		game.supply_attack_scale = 1.2
+		game.noodle_time = 15.0
+		game.energy = 16
+		game.use_special(0.0, Vector2.ZERO, 1)
+		var captive := attack in ["knee", "grab_kick", "throw"]
+		if captive:
+			_grab(game)
+		elif attack.begins_with("air"):
 			game.step(FRAME, Vector2.ZERO, false, false, true)
-			game.hero.height = 135.0
-		game.energy = 24
-		_expect(game.use_special(0.0, move[1], -1) and game.super_kind == kind and game.super_time >= 0.0,
-			"%s uses jump, then vertical, then direction relative to the original left facing" % kind)
-		_expect(not game.call_team() and not game.use_special(0.0, Vector2.ZERO, 1) and game.energy == 16,
-			"%s cannot be overwritten or charged twice" % kind)
-		_wait_frames(game, 16)
-		if kind == "fly":
-			_expect(game.hero.height > 38 and game.hero.height < 70, "a high flying kick drops into contact range")
-		if kind == "hook":
-			_expect(foe.pose == "launched", "the hook sends a light target flying")
-		if kind == "spin":
-			_expect(game.hero.facing == 1, "the back spin turns toward the rear target")
-		var impact_hp := foe.hp
-		_wait_frames(game, 32)
-		_expect(impact_hp < 100 and foe.hp == impact_hp and game.energy == 16 and game.super_time < 0.0 and game.hero.height == 0.0,
-			"%s strikes the intended target and finishes grounded without recharging" % kind)
-		if kind in ["rush", "fly"]:
-			_expect(game.hero.pos.x < origin.x - 55, "%s crosses the target going left" % kind)
-	var miss := Combat.new()
-	var behind := _ready_target(miss)
-	miss.energy = 8
-	_expect(miss.use_special(0.0, Vector2.LEFT, -1), "start a rush facing away from the opponent")
-	_wait_frames(miss, 48)
-	_expect(behind.hp == 100 and miss.energy == 0, "a rush misses targets behind it and still costs a full bar")
+		game.use_special(0.0, Vector2.ZERO, 1)
+		if captive:
+			_expect(game.grabbed == foe, "refreshing power keeps hold of a captive")
+			var controls := Combat.Controls.new()
+			controls.grab_pressed = attack == "throw"
+			controls.kick_pressed = attack == "grab_kick"
+			controls.punch_pressed = attack == "knee"
+			_control_step(game, controls)
+		else:
+			game.step(FRAME, Vector2.ZERO, not attack.ends_with("kick"), attack.ends_with("kick"),
+				false, -1, attack == "charge")
+		var expected := 41
+		if attack.ends_with("kick"):
+			expected = 58
+		elif attack == "charge":
+			expected = 95
+		elif attack == "throw":
+			expected = 68
+		_expect(foe.hp == 100 - expected and game.energy == 1 and game.rating.hits == 1,
+			"%s stacks upgrades, noodles, food and one power multiplier before rounding" % attack)
+	var game := Combat.new()
+	var foe := _ready_target(game)
+	game.energy = 8
+	game.street_events.summon(game.station, foe.pos - Vector2(220, 0))
+	game.use_special(0.0, Vector2.ZERO, 1)
+	_tap_punch(game)
+	_expect(game.street_events.puppet_hp == 9 and foe.hp == 77 and game.energy == 1,
+		"the same punch deals 15 to the puppet and 23 to the enemy")
+	return true
+
+
+func _test_power_counters() -> bool:
+	for guard in [true, false]:
+		for kick in [true, false]:
+			var game := Combat.new()
+			var foe := _ready_target(game)
+			var controls := Combat.Controls.new()
+			controls.guard_pressed = guard
+			controls.guard_held = guard
+			controls.dash_direction = 0 if guard else -1
+			game.energy = 8
+			game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": Station.BOX_RANGE})
+			_control_step(game, controls)
+			var immunity := game.hero.invuln
+			_expect(game.use_special(0.0, Vector2.ZERO, 1) and game.hero.invuln == immunity
+				and game.hero.pose == ("guard" if guard else "dodge"), "power leaves a perfect defense intact")
+			controls.guard_pressed = false
+			controls.dash_direction = 0
+			controls.punch_pressed = not kick
+			controls.kick_pressed = kick
+			_control_step(game, controls)
+			var damage := (36 if kick else 23) if guard else (54 if kick else 35)
+			_expect(foe.hp == 100 - damage and game.energy == (1 if guard else 2),
+				"counter keeps its base damage and energy rules (guard %s, kick %s)" % [guard, kick])
+	return true
+
+
+func _test_power_recovery() -> bool:
+	var game := Combat.new()
+	var foe := _ready_target(game)
+	game.energy = 16
+	_tap_punch(game)
+	_expect(game.remaining_ground_hits() == 2 and game.use_special(0.0, Vector2.ZERO, 1)
+		and game.remaining_ground_hits() == 0, "power ends a live chain")
+	_tap_punch(game)
+	_expect(foe.hp == 85 and game.hero.pose == "punch" and not game.can_attack(), "power preserves recovery")
+	_wait_frames(game, 19)
+	_tap_punch(game)
+	_expect(foe.hp == 62 and game.hero.punch_step == 0, "power restarts the combo with a jab")
+	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": Station.BOX_RANGE})
+	_wait_frames(game, 1)
+	_expect(game.hero.hp == 90 and game.power_time > 0.0, "a normal hit damages the powered hero")
+	game.use_special(0.0, Vector2.ZERO, 1)
+	_tap_punch(game)
+	_expect(game.hero.pose == "hurt" and game.attack_count == 2, "refreshing power cannot cancel hit stun")
 	return true
 
 
@@ -114,15 +225,34 @@ func _test_special_wave() -> bool:
 	game.energy = 15
 	var foe := _ready_target(game)
 	foe.hp = 1
-	_expect(game.use_special(1.0, Vector2.ZERO, 1) and game.super_kind == "burst" and game.energy == 7,
-		"holding with a partial second bar falls back to one bar")
+	_expect(game.use_special(1.0, Vector2.ZERO, 1) and game.energy == 7 and game.super_time < 0.0,
+		"holding with a partial second bar falls back to power")
 	game.step(1.0, Vector2.ZERO, false, false, false)
+	_expect(foe.hp == 1 and game.energy == 7 and game.cash == 0, "power alone cannot end a wave")
+	_tap_punch(game)
 	_expect(game.enemies.is_empty() and game.station.cleared == 1 and game.enemies_defeated == 1
-		and game.cash == 60 and game.energy == 7, "a large step through a lethal burst settles one street wave")
-	game.state = "lost"
+		and game.cash == 60 and game.energy == 8, "the next hit settles one street wave and earns one point")
+	var remaining := game.power_time
+	game.step(12.0, Vector2.ZERO, false, false, false)
+	_expect(remaining > 0 and game.power_time == remaining, "walking between waves freezes power")
+	var save := game.checkpoint_data()
+	_expect(not save.has("power_time") and not save.progress.has("power_time"), "power is never saved")
+	game.hero.pos.x = game.station.waves[1].at
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	_wait_frames(game, 1)
+	_expect(not game.enemies.is_empty() and is_equal_approx(game.power_time, remaining - FRAME),
+		"the next wave resumes the timer")
+	game.hero.hp = 1
+	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": Station.BOX_RANGE})
+	_wait_frames(game, 1)
+	_expect(game.state == "lost" and game.power_time == 0.0, "death immediately ends power")
 	game.retry_checkpoint()
 	_expect(game.energy == 15 and game.cash == 0 and game.super_time < 0.0 and not game.can_special(),
 		"retry restores street entry energy and waits for the next encounter")
+	_ready_target(game)
+	game.use_special(0.0, Vector2.ZERO, 1)
+	_expect(game.power_time == 6.0 and game.resume_checkpoint(save) and game.power_time == 0.0
+		and game.energy == 15, "loading over a live fight resets power and keeps entry energy")
 	return true
 
 
@@ -725,7 +855,8 @@ func _test_charged_punch_block() -> void:
 
 
 func _test_charged_punch_boss_damage() -> void:
-	for phase: String in ["warn", "recover"]:
+	for sample in [["warn", false, 15], ["recover", false, 58], ["warn", true, 22], ["recover", true, 86]]:
+		var phase: String = sample[0]
 		var game := Combat.new()
 		game.stage = 2
 		game.state = "rest"
@@ -740,9 +871,11 @@ func _test_charged_punch_boss_damage() -> void:
 		game.market.move = "palms"
 		var starting_hp := boss.hp
 		var starting_pos := boss.pos
-
+		if sample[1]:
+			game.energy = 8
+			game.use_special(0.0, Vector2.ZERO, 1)
 		game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
-		var expected_damage := 58 if phase == "recover" else 15
+		var expected_damage: int = sample[2]
 		_expect(boss.hp == starting_hp - expected_damage and boss.pos == starting_pos,
 			"the charged punch applies upgrades and preserves boss damage rules during %s" % phase)
 

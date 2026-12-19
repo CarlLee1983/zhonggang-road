@@ -208,15 +208,21 @@ func _run() -> void:
 	_expect(main.session.start(main, 1), "start segment session")
 	game = main.game
 	game.hero.hp = 12
+	game.energy = 16
+	game.attack_bonus = 3
 	for frame in 1200:
 		if game.station.cleared == 3:
 			break
 		game.hero.pos.x = game.station.waves[game.station.cleared].at
 		game.step(1.0 / 60, Vector2.RIGHT, false, false, false)
+		if game.station.cleared == 2 and game.energy == 16 and game.can_special():
+			_expect(game.use_special(0.0, Vector2.ZERO, 1), "power up before the first checkpoint")
 		game.enemies.clear()
 		main.run_time += 1.0 / 60
 		main.session.observe(main)
 	_expect(main.session.slots[0].cash == 100, "save wave three without extra kills")
+	_expect(game.power_time > 0.0 and game.energy == 8, "crossing a segment keeps live power and spends one bar")
+	var power_left: float = game.power_time
 	for point in game.remaining_luggage():
 		game.hero.pos = point
 		game.step(1.0 / 60, Vector2.ZERO, false, false, false)
@@ -225,12 +231,19 @@ func _run() -> void:
 	var saved_time: float = main.run_time
 	var saved_hp: int = game.hero.hp
 	_expect(main.session.saved_location(1) == "台中車站 第4波", "the save label names the next wave")
+	_expect(game.power_time == power_left and not main.session.slots[0].checkpoint.progress.has("power_time"),
+		"exploration stops the timer without saving temporary power")
+	_reload(main)
+	_expect(main.game.power_time == 0.0 and main.game.energy == 8 and main.game.attack_bonus == 3,
+		"resuming in the same window clears power, keeps growth and does not refund the spent bar")
 	main.free()
 	main = _open()
 	_expect(main.session.resume_run(main, 1) and main.game.station.cleared == 3
 		and main.game.cash == 160 and main.game.hero.hp == saved_hp
 		and is_equal_approx(main.run_time, saved_time), "save late exploration payout before quitting")
 	game = main.game
+	_expect(game.power_time == 0.0 and game.energy == 8 and game.attack_bonus == 3,
+		"reopening the slot restores energy and growth without power")
 	_expect(game.luggage_count() == 3 and game.remaining_luggage().is_empty(), "completed bags stay collected")
 	game.step(1.0 / 60, Vector2.ZERO, false, false, false)
 	game.state = "lost"

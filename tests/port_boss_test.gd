@@ -7,7 +7,7 @@ var failures := 0
 
 
 func _initialize() -> void:
-	for attack in ["punch", "burst", "ultimate", "team"]:
+	for attack in ["punch", "power", "ultimate", "team"]:
 		if not _fight(attack):
 			failures += 1
 	for tier in [2, 3]:
@@ -46,12 +46,18 @@ func _fight(attack: String) -> bool:
 			"%s starts fight %d at full health" % [attack, tier])
 		boss.hp = 1
 		game.hero.pos = boss.pos - Vector2(75, 0)
-		if attack == "punch":
+		if attack in ["punch", "power"]:
+			if attack == "power":
+				game.energy = Combat.MAX_ENERGY
+				_expect(game.use_special(0.0, Vector2.ZERO, 1), "power starts against opponent %d" % tier)
+				game.step(FRAME, Vector2.ZERO, false, false, false)
+				_expect(boss.hp == 1 and game.chapter_boss == battle and game.state == "fight",
+					"power alone cannot defeat opponent %d" % tier)
 			game.step(FRAME, Vector2.ZERO, true, false, false)
 		else:
 			game.energy = 24
-			var held: float = {"burst": 0.0, "team": Combat.TEAM_HOLD, "ultimate": Combat.ULTIMATE_HOLD}[attack]
-			var duration: float = {"burst": 0.62, "team": 2.50, "ultimate": 1.12}[attack]
+			var held: float = Combat.TEAM_HOLD if attack == "team" else Combat.ULTIMATE_HOLD
+			var duration: float = Combat.TEAM_DURATION if attack == "team" else 1.12
 			_expect(game.use_special(held, Vector2.ZERO, 1), "start " + attack)
 			game.step(duration - FRAME, Vector2.ZERO, false, false, false)
 			_expect(game.state == "fight" and game.enemies[0] == boss and boss.hp == 0 and game.chapter_boss == battle,
@@ -67,6 +73,7 @@ func _fight(attack: String) -> bool:
 		_expect(game.enemies_defeated == 0 and game.hero.hp == 50 and game.cash == 0,
 			"no healing, cash or KO during handoff")
 		var next := game.enemies[0]
+		var remaining := game.power_time
 		game.energy = 24
 		_expect(not game.can_special() and not game.call_team(), "cinematics cannot interrupt the handoff")
 		for frame in 53 if tier == 1 else 65:
@@ -74,6 +81,9 @@ func _fight(attack: String) -> bool:
 		_expect(next.hp == next.max_hp and game.chapter_boss.phase == "enrage", "handoff protects the successor")
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 		_expect(game.chapter_boss.phase == "warn" and game.can_special(), "handoff ends on schedule")
+		if attack == "power":
+			_expect(remaining > 0.0 and game.power_time == remaining, "the handoff preserves the power timer")
+	_expect(game.power_time == 0.0, "power ends with the final port KO")
 	_expect(game.state == "won" and game.enemies_defeated == 1 and game.hero.hp == 80 and game.cash == 300,
 		"%s settles one final KO, healing and reward" % attack)
 	return true

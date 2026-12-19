@@ -148,7 +148,7 @@ var _charge_released := false
 var _special_hold := -1.0
 var _special_cue_tier := 1
 var _special_rise := -1.0
-var _special_facing := 1
+var _power_flash_start := -1.0
 var _special_move := Vector2.ZERO
 var _charged_strike := false
 var _dash_path := PackedVector2Array()
@@ -323,10 +323,13 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_released("kick"):
 		_kick_blocked = false
 		return
+	if event.is_action_released("hop"):
+		_hop_blocked = false
+		return
 	if event.is_action_released("guard"):
 		_guard_held = false
 		return
-	if game.team_time >= 0.0 or game.super_time >= 0.0 or _attack_tap == "special":
+	if game.team_time >= 0.0 or game.super_time >= 0.0:
 		return
 	if paused or wait_for_release or shopping or finish != null or game.state == "dialogue":
 		return
@@ -334,10 +337,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if game.ghost_enemy != null and game.ghost_enemy.in_intro():
 		return
+	if event.is_action_pressed("guard"):
+		_guard_pressed = true
+		_guard_held = true
+		return
+	if _attack_tap == "special":
+		return
 	if event is InputEventKey and game.state in ["fight", "clear"] and game.grabbed == null and not _guard_held:
 		_track_dash(event)
 	if event.is_action_pressed("special") and _special_hold < 0.0 and game.can_special():
-		_special_facing = game.hero.facing
 		_special_hold = 0.0
 		_special_cue_tier = 1
 		_special_rise = -1.0
@@ -347,9 +355,6 @@ func _input(event: InputEvent) -> void:
 		_special_move = Input.get_vector("west", "east", "north", "south")
 		_attack_tap = "special"
 		return
-	if event.is_action_pressed("guard"):
-		_guard_pressed = true
-		_guard_held = true
 	if event.is_action_pressed("grab"):
 		# A later attack may replace the tap, but L still forces a drop for this tick.
 		_parcel_grab_tapped = game.carrying_parcel
@@ -443,6 +448,7 @@ func _reset_presentation() -> void:
 	_jump_trail.clear()
 	_parcel_down = false
 	_special_rise = -1.0
+	_power_flash_start = -1.0
 	receipt = ""
 	sound.set_shop_open(false)
 
@@ -701,30 +707,31 @@ func _play_frame(dt: float) -> void:
 		controls.punch_pressed = follow_up and attack_tap == "punch"
 		controls.kick_pressed = follow_up and attack_tap == "kick"
 		_cancel_pending_attack()
-		if frozen:
-			_guard_pressed = controls.guard_pressed
-			if follow_up or controls.grab_pressed:
-				_attack_tap = attack_tap
+		if frozen and (follow_up or controls.grab_pressed):
+			_attack_tap = attack_tap
 		attack_tap = ""
+	var power_started := false
 	if attack_tap == "special":
 		attack_tap = ""
-		# Only one-bar moves use the facing captured at the start to select a move.
-		var aim := _special_facing
-		if game.special_tier(special_held) == 3:
-			aim = int(signf(_special_move.x)) if _special_move.x != 0.0 else game.hero.facing
+		var aim := int(signf(_special_move.x)) if _special_move.x != 0.0 else game.hero.facing
 		if game.use_special(special_held, _special_move, aim):
-			_reset_combat_input()
-			_kick_landed = false
-			_charged_strike = false
-			impact = 0.0
-			hit_stop = 0.0
+			# The FIGHT stamp can still be fading after input opens. Show the HUD now.
 			if intro != null:
 				_clear_intro()
-			frozen = false
-			if game.team_time >= 0.0:
-				sound.cue("team_call")
+			if game.team_time < 0.0 and game.super_time < 0.0:
+				# Power takes effect even during hit-stop, without interrupting the current pose.
+				power_started = true
+				_power_flash_start = elapsed
+				_cancel_pending_attack()
+				sound.cue("power_up")
 			else:
-				sound.cue("executive_ultimate" if game.super_kind == "ultimate" else "station_whoosh")
+				_reset_combat_input()
+				_kick_landed = false
+				_charged_strike = false
+				impact = 0.0
+				hit_stop = 0.0
+				frozen = false
+				sound.cue("team_call" if game.team_time >= 0.0 else "executive_ultimate")
 	if attack_tap != "":
 		_punch_hold = 0.0
 		var remaining := game.remaining_ground_hits()
@@ -736,13 +743,14 @@ func _play_frame(dt: float) -> void:
 		else:
 			buffered.punch = ATTACK_BUFFER_TIME if attack_tap == "punch" else 0.0
 			buffered.kick = ATTACK_BUFFER_TIME if attack_tap == "kick" else 0.0
-	if game.team_time >= 0.0 or game.super_time >= 0.0:
-		# Keys pressed during the cinematic must be released before auto-repeat resumes.
+	if power_started or game.team_time >= 0.0 or game.super_time >= 0.0:
+		# Held keys must be released before auto-repeat resumes.
 		_kick_blocked = Input.is_action_pressed("kick")
 		_hop_blocked = Input.is_action_pressed("hop")
 	elif Input.is_action_just_pressed("hop"):
 		buffered.hop = 0.28
 	if frozen:
+		_guard_pressed = controls.guard_pressed
 		# Count only ticks that actually froze recovery. Clearing a wave skips hit-stop.
 		if _ground_punch_hit or _air_punch_hit or _hit_kind in [StrikeInk.Hit.CHARGED, StrikeInk.Hit.KICK]:
 			punch_lead += dt
@@ -919,16 +927,8 @@ func _play_frame(dt: float) -> void:
 		spark = game.super_hits[0] - Vector2(0, 90)
 		if game.station == null:
 			sound.cue("boss_hit")
-		match game.super_kind:
-			"ultimate":
-				sound.cue("boss_land")
-				sound.cue("museum_impact")
-			"fly", "spin":
-				sound.cue("kick")
-			"slam":
-				sound.cue("boss_land")
-			_:
-				sound.cue("punch")
+		sound.cue("boss_land")
+		sound.cue("museum_impact")
 	if (stage != game.stage or crossed or room != game.ghost_room) and game.state == "fight":
 		_attempt_started_at = run_time
 	if previous == "fight" and game.state == "lost":
@@ -1511,6 +1511,12 @@ func _draw_hero(canvas: CanvasItem, feet: Vector2, silhouette: HeroView.Silhouet
 		SpecialChargeFx.behind(canvas, origin, tier, _special_hold, accent)
 		var pulse := 0.24 + tier * 0.05 + 0.07 * sin(_special_hold * 18.0)
 		light = Color(1.0 + accent.r * pulse, 1.0 + accent.g * pulse, 1.0 + accent.b * pulse)
+	elif game.power_time > 0.0 and _power_flash_start >= 0.0:
+		# The animation clock keeps moving between waves and stops on pause.
+		var age := elapsed - _power_flash_start
+		SpecialChargeFx.power(canvas, origin, age, MINT)
+		var pulse := 0.42 * (1.0 - smoothstep(0.0, 0.23, age))
+		light = Color(1.0, 1.0 + pulse, 1.0 + pulse)
 	if game.hero.dash_jump_direction != 0 and _jump_trail.size() > 2:
 		HeroView.draw_jump_trail(canvas, origin, game.hero.dash_jump_direction, _jump_trail)
 	HeroView.draw_hero(canvas, feet, game.hero, elapsed, silhouette, _punch_hold / CHARGE_TIME,
@@ -1558,10 +1564,9 @@ func _shake() -> float:
 			return roundf(amplitude * cos(since_rise * 145.0) * (1.0 - since_rise / 0.1))
 	if game.super_time >= 0.0 and not game.super_hits.is_empty():
 		var since_hit := game.super_time - game.super_impact_time()
-		var ultimate := game.super_kind == "ultimate"
-		var span := 0.26 if ultimate else 0.14
+		var span := 0.26
 		if since_hit >= 0.0 and since_hit < span:
-			return roundf((9.0 if ultimate else 6.0) * cos(since_hit * 121.0) * (1.0 - since_hit / span))
+			return roundf(9.0 * cos(since_hit * 121.0) * (1.0 - since_hit / span))
 	var age := game.team_time - Combat.TEAM_IMPACT
 	if age >= 0 and age < 0.18:
 		return roundf(5.0 * cos(age * 117) * (1.0 - age / 0.18))
@@ -1728,31 +1733,8 @@ func _draw_special_hits(offset: Vector2) -> void:
 	var seconds := game.super_time - game.super_impact_time()
 	if seconds < 0.0 or seconds > 0.34:
 		return
-	var kind := game.super_kind
-	var facing := game.hero.facing
-	if kind in ["burst", "slam"]:
-		var origin := game.hero.pos - offset - Vector2(0, 12 if kind == "slam" else 68)
-		for side in [-1, 1]:
-			var reach: float = side * (40 + 140 * ease(seconds / 0.34, 0.38))
-			StrikeInk.sweep(self, origin, origin + Vector2(reach * 0.6, 12),
-				origin + Vector2(reach, -36), 18, MINT, Color.WHITE, 1.0 - seconds / 0.34)
 	for feet in game.super_hits:
-		var point := feet - offset - Vector2(0, 84)
-		match kind:
-			"ultimate":
-				UltimateFx.impact(self, point, facing, seconds)
-			"hook":
-				# This sheet includes five ticks of ordinary punch anticipation.
-				point += Vector2(-32 * facing, -60)
-				StrikeInk.ground_hook(self, point, facing, seconds + 5.0 / 60.0)
-			"spin", "fly":
-				point.y -= 49 if kind == "fly" else 7
-				StrikeInk.kick_hit(self, point, facing, seconds / 0.24, kind == "fly")
-			"burst", "slam":
-				var side := 1 if feet.x >= game.hero.pos.x else -1
-				StrikeInk.contact(self, point, side, seconds / 0.34, MINT)
-			_:
-				StrikeInk.charge_hit(self, point, facing, seconds)
+		UltimateFx.impact(self, feet - offset - Vector2(0, 84), game.hero.facing, seconds)
 
 
 func _draw_grand_slam(origin: Vector2, age: float) -> void:
@@ -2293,9 +2275,9 @@ func _draw_kingpin_bar(feet: Vector2, foe: Combat.Fighter) -> void:
 		_label("!", origin + Vector2(73, -34), 36, GOLD)
 
 
+const POWER_PERCENT := roundi((Combat.POWER_SCALE - 1.0) * 100)
 const SPECIAL_NAMES := {
-	"burst": "原地爆氣", "rush": "前衝拳", "spin": "後旋踢",
-	"hook": "上勾拳", "slam": "下砸", "fly": "空中飛踢",
+	"power": "爆氣強化  攻擊 +%d%%  %d 秒" % [POWER_PERCENT, Combat.POWER_DURATION],
 	"team": "全員出擊！", "ultimate": "中港路直直挵・究極版",
 }
 const SPECIAL_COLORS := [MINT, GOLD, Color("ff8550")]
@@ -2321,10 +2303,12 @@ func _draw_team_energy() -> void:
 			draw_rect(Rect2(x + 1, 95, 76, 22), Color.WHITE, false, 2)
 	if tier > 0:
 		var move := Input.get_vector("west", "east", "north", "south")
-		var kind := game.special_kind(tier, move, _special_facing)
+		var kind := game.special_kind(tier, move, game.hero.facing)
 		var accent: Color = SPECIAL_COLORS[tier - 1]
-		draw_rect(Rect2(437, 638, 406, 60), INK)
-		_center("放開 I     %d 條    %s" % [tier, SPECIAL_NAMES[kind]], 671, 23, accent)
+		var prompt := "放開 I     %d 條    %s" % [tier, SPECIAL_NAMES[kind]]
+		var width := maxf(406, font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 32)
+		draw_rect(Rect2(640 - width / 2, 638, width, 60), INK)
+		_center(prompt, 671, 23, accent)
 		for i in 3:
 			var x := 449 + i * 128
 			var full := game.energy >= (i + 1) * Combat.ENERGY_BAR
@@ -2337,13 +2321,10 @@ func _draw_team_energy() -> void:
 			if full:
 				draw_rect(Rect2(x, 682, 124 * progress, 6), SPECIAL_COLORS[i])
 	elif game.super_time >= 0.0:
-		if game.super_kind == "ultimate":
-			UltimateFx.panel(self, font, game.super_time, game.super_impact_time())
-			if not game.super_hits.is_empty():
-				var contact := game.super_hits[0] - Vector2(roundf(camera_x) - _shake(), 0)
-				UltimateFx.stamp(self, font, contact, game.super_time - game.super_impact_time())
-		else:
-			_center(SPECIAL_NAMES[game.super_kind], 215, 32, MINT)
+		UltimateFx.panel(self, font, game.super_time, game.super_impact_time())
+		if not game.super_hits.is_empty():
+			var contact := game.super_hits[0] - Vector2(roundf(camera_x) - _shake(), 0)
+			UltimateFx.stamp(self, font, contact, game.super_time - game.super_impact_time())
 	elif game.team_time >= 0.0:
 		var slam := game.station == null and game.team_targets[0].hp == 0
 		_center("滿貫全壘打！" if slam else SPECIAL_NAMES.team, 215, 48 if slam else 36, GOLD)
@@ -2475,6 +2456,8 @@ func _hud() -> void:
 	draw_rect(Rect2(25, 24, 66, 66), MINT)
 	draw_texture_rect_region(SHEET, Rect2(25, 24, 66, 66), Rect2(87, 7, 181, 181))
 	_label("阿豪", Vector2(108, 49), 26)
+	if game.attack_bonus > 0:
+		_label("攻擊 +%d" % game.attack_bonus, Vector2(172, 48), 17, MINT)
 	_label("$ %d" % game.cash, Vector2(261, 49), 24, GOLD)
 	draw_rect(Rect2(106, 60, 242, 26), INK)
 	for i in 10:
@@ -2495,11 +2478,16 @@ func _hud() -> void:
 	_draw_team_energy()
 	if game.started and game.state in ["fight", "clear"]:
 		_draw_rating()
-	if game.noodle_time > 0.0:
+	if game.power_time > 0.0:
+		var seconds := maxi(1, ceili(game.power_time - 1e-9))
+		draw_rect(Rect2(21, 122, 327, 28), Color("10152bf2"))
+		draw_rect(Rect2(21, 122, 4, 28), MINT)
+		_label("爆氣 攻擊 +%d%%  %d 秒" % [POWER_PERCENT, seconds], Vector2(31, 143), 18, MINT)
+		if game.noodle_time > 0.0:
+			_right("炒麵 +%d  %d 秒" % [Combat.NOODLE_BONUS, ceili(game.noodle_time)], 340, 143, 18, GOLD)
+	elif game.noodle_time > 0.0:
 		_label("東泉加辣炒麵  攻擊 +%d  %d 秒" % [Combat.NOODLE_BONUS, ceili(game.noodle_time)],
 			Vector2(24, 144), 20, GOLD)
-	elif game.attack_bonus > 0:
-		_label("攻擊 +%d" % game.attack_bonus, Vector2(24, 139), 18, MINT)
 	if game.traffic != null:
 		var queue := game.traffic
 		draw_rect(Rect2(425, 22, 430, 64), INK)
@@ -2551,15 +2539,17 @@ func _hud() -> void:
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
 	if game.station != null:
 		_draw_station_progress()
-	if game.is_assisted():
-		_label("援助中  減傷 15%", Vector2(131, 139), 18, MINT)
-	if game.supply_attack_scale > 1.0 or game.supply_damage_scale < 1.0:
-		var supplies := PackedStringArray()
-		if game.supply_attack_scale > 1.0:
-			supplies.append("攻擊 +20%")
-		if game.supply_damage_scale < 1.0:
-			supplies.append("減傷 20%")
-		_label("補給  " + "  /  ".join(supplies), Vector2(24, 164), 18, MINT)
+	var supplies := PackedStringArray()
+	if game.supply_attack_scale > 1.0:
+		supplies.append("攻擊+20%")
+	if game.supply_damage_scale < 1.0:
+		supplies.append("減傷20%")
+	if not supplies.is_empty() or game.is_assisted():
+		draw_rect(Rect2(21, 152, 327, 25), Color("10152be8"))
+		if not supplies.is_empty():
+			_label("補給 " + " / ".join(supplies), Vector2(29, 171), 16, MINT)
+		if game.is_assisted():
+			_right("援助 減傷15%", 340, 171, 16, GOLD)
 	if game.team_time >= 0.0 or game.super_time >= 0.0 or _special_hold >= 0.0:
 		if paused:
 			_overlay(stop)

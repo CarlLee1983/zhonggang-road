@@ -104,7 +104,7 @@ func _test_bridge() -> bool:
 
 
 func _test_ceasefire() -> bool:
-	for attack in ["kick", "burst", "team", "ultimate"]:
+	for attack in ["kick", "power", "team", "ultimate"]:
 		var game := _last_wave(Route.BRIDGE_STAGE)
 		var ghost := game.enemies[0]
 		ghost.pos = game.hero.pos + Vector2(65, 0)
@@ -118,16 +118,24 @@ func _test_ceasefire() -> bool:
 			game.step(FRAME, Vector2.ZERO, false, true, false)
 		elif attack == "team":
 			_team(game)
+		elif attack == "power":
+			ghost.hp = 36
+			_expect(game.use_special(0.0, Vector2.ZERO, 1), "power starts on the bridge")
+			_tick(game, 1)
+			_expect(game.power_time > 0.0 and game.state == "fight" and ghost.hp == 36,
+				"power alone cannot trigger the ceasefire")
+			game.step(FRAME, Vector2.ZERO, true, false, false)
 		else:
-			if attack == "burst":
-				ghost.hp = 36
-			_expect(game.use_special(1.0 if attack == "ultimate" else 0.0, Vector2.ZERO, 1), "special starts")
+			_expect(game.use_special(Combat.ULTIMATE_HOLD, Vector2.ZERO, 1), "ultimate starts")
 			_tick(game, 90)
 		_expect(game.state == "dialogue" and ghost.hp == 35 and game.enemies_defeated == 0,
 			attack + " stops at 20% without a KO")
 		var feet := game.hero.pos
 		game.step(1.0, Vector2.RIGHT, true, true, true)
 		_expect(game.hero.pos == feet and ghost.hp == 35 and not game.can_special(), "dialogue freezes the fight")
+		if attack == "power":
+			game.answer_ghost(false)
+			_expect(game.state == "clear" and game.power_time == 0.0, "power ends on leaving the ceasefire")
 	return true
 
 

@@ -11,7 +11,7 @@ func _initialize() -> void:
 		_test_shield, _test_shield_settlement, _test_escape, _test_heavy_stagger,
 		_test_first_wave, _test_path, _test_settlement, _test_armor, _test_exclusions,
 		_test_timers, _test_landing, _test_landing_order, _test_wall, _test_crossover,
-		_test_interruption, _test_waves, _test_retry, _test_push, _test_push_path,
+		_test_throw_power, _test_waves, _test_retry, _test_push, _test_push_path,
 		_test_push_input, _test_push_end, _test_cart_path, _test_cart_end, _test_pick, _test_toss, _test_miss,
 		_test_drop, _test_pick_input, _test_pick_after_guard, _test_parcel_end, _test_base,
 	]:
@@ -190,18 +190,25 @@ func _test_crossover() -> bool:
 	return true
 
 
-func _test_interruption() -> bool:
-	var game := _street()
-	var body := game.grabbed
-	body.hp = 200
-	game.energy = 8
-	game.cargo_pos = game.hero.pos + Vector2(198, 0)
-	_grab(game)
-	game.step(0.35, Vector2.ZERO, false, false, false)
-	_expect(game.use_special(0.0, Vector2.ZERO, 1), "burst interrupts the throw before landing")
-	game.step(0.8, Vector2.ZERO, false, false, false)
-	_expect(not body.thrown and body.hp == 105 and game.cargo_pos != Vector2.ZERO,
-		"an interrupted throw cannot break cargo")
+func _test_throw_power() -> bool:
+	for before_release in [true, false]:
+		var game := _street()
+		var body := game.grabbed
+		body.hp = 200
+		game.energy = 8
+		game.cargo_pos = game.hero.pos + Vector2(198, 0)
+		var other := _foe(game, 165)
+		if before_release:
+			_expect(game.use_special(0.0, Vector2.ZERO, 1), "power during the grab")
+		_grab(game)
+		if not before_release:
+			_expect(game.use_special(0.0, Vector2.ZERO, 1), "power during the throw")
+		_expect(body.thrown and game.hero.pose == "throw", "power preserves the throw")
+		game.step(0.8, Vector2.ZERO, false, false, false)
+		_expect(not body.thrown and body.hp == (145 if before_release else 160) and game.cargo_pos == Vector2.ZERO,
+			"power only boosts the initial throw, landing on cargo still costs ten HP")
+		_expect(other.hp == 84 and game.energy == 1 and game.rating.hits == 3,
+			"secondary collisions keep their damage and award no energy")
 	return true
 
 
@@ -408,6 +415,9 @@ func _test_toss() -> bool:
 			var adjacent := _foe(game, 80 * direction, 45)
 			var behind := _foe(game, -29 * direction)
 			_grab(game)
+			if direction == -1:
+				game.energy = 8
+				_expect(game.use_special(0.0, Vector2.ZERO, 1), "activate power with a parcel in flight")
 			_expect(game.hero.pose == "throw" and game.parcel_direction == direction
 				and game.parcel_height > 0 and not game.can_pick_parcel(), "L throws the held parcel")
 			for frame in 33:
@@ -565,6 +575,9 @@ func _test_cart_path() -> bool:
 			var beyond := _foe(game, 595 * direction)
 			var impacts: Array[Dictionary] = []
 			_grab(game)
+			if direction == -1:
+				game.energy = 8
+				_expect(game.use_special(0.0, Vector2.ZERO, 1), "activate power while the cart rolls")
 			for frame in 42:
 				game.step(dt, Vector2.ZERO, false, false, false)
 				impacts.append_array(game.throw_impacts)

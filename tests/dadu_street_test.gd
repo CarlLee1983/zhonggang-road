@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_test_attacks()
 	_test_split(false)
 	_test_split(true)
+	_test_split_power()
 	_test_box()
 	_test_last_hit_at_exit()
 	_test_dodge()
@@ -94,6 +95,37 @@ func _test_split(lethal: bool) -> void:
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_tick(game, 75)
 	_expect(game.state == "clear" and game.enemies_defeated == 3, "no second split on KO")
+
+
+func _test_split_power() -> void:
+	for scenario in ["fatal", "survivor", "fatal with ally"]:
+		var game := _finale()
+		var king := game.enemies[0]
+		game.hero.pos = king.pos - Vector2(65, 0)
+		king.hp = 95 if scenario == "survivor" else 10
+		if scenario == "fatal with ally":
+			var ally := Combat.Fighter.new(game.hero.pos + Vector2(200, 0), 100, 1, -1, "melee")
+			ally._recovery = 2.0
+			game.enemies.append(ally)
+		game.energy = 8
+		game.noodle_time = 15.0
+		_expect(game.use_special(0.0, Vector2.ZERO, 1), "activate power before the split")
+		game.step(FRAME, Vector2.ZERO, true, false, false)
+		_expect(king.pose == "inflate" and (king.hp > 0) == (scenario == "survivor"),
+			"the powered punch triggers the intended split (%s)" % scenario)
+		var remaining := game.power_time
+		var noodles := game.noodle_time
+		_tick(game, 70)
+		_expect(game.enemies.any(func(foe: Combat.Fighter) -> bool: return foe.kind == Station.MINI_KIND),
+			"the minis have spawned")
+		var elapsed := 0.0 if scenario == "fatal" else 70 * FRAME
+		_expect(is_equal_approx(game.power_time, remaining - elapsed),
+			"only a split without live targets pauses power (%s)" % scenario)
+		_expect(is_equal_approx(game.noodle_time, noodles - 70 * FRAME)
+			and is_equal_approx(game.rating.remaining, 2.0 - 70 * FRAME), "noodles and rating keep ticking")
+		_tick(game)
+		_expect(is_equal_approx(game.power_time, remaining - elapsed - FRAME),
+			"power ticks again when the minis can be hit (%s)" % scenario)
 
 
 func _test_box() -> void:

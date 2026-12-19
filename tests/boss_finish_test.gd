@@ -126,8 +126,8 @@ func _run() -> void:
 		scene._physics_process(DT)
 	_expect(scene.finish != null and game.hero.pos == origin and game.attack_count == 0,
 		"no leftover dash movement or punch during the victory sequence")
-	# A special can be the first hit of the fight. The victory flash must not reuse a previous hit.
-	for held in [0.0, Combat.ULTIMATE_HOLD]:
+	# The first damaging hit must anchor the victory flash, even after a power-up.
+	for held in [0.0, Combat.TEAM_HOLD, Combat.ULTIMATE_HOLD]:
 		game.reset()
 		game.started = true
 		game.stage = 3
@@ -135,16 +135,37 @@ func _run() -> void:
 		scene.finish = null
 		scene.spark = Vector2.ZERO
 		var boss := game.enemies[0]
-		boss.pos = game.hero.pos + Vector2(130, 0)
+		var feet := game.hero.pos + Vector2(130, 0)
+		boss.pos = feet
 		boss.hp = 1
 		game.energy = Combat.MAX_ENERGY
-		_expect(game.use_special(held, Vector2.ZERO, 1), "activate a lethal special")
-		for tick in 80:
+		_expect(game.use_special(held, Vector2.ZERO, 1), "activate a special at one boss HP")
+		if held == 0.0:
+			for tick in 40:
+				scene._physics_process(DT)
+			_expect(game.power_time > 0.0 and scene.finish == null and game.state == "fight"
+				and boss.hp == 1 and scene.spark == Vector2.ZERO,
+				"power alone produces no damage, hit spark or victory")
+			var jab := InputEventKey.new()
+			jab.physical_keycode = KEY_J
+			jab.pressed = true
+			scene._input(jab)
+			jab.pressed = false
+			scene._input(jab)
+		for tick in 160 if held == Combat.TEAM_HOLD else 80:
 			scene._physics_process(DT)
 			if scene.finish != null:
 				break
-		_expect(scene.finish != null and scene.spark.distance_to(boss.pos - Vector2(0, 90)) < 12,
-			"special victory flash starts at the defeated boss")
+		_expect(scene.finish != null and scene.finish.feet == feet and boss.hp == 0,
+			"the victory sequence starts at the defeated boss's feet")
+		if held == 0.0:
+			# At 130 px the jab connects at the edge of the extended glove.
+			_expect(scene.spark == game.hero.pos + Vector2(90, -87),
+				"the powered jab starts the victory flash at the glove")
+		else:
+			_expect(scene.spark.distance_to(boss.pos - Vector2(0, 90)) < 12,
+				"special victory flash starts at the defeated boss")
+		_expect(game.power_time == 0.0, "no power remains during the victory sequence")
 	# The ultimate alone gets the vermilion cut-in. Pausing freezes its printed layers.
 	for held in [0.0, Combat.ULTIMATE_HOLD]:
 		game.reset()
@@ -154,7 +175,7 @@ func _run() -> void:
 		scene.finish = null
 		scene.paused = false
 		game.energy = Combat.MAX_ENERGY
-		_expect(game.use_special(held, Vector2.RIGHT, 1), "start a rush to inspect the cut-in")
+		_expect(game.use_special(held, Vector2.RIGHT, 1), "start a special to inspect the cut-in")
 		for tick in 12:
 			scene._physics_process(DT)
 		var shot := await _capture()

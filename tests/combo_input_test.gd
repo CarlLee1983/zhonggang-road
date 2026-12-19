@@ -289,7 +289,7 @@ func _interrupt_rapid_chain(game: Combat, interruption: String) -> void:
 		"special":
 			game.energy = 8
 			await _hold_special(game, 1)
-			_expect(game.super_time >= 0.0, "special interrupts the jab")
+			_expect(game.power_time > 0.0 and game.hero.pose == "punch", "power clears queued hits but preserves the jab")
 		"reset":
 			await _restart()
 			expected = 0
@@ -1084,7 +1084,85 @@ func _hold_special(game: Combat, ticks: int) -> void:
 	await physics_frame
 
 
+func _power_during_hit_stop(main: Node, game: Combat) -> void:
+	for guard_first in [true, false]:
+		var foe := await _fresh_encounter(game)
+		if foe == null:
+			return
+		game.energy = 16
+		game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
+		main.hit_stop = 3.0 / 60.0
+		_key(KEY_I, true)
+		if guard_first:
+			_key(KEY_SHIFT, true)
+		_key(KEY_I, false)
+		if not guard_first:
+			_key(KEY_SHIFT, true)
+		_key(KEY_SHIFT, false)
+		for frame in 3:
+			await physics_frame
+		_expect(game.energy == 8 and game.power_time == 6.0 and not game.perfect_guard,
+			"power spends once during hit-stop without advancing combat")
+		await physics_frame
+		_expect(game.perfect_guard and game.hero.hp == game.hero.max_hp,
+			"Shift tapped on either side of I release still parries on the first live tick")
+		await _tap_key(KEY_J)
+		_expect(foe.hp == 97, "the newly powered guard counter still connects")
+
+
+func _power_held_keys(game: Combat) -> void:
+	for key: Key in [KEY_J, KEY_K, KEY_SPACE]:
+		if await _fresh_encounter(game) == null:
+			return
+		game.energy = 16
+		_key(KEY_I, true)
+		_key(key, true)
+		_key(KEY_I, false)
+		for frame in 50:
+			await physics_frame
+		_expect(game.energy == 8 and game.attack_count == 0 and game.hero.height == 0.0 and not game.dashing,
+			"holding %s through power must not replay an action" % OS.get_keycode_string(key))
+		# A release and the next press may arrive between physics ticks.
+		_key(key, false)
+		await _tap_key(key)
+		_expect(game.hero.height > 0.0 if key == KEY_SPACE else game.attack_count == 1,
+			"fresh %s immediately works after release" % OS.get_keycode_string(key))
+
+
+func _power_in_motion(main: Node, game: Combat) -> void:
+	if await _fresh_encounter(game) == null:
+		return
+	game.energy = 24
+	_key(KEY_I, true)
+	await physics_frame
+	main.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_key(KEY_I, false)
+	await physics_frame
+	_expect(main.paused and game.energy == 24 and game.power_time == 0.0, "focus loss cancels I")
+	await _tap_key(KEY_P)
+	await physics_frame
+	await _tap_key(KEY_SPACE)
+	var height := game.hero.height
+	await _hold_special(game, 1)
+	_expect(game.energy == 16 and game.power_time > 0.0 and game.hero.height > height and game.hero.pose == "jump",
+		"an airborne tap boosts without replacing the rising jump")
+	for frame in 45:
+		await physics_frame
+	_expect(game.hero.height == 0.0 and game.attack_count == 0, "a powered jump lands normally")
+	game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
+	await physics_frame
+	var hp := game.hero.hp
+	var progress := game.hero.pose_progress
+	await _hold_special(game, 0)
+	_expect(hp < game.hero.max_hp and game.energy == 8 and game.hero.pose == "hurt" and
+		game.hero.pose_progress == progress and main.hit_stop > 0.0 and main.impact > 0.0,
+		"refreshing during a real hit leaves hurt, freeze and impact intact")
+
+
 func _special_selection(main: Node, game: Combat) -> void:
+	await _power_in_motion(main, game)
+	await _power_held_keys(game)
+	await _power_during_hit_stop(main, game)
 	var target := await _fresh_encounter(game)
 	if target == null:
 		return
@@ -1097,8 +1175,8 @@ func _special_selection(main: Node, game: Combat) -> void:
 	_key(KEY_D, false)
 	for frame in 16:
 		await physics_frame
-	_expect(game.super_kind == "rush" and not main.station_view.bursts.is_empty()
-		and main.station_view.bursts[-1].direction == 1, "a lethal rush sends a crossed target forward")
+	_expect(game.energy == 0 and game.super_time < 0 and target.hp == 1 and main.station_view.bursts.is_empty(),
+		"a same-tick I tap while moving spends one bar without hitting a one-HP target")
 
 	for guarding in [true, false]:
 		if await _fresh_encounter(game) == null:
@@ -1112,7 +1190,7 @@ func _special_selection(main: Node, game: Combat) -> void:
 		await _tap_key(KEY_I)
 		await physics_frame
 		_key(KEY_SHIFT, false)
-		_expect(game.super_kind == "burst" and game.energy == 8,
+		_expect(game.power_time > 0 and game.energy == 8 and (not guarding or game.hero.pose == "guard"),
 			"release I once during guard or hit-stop")
 
 	if await _fresh_encounter(game) == null:
@@ -1128,19 +1206,19 @@ func _special_selection(main: Node, game: Combat) -> void:
 	await physics_frame
 	_key(KEY_I, false)
 	await physics_frame
-	_expect(not main.paused and game.energy == 24 and game.team_time < 0 and game.super_time < 0,
+	_expect(not main.paused and game.energy == 24 and game.team_time < 0 and game.super_time < 0 and game.power_time == 0,
 		"pause cancels a held I even when released after resume")
 	await _tap_key(KEY_I)
 	await physics_frame
-	_expect(game.energy == 16 and game.super_time >= 0 and game.team_time < 0,
+	_expect(game.energy == 16 and game.power_time > 0 and game.team_time < 0,
 		"a fresh tap starts at one bar even with three available")
 
 	# At 60 Hz the second and third tiers begin on ticks 24 and 54.
-	await _special_release(game, 24, 23, 16, "personal")
+	await _special_release(game, 24, 23, 16, "power")
 	await _special_release(game, 24, 53, 8, "team")
 	await _special_release(game, 24, 54, 0, "ultimate")
 	await _special_release(game, 23, 72, 7, "team")
-	await _special_release(game, 15, 72, 7, "personal")
+	await _special_release(game, 15, 72, 7, "power")
 
 	if await _fresh_encounter(game) == null:
 		return
@@ -1152,8 +1230,8 @@ func _special_selection(main: Node, game: Combat) -> void:
 	_key(KEY_I, false)
 	_key(KEY_A, false)
 	await physics_frame
-	_expect(game.energy == 16 and game.super_kind == "spin",
-		"pressing back after I selects a spin relative to the original facing")
+	_expect(game.energy == 16 and game.power_time > 0 and game.super_time < 0,
+		"turning around after pressing I still activates power")
 
 
 func _special_release(game: Combat, energy: int, ticks: int, remaining: int, expected: String) -> void:
@@ -1165,7 +1243,9 @@ func _special_release(game: Combat, energy: int, ticks: int, remaining: int, exp
 	if game.team_time >= 0:
 		fired = "team"
 	elif game.super_time >= 0:
-		fired = "ultimate" if game.super_kind == "ultimate" else "personal"
+		fired = game.super_kind
+	elif game.power_time > 0:
+		fired = "power"
 	_expect(game.energy == remaining and fired == expected,
 		"%d energy, %d ticks: expected %s with %d left, got %s with %d" % [
 			energy, ticks, expected, remaining, fired, game.energy])
@@ -1180,7 +1260,7 @@ func _team_key(game: Combat, foe: Combat.Fighter) -> void:
 	var before := game.attack_count
 	await _tap_key(KEY_I)
 	await physics_frame
-	_expect(game.team_time < 0 and game.super_time < 0 and game.energy == 7 and game.attack_count == before,
+	_expect(game.team_time < 0 and game.super_time < 0 and game.energy == 7 and game.power_time == 0 and game.attack_count == before,
 		"I with less than one bar does nothing")
 	game.energy = 24
 	await _hold_special(game, 24)

@@ -39,7 +39,7 @@ func _call_for_help() -> void:
 
 
 func _specials() -> void:
-	for kind in ["burst", "team", "ultimate", "stunned"]:
+	for kind in ["power", "team", "ultimate", "stunned"]:
 		var game := _start_move(70.0, false)
 		var boss := game.enemies[0]
 		game.energy = Combat.MAX_ENERGY
@@ -51,15 +51,27 @@ func _specials() -> void:
 		elif kind == "team":
 			game.call_team()
 			game.step(2.5, Vector2.ZERO, false, false, false)
+		elif kind == "power":
+			_expect.call(game.use_special(0.0, Vector2.ZERO, 1), "power starts during the son's tell")
+			_tick(game)
+			_expect.call(boss.hp == 445 and game.executive.phase == "warn" and game.boss_stun == 0.0,
+				"power alone cannot interrupt the son or call the father")
+			game.step(FRAME, Vector2.ZERO, true, false, false)
 		else:
-			game.use_special(1.0 if kind == "ultimate" else 0.0, Vector2.ZERO, 1)
+			game.use_special(Combat.ULTIMATE_HOLD, Vector2.ZERO, 1)
 			game.step(game.super_duration(), Vector2.ZERO, false, false, false)
 		_expect.call(boss.hp == 444 and game.executive.phase == "call" and game.boss_stun == 0.0,
 			"%s stops at the son's HP limit without stunning the father" % kind)
 		game.energy = Combat.MAX_ENERGY
 		_expect.call(not game.can_special(), "the call cannot be interrupted by another special")
-		_tick(game, 96)
+		var remaining := game.power_time
+		# The melee hit already advanced the call by one frame.
+		_tick(game, 95 if kind in ["power", "stunned"] else 96)
 		_expect.call(game.executive.father and boss.hp == 444, "father joins on time after %s" % kind)
+		if kind == "power":
+			_expect.call(remaining > 0.0 and game.power_time == remaining, "the call preserves the power timer")
+			_tick(game)
+			_expect.call(game.power_time < remaining, "power counts down again against the father")
 
 
 func _lanes() -> void:

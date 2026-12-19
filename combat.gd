@@ -18,8 +18,10 @@ const MAX_ENERGY := 3 * ENERGY_BAR
 const TEAM_COST := 2 * ENERGY_BAR
 const TEAM_HOLD := 0.4
 const ULTIMATE_HOLD := 0.9
-const SUPER_TRAVEL := {"rush": 300.0, "fly": 255.0, "ultimate": 660.0}
-const SUPER_DAMAGE := {"burst": 65, "rush": 75, "spin": 70, "hook": 90, "slam": 70, "fly": 85, "ultimate": 240}
+const POWER_DURATION := 6.0
+const POWER_SCALE := 1.5
+const ULTIMATE_TRAVEL := 660.0
+const ULTIMATE_DAMAGE := 240
 const TEAM_IMPACT := 1.65
 const TEAM_DURATION := 2.5
 const TEAM_DAMAGE := 150
@@ -272,6 +274,7 @@ var museum: MuseumBoss
 var executive: ExecutiveBoss
 var chapter_boss: ChapterBoss
 var hero: Fighter
+var power_time := 0.0
 var noodle_time := 0.0
 var noodle_alley := Vector2.ZERO
 var _pile_origin_x := 0.0
@@ -344,7 +347,11 @@ var has_wuqi_warning := false
 var has_manifest := false
 var has_warehouse_badge := false
 var cash: int
-var state: String
+var state: String:
+	set(value):
+		state = value
+		if state != "fight":
+			power_time = 0.0
 var started: bool
 var attack_count := 0
 var kick_connected := false
@@ -426,6 +433,7 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 	enemies.clear()
 	noodle_alley = Vector2.ZERO
 	noodle_time = 0.0
+	power_time = 0.0
 	_clear_cargo()
 	_clear_parcel()
 	cargo_pushed = false
@@ -516,6 +524,9 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 	if state == "fight" and not enemies.is_empty() and not _boss_changing_phase():
 		rating.tick(dt)
 		noodle_time = maxf(0.0, noodle_time - dt)
+		# A defeated jelly king remains in enemies until the minis spawn.
+		if power_time > 0.0 and _has_living_enemy():
+			power_time = power_time - dt if power_time > dt + 1e-9 else 0.0
 	var before_x := hero.pos.x
 	var movement := move.limit_length()
 	if dt > 0.0:
@@ -1029,13 +1040,20 @@ func _calling_father() -> bool:
 	return executive != null and executive.phase == "call"
 
 
+func _has_living_enemy() -> bool:
+	for foe in enemies:
+		if foe.hp > 0:
+			return true
+	return false
+
+
 func can_special() -> bool:
 	if ghost_enemy != null and ghost_enemy.in_intro():
 		return false
 	if chapter_boss != null and chapter_boss.in_handoff():
 		return false
 	return started and state == "fight" and not _calling_father() and hero.hp > 0 and energy >= ENERGY_BAR \
-		and team_time < 0.0 and super_time < 0.0 and enemies.any(func(foe: Fighter) -> bool: return foe.hp > 0)
+		and team_time < 0.0 and super_time < 0.0 and _has_living_enemy()
 
 
 func special_tier(held: float) -> int:
@@ -1046,20 +1064,12 @@ func special_tier(held: float) -> int:
 	return 1 if energy >= ENERGY_BAR else 0
 
 
-func special_kind(tier: int, move: Vector2, facing: int) -> String:
-	if tier == 3:
-		return "ultimate"
-	if tier == 2:
-		return "team"
-	if tier != 1:
-		return ""
-	if hero.height > 0.0:
-		return "fly"
-	if move.y != 0.0:
-		return "hook" if move.y < 0.0 else "slam"
-	if move.x != 0.0:
-		return "rush" if move.x * facing > 0.0 else "spin"
-	return "burst"
+func special_kind(tier: int, _move: Vector2, _facing: int) -> String:
+	match tier:
+		1: return "power"
+		2: return "team"
+		3: return "ultimate"
+	return ""
 
 
 func _reset_hero_action() -> void:
@@ -1089,21 +1099,27 @@ func use_special(held: float, move: Vector2, facing: int) -> bool:
 		return call_team()
 	_add_noise()
 	energy -= tier * ENERGY_BAR
+	if tier == 1:
+		_drop_parcel()
+		_chain_time = 0.0
+		_ground_chain = GroundChain.NONE
+		power_time = POWER_DURATION
+		return true
 	super_kind = special_kind(tier, move, facing)
 	_reset_hero_action()
 	super_time = 0.0
 	super_origin = hero.pos
 	_super_height = hero.height
-	hero.facing = -facing if super_kind == "spin" else facing
+	hero.facing = facing
 	return true
 
 
 func super_impact_time() -> float:
-	return 0.48 if super_kind == "ultimate" else 0.24
+	return 0.48
 
 
 func super_duration() -> float:
-	return 1.12 if super_kind == "ultimate" else 0.62
+	return 1.12
 
 
 func _end_super() -> void:
@@ -1118,19 +1134,9 @@ func _step_super(dt: float) -> float:
 	var previous := super_time
 	super_time += dt
 	var windup := minf(1.0, super_time / impact)
-	var landing := clampf((super_time - impact) / 0.18, 0.0, 1.0)
-	if super_kind in SUPER_TRAVEL:
-		var distance: float = SUPER_TRAVEL[super_kind]
-		var travel := clampf((windup - 0.3) / 0.7, 0.0, 1.0)
-		hero.pos = _bounds(super_origin + Vector2(hero.facing * distance * travel, 0))
-		hero.height = _super_height * (1.0 - windup)
-		if super_kind == "fly":
-			# Aim the boot at head height even if the kick starts at the jump apex.
-			hero.height = (lerpf(_super_height, 54.0, windup) + 25.0 * sin(PI * windup)) * (1.0 - landing)
-	elif super_kind == "slam":
-		hero.height = maxf(0.0, 76.0 * sin(PI * windup))
-	elif super_kind == "hook":
-		hero.height = 55.0 * windup * (1.0 - landing)
+	var travel := clampf((windup - 0.3) / 0.7, 0.0, 1.0)
+	hero.pos = _bounds(super_origin + Vector2(hero.facing * ULTIMATE_TRAVEL * travel, 0))
+	hero.height = _super_height * (1.0 - windup)
 	if previous < impact and super_time >= impact - 1e-9:
 		super_time = maxf(super_time, impact)
 		_super_impact()
@@ -1138,64 +1144,18 @@ func _step_super(dt: float) -> float:
 	if remaining < -1e-9:
 		return 0.0
 	if station == null and not enemies.is_empty():
-		if super_kind == "ultimate" and enemies[0].hp > 0 and not _calling_father():
+		if enemies[0].hp > 0 and not _calling_father():
 			boss_stun = BOSS_STUN_DURATION
 		_remove_defeated(0)
 	_end_super()
 	return remaining if remaining > 1e-9 else 0.0
 
 
-func _super_reaches(offset: Vector2) -> bool:
-	var forward := offset.x * hero.facing
-	match super_kind:
-		"burst": return offset.length() <= 230.0
-		"slam": return absf(offset.x) <= 260.0 and absf(offset.y) <= 140.0
-		"spin": return absf(offset.x) <= 215.0 and absf(offset.y) <= 75.0
-		"hook": return forward >= -20.0 and forward <= 170.0 and absf(offset.y) <= 60.0
-		"rush", "fly":
-			var reach := absf(hero.pos.x - super_origin.x) + 115.0
-			return forward >= -20.0 and forward <= reach and absf(offset.y) <= 65.0
-	return false
-
-
 func _super_impact() -> void:
-	var damage: int = SUPER_DAMAGE[super_kind]
-	if super_kind == "ultimate":
-		for enemy in enemies:
-			if enemy.hp > 0:
-				super_hits.append(enemy.pos)
-		_sweep_impact(super_origin, damage)
-		return
-	if _super_reaches(street_events.puppet - super_origin):
-		street_events.hit(damage)
-	for index in range(enemies.size() - 1, -1, -1):
-		var enemy := enemies[index]
-		var offset := enemy.pos - super_origin
-		if enemy.hp == 0 or not _super_reaches(offset):
-			continue
-		if enemy.kind == 3:
-			var before := enemy.hp
-			_damage_boss(enemy, damage)
-			if enemy.hp < before:
-				rating.hit(super_kind)
-				super_hits.append(enemy.pos)
-			continue
-		super_hits.append(enemy.pos)
-		var hp_before := enemy.hp
-		var launch := super_kind == "hook" and enemy.is_light()
-		var direction := 1 if offset.x >= 0.0 else -1
-		_receive_hit(enemy, damage, 0.0 if launch else 105.0, direction, 0.0)
-		if enemy.hp < hp_before:
-			rating.hit(super_kind)
-		enemy.rush_return = false
-		enemy._riposte_pending = false
-		enemy.block_time = 0.0
-		if launch:
-			_launch(enemy)
-		elif super_kind == "slam":
-			enemy.pose = "knocked_down"
-			enemy._pose_time = 0.75
-		_remove_defeated(index)
+	for enemy in enemies:
+		if enemy.hp > 0:
+			super_hits.append(enemy.pos)
+	_sweep_impact(super_origin, ULTIMATE_DAMAGE)
 
 
 func can_call_team() -> bool:
@@ -1684,7 +1644,7 @@ func _finish_grab(move: Vector2, controls: Controls) -> void:
 	hero._pose_time = THROW_TIME if throwing else KICK_POSE_TIME
 	hero._recovery = THROW_TIME if throwing else GROUND_KICK_HIT_INTERVAL
 	var base_damage := 30 if throwing else (15 if knee else 24)
-	var damage := roundi((base_damage + strike_bonus()) * supply_attack_scale)
+	var damage := _strike_damage(base_damage)
 	var hp_before := target.hp
 	_receive_hit(target, damage, 10.0 if knee else 0.0, hero.facing, 0.0)
 	if target.hp < hp_before:
@@ -1785,11 +1745,11 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 	var base_damage := 45 if charged else (24 if kick else 15)
 	if dodge_counter:
 		base_damage = roundi(base_damage * 1.5)
-	var damage := roundi((base_damage + strike_bonus()) * supply_attack_scale)
+	var damage := _strike_damage(base_damage)
 	var clock_offset := street_events.puppet - hero.pos
 	var forward := clock_offset.x * hero.facing
 	if forward >= -20.0 and forward <= attack_range and absf(clock_offset.y) <= lane:
-		street_events.hit(damage)
+		street_events.hit(_strike_damage(base_damage, false))
 	if charged or (not kick and chain == GroundChain.KICK):
 		hero.punch_step = 1
 	elif chain == GroundChain.KNEE and not kick:
@@ -2054,6 +2014,13 @@ func _collision_hit(other: Fighter, direction: int, dt: float, stepped: Array[Fi
 		# Keep the new hit pose at its first frame.
 		stepped.append(other)
 	rating.throw_collision()
+
+
+func _strike_damage(base_damage: int, against_enemy := true) -> int:
+	var damage := (base_damage + strike_bonus()) * supply_attack_scale
+	if against_enemy and power_time > 0.0:
+		damage *= POWER_SCALE
+	return roundi(damage)
 
 
 func strike_bonus() -> int:
