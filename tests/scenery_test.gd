@@ -190,11 +190,19 @@ func _advance(scene: Node, ticks: int) -> void:
 
 
 func _street_frame(scene: Node) -> Image:
-	scene.paused = false
 	scene.transform = Transform2D.IDENTITY
-	scene.scenery.queue_redraw()
-	scene.queue_redraw()
-	await RenderingServer.frame_post_draw
+	# Losing window focus during the draw can pause the manually stepped clock.
+	# Redraw that same tick before comparing pixels or advancing the walker.
+	for attempt in 2:
+		if scene.paused:
+			scene.paused = false
+			scene.sound.set_paused(false)
+		scene.scenery.queue_redraw()
+		scene.queue_redraw()
+		await RenderingServer.frame_post_draw
+		if not scene.paused:
+			break
+	_expect(not scene.paused, "could not render the unpaused station")
 	return root.get_texture().get_image()
 
 

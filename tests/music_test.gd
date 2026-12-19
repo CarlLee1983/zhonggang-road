@@ -537,13 +537,24 @@ func _test_ending_music() -> void:
 		sound.queue_free()
 		return
 	sound.set_quiet(false)
+	var playback := music.get_stream_playback()
 	sound.set_paused(true)
-	await create_timer(0.10).timeout
+	# A long transition frame can expire a SceneTree timer before the next audio mix.
+	deadline = Time.get_ticks_msec() + 100
+	while Time.get_ticks_msec() < deadline:
+		await process_frame
 	var position := music.get_playback_position()
-	await create_timer(0.18).timeout
+	deadline = Time.get_ticks_msec() + 180
+	while Time.get_ticks_msec() < deadline:
+		await process_frame
 	_expect(music.stream_paused and is_equal_approx(music.get_playback_position(), position),
 		"pausing during the ending holds the original position")
 	sound.set_paused(false)
+	deadline = Time.get_ticks_msec() + 800
+	while music.get_playback_position() <= position and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(not music.stream_paused and music.get_stream_playback() == playback
+		and music.get_playback_position() > position, "the same ending playback resumes without restarting")
 	music.seek(ending.get_length() - 0.08)
 	await create_timer(0.22).timeout
 	var coda := music.stream as AudioStreamOggVorbis
