@@ -11,6 +11,9 @@ const Traffic = preload("res://chaoma_traffic.gd")
 const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
+const DistrictErrandView = preload("res://district_errand_view.gd")
+const DistrictPropView = preload("res://district_prop_view.gd")
+const DistrictGuardians = preload("res://district_guardians.gd")
 const BossIntro = preload("res://boss_intro.gd")
 const BossFinish = preload("res://boss_finish.gd")
 const GhostView = preload("res://ghost_view.gd")
@@ -419,6 +422,13 @@ func _reset_camera() -> void:
 			station_view.update_station(game, roundf(camera_x), 0.0)
 
 
+func _reset_street_view() -> void:
+	station_view.reset()
+	DistrictView.DistrictScenery.prepare(game.stage)
+	DistrictErrandView.prepare(game.stage)
+	StationView.DistrictGuardianView.prepare(game.stage)
+
+
 func _reset_presentation() -> void:
 	_movie_start = elapsed
 	ending_time = 0.0
@@ -426,7 +436,7 @@ func _reset_presentation() -> void:
 	_clear_intro()
 	finish = null
 	_teammates.clear()
-	station_view.reset()
+	_reset_street_view()
 	_throw_fx.impacts.clear()
 	street_reward_time = 0.0
 	shopping = false
@@ -821,13 +831,15 @@ func _play_frame(dt: float) -> void:
 	var station_poses: Array[String] = []
 	var guardian_frame := -1
 	var guardian_facing := 0
+	var guardian_height := 0.0
 	if game.station != null:
 		for enemy: Combat.Fighter in targets:
 			station_poses.append(enemy.pose)
-			if enemy.porter or (enemy.guardian and stage in [1, 4, Station.MUSEUM_PLAZA_STOP]):
+			if enemy.porter or enemy.guardian:
 				# Save the last visible cel before combat replaces the pose and facing.
 				guardian_frame = StationView.guardian_frame(enemy, elapsed - dt)
 				guardian_facing = enemy.facing
+				guardian_height = enemy.height
 	if charged:
 		_dash_path.clear()
 		_dash_path.append(game.hero.pos - Vector2(0, height))
@@ -881,6 +893,8 @@ func _play_frame(dt: float) -> void:
 		_throw_fx.add(event, stage == 4)
 		if event.target != null:
 			collision_directions[event.target] = event.direction
+		if event.has("fixture"):
+			continue  # Each thrown fixture has its own material sound.
 		if event.get("shield", false):
 			sound.cue("executive_briefcase")
 		elif station_foley and event.get("parcel", false):
@@ -945,6 +959,11 @@ func _play_frame(dt: float) -> void:
 			_midnight_start = elapsed
 			sound.cue("midnight")
 		if station_foley:
+			if Station.is_district(stage):
+				for cue in game.prop_cues:
+					sound.cue(cue)
+				if game.street_events.rewarded:
+					sound.cue("station_dodge")
 			if game.street_events.call_number:
 				sound.cue("order_ready")
 			if game.street_events.bell:
@@ -975,7 +994,10 @@ func _play_frame(dt: float) -> void:
 			if station_poses[i] == "warn" and enemy.pose in ["punch", "charge", "pulse", "canopy", "throw", "quake", "broadcast"]:
 				if enemy.kind == Station.KIOSK_KIND and enemy.street_move == "paper":
 					station_view.print_slip(enemy.pos, enemy.facing)
-				sound.cue("street_pulse" if enemy.pose in ["pulse", "broadcast"] else "station_whoosh")
+				if enemy.district >= 0:
+					sound.cue_district_move(enemy.street_move, enemy.chain)
+				else:
+					sound.cue("street_pulse" if enemy.pose in ["pulse", "broadcast"] else "station_whoosh")
 				if enemy.pose in ["pulse", "canopy"] and enemy._charge_dodged:
 					station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
 					sound.cue("station_dodge")
@@ -1076,7 +1098,7 @@ func _play_frame(dt: float) -> void:
 				feet.x = contacts[i].x
 			station_view.defeat(feet, targets[i].kind, away, targets[i]._style, targets[i].elite,
 					stage, game._street_roll, targets[i].old_city, targets[i].porter,
-					delay, targets[i].guardian, facing, before_contact)
+					delay, targets[i].guardian, facing, before_contact, guardian_height)
 	if room < 0 and game.street_events != null:
 		if game.street_events.puppet_hit:
 			if not hit_shown and team_before < 0.0 and super_before < 0.0:
@@ -1130,7 +1152,7 @@ func _play_frame(dt: float) -> void:
 	if stage != game.stage or crossed or room != game.ghost_room:
 		_kick_landed = false
 		_reset_combat_input()
-		station_view.reset()
+		_reset_street_view()
 		_throw_fx.impacts.clear()
 		visit_time = 0
 		transition = 0.34
@@ -1615,14 +1637,15 @@ func _draw_scenery() -> void:
 		return
 	if game.station != null:
 		var left := roundf(camera_x) - _shake()
-		if game.stage == Station.SOGO_STOP:
+		if game.stage == Station.SOGO_STOP and not Station.is_district(game.stage):
 			DistrictView.draw(scenery, game.stage, left, elapsed, game.station.midnight, elapsed - _midnight_start)
 		else:
 			var reveal := 0.0
 			if game.stage == 1 and game.state == "clear":
 				reveal = smoothstep(0.18, 0.8, Station.PLAZA_LEADER_FALL_TIME - game.station.porter_fall)
 			var movie_age := elapsed - _movie_start if game.stage == 4 and game.state == "clear" else -1.0
-			station_view.street(scenery, left, elapsed, game.stage, false, reveal, movie_age)
+			station_view.street(scenery, left, elapsed, game.stage, false, reveal, movie_age,
+					game.station.midnight, elapsed - _midnight_start)
 			if movie_age >= 0.0 and game.has_movie:
 				station_view.review_movie(scenery, left, movie_age)
 			if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:
@@ -1634,6 +1657,8 @@ func _draw_scenery() -> void:
 		if game.station.coach_time >= 0.0:
 			station_view.draw_coach(scenery, game.station, left, game.hero.pos.x)
 		for enemy: Combat.Fighter in game.enemies:
+			if enemy.district >= 0:
+				continue
 			if enemy.mirror_visible:
 				StationView.OldCityView.mirror(scenery, enemy, left, elapsed)
 			else:
@@ -1715,6 +1740,8 @@ func _actor_rank(actor) -> int:
 	if actor is BaseballView.Player:
 		return 0
 	if actor is Dictionary:
+		if actor.get("spraying", false):
+			return 3
 		if actor.has("held_guardian"):
 			return 2
 		return 1 if actor.has("prop") else 3
@@ -1822,7 +1849,10 @@ func _draw_game() -> void:
 			actors.append({"pos": bag, "prop": "luggage", "id": Combat.LUGGAGE.find(bag)})
 		if game.stage == 0:
 			station_view.draw_pickup(self, offset.x, game.hero.pos.x)
-		if game.stage in [1, 4, Station.MUSEUM_PLAZA_STOP]:
+		if Station.is_district(game.stage):
+			DistrictErrandView.append_actors(actors, game.street_events)
+			DistrictPropView.append_actors(actors, game.district_prop)
+		elif game.stage in [1, 4, Station.MUSEUM_PLAZA_STOP]:
 			_draw_street_event(offset)
 			if game.stage == Station.MUSEUM_PLAZA_STOP and game.street_events.puppet != Vector2.ZERO:
 				actors.append({"pos": game.street_events.puppet, "prop": "puppet"})
@@ -1880,6 +1910,10 @@ func _draw_game() -> void:
 				continue
 			if actor.has("prop"):
 				match actor.prop:
+					"fixture", "supply":
+						DistrictPropView.draw(self, game.district_prop, actor, offset, game.hero.pos)
+					"errand":
+						_draw_errand(actor, offset)
 					"luggage":
 						const Cels = preload("res://station_cels.gd")
 						var feet: Vector2 = actor.pos - offset
@@ -1898,6 +1932,10 @@ func _draw_game() -> void:
 			if actor.get("book", false):
 				station_view.book(self, actor.pos - offset, actor.direction, actor.remaining)
 				continue
+			if actor.has("district"):
+				var center: Vector2 = actor.pos - offset - Vector2(0, actor.height)
+				StationView.DistrictGuardianView.projectile(self, center, actor.district, actor.direction)
+				continue
 			var travel := Station.BOX_RANGE - float(actor.remaining)
 			var jump := airborne if actor.pos.y - game.hero.pos.y <= Station.BOX_LANE else null
 			station_view.cargo(self, actor.pos - offset, actor.direction, elapsed, travel, jump, actor.get("porter", false))
@@ -1909,7 +1947,7 @@ func _draw_game() -> void:
 				StationView.StationHumansView.spin_launch(self, feet, fighter)
 			else:
 				# Other streets already draw a 96 px arc. Lift throws clear of the hero.
-				if fighter.thrown and not StationView.OldCityView.FALLS.has(fighter.old_city):
+				if fighter.thrown and fighter.district != Station.OUTLET_STOP and not StationView.OldCityView.FALLS.has(fighter.old_city):
 					feet.y -= 60.0 * sin(PI * fighter.launch_progress)
 				station_view.knockdown(self, fighter, feet, fighter.launch_progress, -fighter.facing, game.stage, game._street_roll)
 			continue
@@ -1924,9 +1962,12 @@ func _draw_game() -> void:
 			continue
 		if fighter.guardian:
 			var feet := fighter.pos - offset
-			StationView.OldCityView.guardian(self, feet, fighter, elapsed)
-			if fighter.has_armor() and fighter.pose != "entry":
-				StreetEnemiesView.armor_sparks(self, feet, fighter.facing, elapsed)
+			if fighter.district >= 0:
+				StationView.DistrictGuardianView.draw(self, feet, fighter, elapsed)
+			else:
+				StationView.OldCityView.guardian(self, feet, fighter, elapsed)
+			if (fighter.has_armor() and fighter.pose != "entry") or fighter.block_time > 0.0:
+				StreetEnemiesView.armor_sparks(self, feet - Vector2(0, fighter.height), fighter.facing, elapsed)
 			continue
 		if fighter.kind >= Station.CART_KIND:
 			var feet := fighter.pos - offset
@@ -2078,6 +2119,8 @@ func _draw_game() -> void:
 		var corner := Vector2(clampf(anchor.x - offset.x - width / 2, 8, 1272 - width), anchor.y + 17).round()
 		draw_rect(Rect2(corner, Vector2(width, 32)), INK)
 		_label(prompt, corner + Vector2(9, 23), 20, GOLD)
+	if game.district_prop != null:
+		DistrictPropView.prompt(self, font, game, offset)
 	station_view.draw_slip(self, offset.x)
 	_throw_fx.draw(self, font, offset)
 	if finish != null:
@@ -2094,6 +2137,25 @@ func _draw_game() -> void:
 	_hud()
 	if transition > 0:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(INK, transition / 0.34))
+
+
+func _draw_errand(actor: Dictionary, offset: Vector2) -> void:
+	var feet: Vector2 = actor.pos - offset
+	DistrictErrandView.draw(self, game.stage, actor.frame, feet)
+	var text := ""
+	var at := feet
+	if actor.frame == 0:
+		text = Combat.StreetEvents.ERRANDS[game.stage][0]
+		at.y -= 85 + roundf(3 * sin(elapsed * 5))
+	elif actor.frame == 1:
+		text = "歸還處"
+		at.y -= 178
+	else:
+		return
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	at.x -= roundf(width * 0.5)
+	draw_rect(Rect2(at.x - 6, at.y - 20, width + 12, 26), Color("10152be8"))
+	_label(text, at, 18, GOLD)
 
 
 func _draw_street_event(offset: Vector2) -> void:
@@ -2670,6 +2732,22 @@ func _old_city_notice() -> String:
 		return game.street_events.hint
 	if not game.station.active:
 		return ""
+	for foe in game.enemies:
+		if foe.district < 0:
+			continue
+		if foe.pose == "entry":
+			return DistrictGuardians.line(game.stage)
+		if foe.pose == "warn":
+			var hint := DistrictGuardians.hint(foe.street_move)
+			if not hint.is_empty():
+				return hint
+		if foe.district == Station.DADU_STOP:
+			var warning := StreetEnemiesView.jelly_notice(game.enemies, false)
+			if not warning.is_empty():
+				return warning
+			if game.hero.frost_time > 0.0:
+				return "腳步結冰　移動變慢"
+		return ""
 	if game.stage == Station.DADU_STOP:
 		return StreetEnemiesView.jelly_notice(game.enemies)
 	var names := PackedStringArray()
@@ -2768,7 +2846,7 @@ func _draw_phone_call(line: String) -> void:
 
 
 func _draw_station_route(current: int, total: int, pending_clear: bool) -> void:
-	var section := floori((current - 1) / 3.0)
+	var section := Station.segment_index(game.stage, current - 1)
 	var title: String = Station.SEGMENT_NAMES[game.stage][section]
 	var landmark: String = "出口" if game.state == "clear" and not pending_clear else game.station.waves[current - 1].landmark
 	draw_rect(Rect2(368, 19, 544, 74), Color("10152be8"))
@@ -2778,10 +2856,14 @@ func _draw_station_route(current: int, total: int, pending_clear: bool) -> void:
 		line += "      行李 %d/3" % game.luggage_count()
 	_center(line, 49, 22, GOLD)
 	var cleared := game.station.cleared - int(pending_clear)
+	# Preserve the 12-wave strip. Round the edges independently so 13–15 bars fit too.
+	var step := 492.0 / total
 	for i in total:
-		var x := 388 + i * 41 + floori(i / 3.0) * 5
+		var start := roundi(i * step)
+		var x := 388 + start + Station.segment_index(game.stage, i) * 5
+		var width := roundi((i + 1) * step) - start - 5
 		var color := MINT if i < cleared else (GOLD if i == current - 1 else Color("546173"))
-		draw_rect(Rect2(x, 67, 36, 7), color)
+		draw_rect(Rect2(x, 67, width, 7), color)
 	for foe in game.enemies:
 		if foe.porter or foe.guardian:
 			draw_rect(Rect2(410, 99, 460, 59), INK)
@@ -2846,7 +2928,7 @@ func _draw_station_progress(pending_clear: bool) -> void:
 		var left := roundf(center - width_px / 2)
 		draw_rect(Rect2(left, 181, width_px, 44), Color("10152be8"))
 		_label(notice, Vector2(left + 20, 211), 22, MINT if game.state == "clear" else GOLD)
-	elif progress.active:
+	elif progress.active and not progress.waves[progress.cleared].get("guardian", false):
 		var intro: String = progress.waves[progress.cleared].get("intro", "")
 		if not intro.is_empty() and game.enemies.size() == 1 and not game.enemies[0].porter and not game.enemies[0].guardian:
 			_center(intro, 215, 24, GOLD)

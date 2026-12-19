@@ -92,8 +92,9 @@ static func resolve(move: String, snapshot: Dictionary) -> Dictionary:
 	if not first:
 		return result
 	match move:
-		"boutique_kicks": result.warn = 0.65 if low else 0.4
-		"coach_cases": result.warn = 0.48 if low else 0.7
+		# Leave the hero's 0.75 s immunity intact between the two hits.
+		"boutique_kicks": result.warn = 0.85 if low else 0.6
+		"coach_cases": result.warn = 0.6 if low else 0.82
 		"shop_cart": result.warn = 0.68 if low else 0.9
 		"captain_guard", "jelly_slide", "club_rush", "dock_crate":
 			if low:

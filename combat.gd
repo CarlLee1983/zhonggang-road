@@ -2,8 +2,10 @@ extends RefCounted
 
 const BattleRating = preload("res://battle_rating.gd")
 const Route = preload("res://route.gd")
+const DistrictProp = preload("res://district_prop.gd")
 const StreetEvents = preload("res://street_events.gd")
 const Station = preload("res://station.gd")
+const DistrictGuardians = preload("res://district_guardians.gd")
 const MarketBoss = preload("res://market_boss.gd")
 const MuseumBoss = preload("res://museum_boss.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
@@ -89,6 +91,8 @@ const MENU := [
 	{"name": "台中太陽餅", "price": 180, "description": "下場攻擊 +20%・本站一次"},
 ]
 
+# Forward extent from the foot anchor in each guardian's charging cel.
+const DISTRICT_RUSH_REACH := {"coach_dash": 100.0, "jelly_slide": 120.0, "club_rush": 85.0, "shop_cart": 150.0}
 const INFLATE_TIME := 0.65
 const SPLIT_TIME := 0.52
 const JELLY_SLAP := {"speed": 175.0, "trigger": 114.0, "lane": 39.0, "reach": 137.0, "warn": 0.72, "rest": 1.1, "damage": 12}
@@ -216,6 +220,11 @@ class Fighter extends RefCounted:
 	var street_move := ""
 	var porter := false
 	var guardian := false
+	var district := -1
+	var chain := 0
+	var _follow := ""
+	var _follow_warn := 0.0
+	var _healed := false
 	var mirror_pos := Vector2.ZERO
 	var mirror_facing := 1
 	var mirror_active: bool:
@@ -228,6 +237,7 @@ class Fighter extends RefCounted:
 	var _boxes_left := 0
 	var elite := false
 	var boost_time := 0.0
+	var frost_time := 0.0
 	var block_time := 0.0
 	var _riposte_pending := false
 	var rush_return := false
@@ -254,6 +264,8 @@ class Fighter extends RefCounted:
 
 
 	func has_armor(charged := false) -> bool:
+		if district >= 0 and pose == "warn" and street_move in ["captain_guard", "nurse_heal"]:
+			return false
 		if guardian:
 			return pose in ["entry", "charge", "punch"] or (pose == "warn" and not charged)
 		if porter:
@@ -277,6 +289,8 @@ var power_time := 0.0
 var noodle_time := 0.0
 var noodle_alley := Vector2.ZERO
 var _pile_origin_x := 0.0
+var district_prop: DistrictProp
+var prop_cues: Array[String] = []
 var cargo_pos := Vector2.ZERO
 var cargo_direction := 0
 var cargo_pushed := false
@@ -316,6 +330,7 @@ const LUGGAGE_BONUS := 60
 var _luggage := 0
 var _street_roll: int
 var _next_front_foe := 0
+var _commanded_reserves := 0
 var _wall_active := false
 var _wall_lead := 0
 var _arrival_delay := 0.0
@@ -424,6 +439,7 @@ func reset() -> void:
 
 
 func _load_encounter(street_retry := false, enter_traffic := false) -> void:
+	district_prop = null
 	street_events = StreetEvents.new()
 	_break_locked = false
 	_reset_hero_action()
@@ -435,6 +451,7 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 	power_time = 0.0
 	_clear_cargo()
 	_clear_parcel()
+	prop_cues.clear()
 	cargo_pushed = false
 	throw_impacts.clear()
 	if street_events != null:
@@ -442,6 +459,7 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 	_end_super()
 	_end_team()
 	_next_front_foe = 0
+	_commanded_reserves = 0
 	_wall_active = false
 	_arrival_delay = 0.0
 	market = null
@@ -452,6 +470,7 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 	hero.pos = Vector2(300.0, 600.0)
 	hero.facing = 1
 	hero.invuln = 0.0
+	hero.frost_time = 0.0
 	hero.punch_step = 0
 	hero.walk_phase = 0.0
 	hero.walk_distance = 0.0
@@ -488,6 +507,7 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		visible_left: float = -1.0, charged: bool = false, charging: bool = false,
 		repeat_kick: bool = false, controls: Controls = null) -> void:
+	prop_cues.clear()
 	cargo_pushed = false
 	throw_impacts.clear()
 	if street_events != null:
@@ -563,6 +583,14 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 			cash += 30
 		_collect_luggage()
 		_collect_noodles()
+		if district_prop != null and district_prop.pickup != Vector2.ZERO and hero.hp > 0 and hero.hp >= hp_before \
+				and hero.height == 0.0 and hero.pos.distance_to(district_prop.pickup) <= 45.0:
+			hero.hp = mini(hero.max_hp, hero.hp + 10)
+			# A crate can be collected after the boundary wave was saved.
+			if not station.active and station.segment_wave > 0 and station.cleared == station.segment_wave:
+				_station_entry.hp = hero.hp
+			district_prop.pickup = Vector2.ZERO
+			prop_cues.append("station_dodge")
 		if station.jelly_box != Vector2.ZERO and hero.hp > 0:
 			station.jelly_age += dt
 			# Keep the HP loss visible to hit-stop and charge cancellation for one frame.
@@ -825,6 +853,12 @@ func _collect_luggage() -> void:
 
 static func _recovery_hp(hp: int, max_hp: int) -> int:
 	return maxi(hp, ceili(max_hp * 0.7))
+
+
+func settled_street_hp() -> int:
+	if station == null or not Station.has_segments(stage):
+		return 0
+	return hero.hp if state == "clear" else _station_entry.get("hp", hero.hp)
 
 
 func checkpoint_data() -> Dictionary:
@@ -1292,6 +1326,7 @@ func can_jump() -> bool:
 func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		charged := false, repeat_kick := false, controls: Controls = null, charging := false) -> void:
 	_tick_fighter(hero, dt)
+	hero.frost_time = maxf(0.0, hero.frost_time - dt)
 	if hero.pose != "punch" or hero._pose_time == 0.0:
 		parcel_swing = false
 	_chain_time = maxf(0.0, _chain_time - dt)
@@ -1409,6 +1444,8 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		return
 
 	var speed: float = HERO_SPEED if hero._pose_time == 0.0 or charging else HERO_SPEED * 0.55
+	if hero.frost_time > 0.0:
+		speed *= 0.65
 	var travel := Vector2(move.x, move.y * 0.55) * speed * dt
 	if hero.dash_jump_direction != 0:
 		travel.x = hero.dash_jump_direction * DODGE_SPEED * dt
@@ -1518,6 +1555,14 @@ func _grab_or_cargo(down: bool, guard_counter: bool, other_action: bool) -> bool
 		return true
 	if guard_counter:
 		return false
+	if not other_action and can_use_fixture() and (not down or district_prop.kind == "bin"):
+		district_prop.launch(hero.facing, down, station.enemy_left, station.enemy_right)
+		_chain_time = 0.0
+		hero.pose = "throw"
+		hero._pose_time = THROW_TIME
+		hero._recovery = THROW_TIME
+		prop_cues.append("station_whoosh")
+		return true
 	if down:
 		if other_action or not can_pick_parcel():
 			return false
@@ -1583,6 +1628,11 @@ func _drop_parcel() -> void:
 	if carrying_parcel:
 		carrying_parcel = false
 		parcel_pos = _bounds(hero.pos + Vector2(hero.facing * 52.0, 0))
+
+
+func can_use_fixture() -> bool:
+	return district_prop != null and not district_prop.used and district_prop.kind in ["cone", "bin"] \
+		and _can_reach_cargo(district_prop.pos) and not can_pick_parcel() and not can_push_cargo()
 
 
 func can_pick_parcel() -> bool:
@@ -1694,6 +1744,8 @@ func _release_grab(throwing := false) -> void:
 
 func _hero_destination(feet: Vector2) -> Vector2:
 	var next := _bounds(feet)
+	if district_prop != null:
+		next = district_prop.constrain(hero.pos, next)
 	if station != null:
 		for enemy: Fighter in enemies:
 			if enemy.pose == "brace":
@@ -1714,6 +1766,9 @@ func _step_punch_dash(dt: float) -> void:
 		if _in_reach(hero, enemy, INF, CHARGED_PUNCH_LANE):
 			var gap := (enemy.pos.x - hero.pos.x) * hero.facing
 			stop_distance = minf(stop_distance, maxf(0.0, gap - PUNCH_DASH_STOP))
+	if district_prop != null and district_prop.in_reach(hero.pos, hero.facing, INF, CHARGED_PUNCH_LANE):
+		var gap := (district_prop.pos.x - hero.pos.x) * hero.facing
+		stop_distance = minf(stop_distance, maxf(0.0, gap - PUNCH_DASH_STOP))
 	var travel := minf(stop_distance, minf(_punch_dash_remaining, PUNCH_DASH_SPEED * dt))
 	var destination := hero.pos + Vector2(hero.facing * travel, 0.0)
 	hero.pos = _hero_destination(destination)
@@ -1779,6 +1834,9 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 		hero.punch_step = 2
 	elif not kick:
 		hero.punch_step = (hero.punch_step + 1) % 3 if _chain_time > 0.0 else 0
+	if district_prop != null and district_prop.in_reach(hero.pos, hero.facing, attack_range, lane):
+		# Match HeroView's straight and kick/hook contact frames.
+		district_prop.strike(hero.facing, 0.10 if kick or hero.punch_step == 2 else 0.05)
 	# Keep the drawing aimed through hit-stop, even if movement reverses on contact.
 	hero.ground_punch_facing = hero.facing if not heavy_attack and hero.height == 0.0 else 0
 	hero.air_punch_facing = hero.facing if not heavy_attack and hero.height > 0.0 else 0
@@ -1815,6 +1873,11 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 					and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0:
 				continue
 			var front := (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0
+			if enemy.district >= 0 and enemy.pose == "warn" and enemy.street_move == "captain_guard" and not dodge_counter:
+				var facing := (hero.pos.x - enemy.pos.x) * enemy.facing >= 0.0
+				if DistrictGuardians.blocks(_district_snapshot(enemy), {"front": facing, "charged": charged}):
+					enemy.block_time = 0.25
+					continue
 			if enemy.pose == "brace" and front and not charged:
 				enemy.block_time = 0.25
 				continue
@@ -1928,6 +1991,7 @@ func _remove_defeated(index: int) -> void:
 	# Every attack, including cinematic finishers, settles here before awarding a KO.
 	if enemy.kind == Station.JELLY_KIND and enemy.hp * 2 <= enemy.max_hp and enemy.split_age < INFLATE_TIME + SPLIT_TIME:
 		# Finish the one-time split even if another blow lands during the animation.
+		enemy._follow = ""
 		enemy.split_age = maxf(0.0, enemy.split_age)
 		enemy.pose = "inflate" if enemy.split_age < INFLATE_TIME else "split"
 		return
@@ -1956,6 +2020,9 @@ func _remove_defeated(index: int) -> void:
 			if enemy.porter:
 				station.porter_fall = Station.PORTER_FALL_TIME
 			elif enemy.guardian:
+				if enemy.district >= 0 and _next_front_foe == 1:
+					# Hasten the first reserve only. Keep the gap between arrivals.
+					_arrival_delay = minf(_arrival_delay, 0.3)
 				match stage:
 					1: station.porter_fall = Station.PLAZA_LEADER_FALL_TIME
 					4: station.porter_fall = Station.STALL_GUARDIAN_FALL_TIME
@@ -2100,6 +2167,34 @@ func _cargo_contact(x: float, target: Fighter, direction: int, dt: float, steppe
 	return x + direction * travel
 
 
+func _step_fixture(dt: float, stepped: Array[Fighter]) -> void:
+	var prop := district_prop
+	if prop.spraying:
+		for enemy in enemies:
+			if enemy.hp <= 0 or enemy == grabbed or enemy.thrown or enemy in stepped or enemy.elite \
+					or enemy.guardian or enemy.has_armor() or enemy.pose in ["entry", "launched", "knocked_down"]:
+				continue
+			if prop.spray_hits(enemy, THROW_LANE):
+				_tick_cooldowns(enemy, dt)
+				_receive_hit(enemy, 0, 12.0, prop.direction, 0.0)
+				enemy.rush_return = false
+				enemy._riposte_pending = false
+				stepped.append(enemy)
+	if not prop.moving:
+		return
+	var end_x := prop.next_x(dt)
+	var target := _cargo_target(prop.pos, end_x, prop.direction, stepped)
+	if target != null:
+		end_x = _cargo_contact(prop.pos.x, target, prop.direction, dt, stepped)
+	prop.advance(end_x)
+	if target != null:
+		var center := 32.0 if prop.kind == "cone" else 50.0
+		throw_impacts.append({"target": target, "fixture": prop.kind, "direction": prop.direction,
+			"cargo": false, "pos": prop.pos + Vector2(prop.direction * 24, -prop.height - center)})
+	if target != null or is_equal_approx(end_x, prop.end_x):
+		prop.land(prop_cues)
+
+
 func _step_cargo(dt: float, stepped: Array[Fighter]) -> void:
 	var end_x := move_toward(cargo_pos.x, _cargo_end_x, CARGO_SPEED * dt)
 	while true:
@@ -2176,12 +2271,19 @@ func _step_station(dt: float, visible_left: float) -> void:
 		noodle_alley = Vector2.ZERO
 		var arriving: Dictionary = station.waves[station.cleared]
 		_wall_active = stage == 0 and station.cleared == 5
+		_commanded_reserves = 0
 		_wall_lead = 0
+		district_prop = null
+		if Station.is_district(stage) and arriving.has("fixture"):
+			# A long update can carry the hero past the intended approach.
+			var lead := 200.0 if hero.pos.x + 320.0 <= station.enemy_right else -200.0
+			var feet := _enemy_bounds(Vector2(hero.pos.x + lead, 600.0))
+			district_prop = DistrictProp.new(arriving.fixture, feet)
 		var spawns: Array = arriving.foes.duplicate()
 		if arriving.has("rear"):
 			spawns.append(arriving.rear)
 		for spawn: Array in spawns:
-			if stage in [1, 4, Station.MUSEUM_PLAZA_STOP] and not arriving.has("cargo"):
+			if Station.has_segments(stage) and stage != 0 and not arriving.has("cargo"):
 				break
 			if arriving.has("cargo") or _station_fighter(spawn, spawn[0], -1).is_light():
 				cargo_has_top = arriving.get("cargo", "") != "empty_cart"
@@ -2198,6 +2300,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 		_next_front_foe = 0
 		_next_front_foe = int(_spawn_front(arriving.foes[0]))
 		return
+	if district_prop != null:
+		district_prop.tick(dt, prop_cues)
 	if not station.active:
 		return
 	if visible_left < 0.0:
@@ -2214,6 +2318,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 		_step_cargo(dt, stepped)
 	if parcel_direction != 0:
 		_step_parcel(dt, stepped)
+	if district_prop != null:
+		_step_fixture(dt, stepped)
 	if station.port_phase == "door":
 		station.port_time += dt
 		if station.port_time >= Station.DOOR_TIME:
@@ -2237,6 +2343,8 @@ func _step_station(dt: float, visible_left: float) -> void:
 		_chain_time = 0.0
 		_clear_cargo()
 		_clear_parcel()
+		if district_prop != null and not district_prop.has_drop():
+			district_prop = null
 		if station.port_pos != Vector2.ZERO:
 			if station.play_port_clue(dt):
 				return
@@ -2358,11 +2466,14 @@ func _try_arrival(spawn: Array, anchor: Vector2, rear: bool) -> bool:
 		side = -side
 	for direction: int in [side, -side]:
 		var room := station.enemy_right - hero.pos.x if direction > 0 else hero.pos.x - station.enemy_left
-		if room < (minimum if rear else FRONT_CLEARANCE):
+		var clearance := Station.REAR_CLEARANCE if rear else FRONT_CLEARANCE
+		if Station.is_district(stage) and (direction < 0 or direction != side):
+			clearance = Station.REAR_CLEARANCE
+		if room < clearance:
 			continue
 		var far := minf(room, 700.0 if rear else 900.0)
 		# A centred hero can leave less than 600 px on both sides.
-		var near := minf(minimum, far)
+		var near := minf(maxf(minimum, clearance), far)
 		for distance: float in [clampf(preferred, near, far), near, far]:
 			var x := hero.pos.x + direction * distance
 			for y: float in [anchor.y, anchor.y - 70.0, anchor.y + 70.0, 530.0, 670.0]:
@@ -2376,6 +2487,8 @@ func _try_arrival(spawn: Array, anchor: Vector2, rear: bool) -> bool:
 
 
 func _arrival_space_free(feet: Vector2) -> bool:
+	if district_prop != null and absf(feet.x - district_prop.pos.x) < 120.0 and absf(feet.y - district_prop.pos.y) < 60.0:
+		return false
 	if cargo_is_cart and absf(feet.x - cargo_pos.x) < 110.0:
 		return false
 	for other in enemies:
@@ -2392,7 +2505,12 @@ func _station_fighter(spawn: Array, feet: Vector2, facing: int) -> Fighter:
 		enemy.old_city = spawn[5]
 	enemy.elite = enemy.kind == Station.ELITE_KIND or (spawn.size() > 4 and spawn[4])
 	enemy.porter = station.waves[station.cleared].get("porter", false)
-	enemy.guardian = station.waves[station.cleared].get("guardian", false)
+	if Station.is_district(stage):
+		enemy.guardian = spawn.size() > 6 and spawn[6]
+		if enemy.guardian:
+			enemy.district = stage
+	else:
+		enemy.guardian = station.waves[station.cleared].get("guardian", false)
 	if enemy.elite or enemy.porter or enemy.guardian:
 		enemy.pose = "entry"
 		enemy._pose_time = Station.ELITE_ENTRY
@@ -2411,6 +2529,9 @@ func _spawn_station_enemy(spawn: Array, feet: Vector2, facing: int) -> void:
 		enemy.entry_offset = _coach_door() - feet
 	elif not enemy.guardian and enemy.old_city == "dancer" and enemies.is_empty():
 		enemy._style = "melee"
+	if _commanded_reserves > 0:
+		enemy.boost_time = Station.BOOST_TIME
+		_commanded_reserves -= 1
 	enemies.append(enemy)
 	_arrival_delay = ARRIVAL_SPACING
 	if enemy.old_city == "queen":
@@ -2455,6 +2576,9 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		enemy.pose = "warn"
 		enemy._pose_time = STATION_ROLES.flip.warn
 		return true
+	if enemy.district >= 0 and enemy.pose == "punch":
+		_finish_district_move(enemy)
+		return false
 	if enemy.pose == "punch" and enemy.street_move in ["rhythm", "gears"]:
 		enemy.street_move = "finale" if enemy.street_move == "rhythm" else "gear_finish"
 		enemy.pose = "warn"
@@ -2473,10 +2597,13 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		# Losing the screen during a tell cancels the strike and restarts entry protection.
 		if enemy._visible_time < Station.ENTRY_PROTECTION:
 			enemy.pose = "walk"
+			enemy.mirror_pos = Vector2.ZERO
 			enemy.rush_return = false
 			return false
 		var announced := street_attack(enemy.street_move)
-		if (cart and enemy.street_move != "loader") or enemy.street_move in ["dash", "jelly_jump"] or announced.has("rush"):
+		if enemy.district >= 0 and not DistrictGuardians.attack(enemy.street_move).is_empty():
+			_district_attack(enemy, announced)
+		elif (cart and enemy.street_move != "loader") or enemy.street_move in ["dash", "jelly_jump"] or announced.has("rush"):
 			enemy.pose = "charge"
 			enemy._pose_time = charge_time(enemy)
 			enemy._charge_hit = false
@@ -2503,10 +2630,7 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			enemy.pose = "punch"
 			enemy._pose_time = 0.24
 			enemy._recovery = announced.rest
-			var offset := hero.pos - enemy.mirror_pos
-			var forward := offset.x * enemy.mirror_facing
-			if forward >= 0.0 and forward <= announced.reach and absf(offset.y) <= announced.lane and hero.height < 28.0:
-				_station_hit(announced.damage, enemy.mirror_facing, false)
+			_mirror_strike(enemy, announced)
 		elif enemy.street_move == "broadcast":
 			_broadcast(enemy, announced)
 		else:
@@ -2584,11 +2708,15 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 					if (hero.pos.x - partner.pos.x) * offset.x > 0.0:
 						cover.y = clampf(cover.y, 562.0, 638.0) + (-32.0 if enemy == enemies[0] else 32.0)
 			cover = _enemy_bounds(cover)
+			if district_prop != null:
+				cover = district_prop.detour(enemy.pos, cover, hero.pos)
 			enemy.pos = enemy.pos.move_toward(cover, 154.0 * dt)
 			enemy.pose = "walk" if enemy.pos.distance_to(cover) > 1.0 else "idle"
 			return false
 	var move := enemy._style
-	if enemy.guardian:
+	if enemy.district >= 0:
+		move = DistrictGuardians.choose_move(enemy.district, _district_snapshot(enemy))
+	elif enemy.guardian:
 		if enemy.kind == Station.STALL_KIND:
 			move = "flip" if enemy._last_street_move == "cart" else "cart"
 			cart = move == "cart"
@@ -2639,11 +2767,14 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 	var canopy_left := ceilf(station.enemy_left + 62.0)
 	var canopy_right := floorf(station.enemy_right - 62.0)
 	var can_deploy := not vendor or (enemy.pos.x >= canopy_left and enemy.pos.x <= canopy_right)
+	if district_prop != null and district_prop.constrain(enemy.pos, hero.pos) != hero.pos:
+		can_deploy = false
 	if can_deploy and absf(offset.x) <= trigger_x and absf(offset.y) <= trigger_y:
 		enemy.pose = "idle"
 		if may_attack and enemy._visible_time >= Station.ENTRY_PROTECTION and enemy._recovery == 0.0 \
 				and absf(offset.x) >= float(strike.get("min_reach", 0.0)):
 			enemy.street_move = move
+			enemy.chain = 0
 			enemy._last_street_move = move
 			enemy.pose = "warn"
 			enemy._pose_time = Station.CART_WARN if cart else float(strike.get("warn", Station.MELEE_WARN))
@@ -2653,14 +2784,15 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 			if move == "jelly_jump":
 				enemy._rush_origin = enemy.pos
 				enemy.jump_target = _enemy_bounds(hero.pos)
-			if move == "mirror":
+			if move in ["mirror", "boutique_mirror"]:
 				# Lock the reflection to the warned lane even if the hero moves.
 				enemy.mirror_facing = -enemy.facing
 				var x := hero.pos.x - enemy.mirror_facing * 85.0
 				if x < left + 54.0 or x > left + Station.VIEW_WIDTH - 54.0:
 					enemy.mirror_facing = enemy.facing
 				enemy.mirror_pos = hero.pos - Vector2(enemy.mirror_facing * 85.0, 0)
-				_command_mannequin(Station.BOOST_TIME)
+				if move == "mirror":
+					_command_mannequin(Station.BOOST_TIME)
 			return true
 		return false
 
@@ -2675,15 +2807,87 @@ func _step_station_enemy(enemy: Fighter, dt: float, left: float, may_attack: boo
 		target.y += 22.0
 	var speed := 206.0 if cart else float(strike.get("speed", 154.0 if enemy.kind == 1 else 169.0))
 	if enemy._offscreen_time >= 3.0:
-		# The street has no navigation obstacles. Drop lane positioning and take
-		# the direct route back to the visible combat space.
+		# Drop lane positioning to return to the visible combat space.
 		target = hero.pos
 		speed = maxf(speed, 250.0)
 	if enemy.boost_time > 0.0:
 		speed *= 1.24
+	if district_prop != null:
+		target = district_prop.detour(enemy.pos, target, hero.pos)
 	enemy.pos = _enemy_bounds(enemy.pos.move_toward(target, speed * dt))
 	enemy.pose = "walk"
 	return false
+
+
+func _district_snapshot(enemy: Fighter) -> Dictionary:
+	return {"hp": enemy.hp, "max_hp": enemy.max_hp, "last": enemy._last_street_move,
+		"healed": enemy._healed, "chain": enemy.chain, "allies": enemies.size() - 1,
+		"pending": station.waves[station.cleared].foes.size() - _next_front_foe}
+
+
+func _command_reserves(leader: Fighter, count: int) -> void:
+	for ally in enemies:
+		if ally != leader and ally.hp > 0:
+			ally.boost_time = Station.BOOST_TIME
+			count -= 1
+	# Keep the ordinary arrival queue, including spacing retries and attack slots.
+	_commanded_reserves = mini(count, station.waves[station.cleared].foes.size() - _next_front_foe)
+	if _commanded_reserves > 0 and _next_front_foe == 1:
+		_arrival_delay = 0.0
+
+
+func _district_attack(enemy: Fighter, strike: Dictionary) -> void:
+	var action := DistrictGuardians.resolve(enemy.street_move, _district_snapshot(enemy))
+	enemy._follow = action.get("follow", "")
+	enemy._follow_warn = action.get("warn", 0.0)
+	enemy.pose = "punch"
+	enemy._pose_time = 0.22
+	match action.action:
+		"rush":
+			enemy.pose = "charge"
+			enemy._pose_time = strike.duration
+			enemy._charge_hit = false
+			enemy._charge_dodged = false
+		"heal":
+			enemy.hp += action.amount
+			enemy._healed = true
+		"call":
+			_command_reserves(enemy, action.count)
+			if strike.damage > 0:
+				_station_strike(enemy, strike)
+		"projectile":
+			# Release at the hand. A point-blank target still overlaps the back of the shot.
+			var origin := enemy.pos + Vector2(enemy.facing * 44.0, 0.0)
+			station.projectiles.append({"pos": origin, "direction": enemy.facing,
+				"remaining": Station.BOX_RANGE, "district": enemy.district, "height": 68.0,
+				"damage": strike.damage})
+		"mirror":
+			_mirror_strike(enemy, strike)
+		"strike":
+			_station_strike(enemy, strike)
+
+
+func _finish_district_move(enemy: Fighter) -> void:
+	enemy.mirror_pos = Vector2.ZERO
+	if enemy._follow.is_empty():
+		enemy.pose = "idle"
+		enemy._recovery = street_attack(enemy.street_move).rest
+		return
+	# Keep the same attack slot. Only a new rush may turn to face the hero.
+	enemy.chain = 1
+	enemy.street_move = enemy._follow
+	enemy._follow = ""
+	enemy.pose = "warn"
+	enemy._pose_time = enemy._follow_warn
+	if street_attack(enemy.street_move).has("rush"):
+		enemy.facing = 1 if hero.pos.x >= enemy.pos.x else -1
+
+
+func _mirror_strike(enemy: Fighter, strike: Dictionary) -> void:
+	var offset := hero.pos - enemy.mirror_pos
+	var forward := offset.x * enemy.mirror_facing
+	if forward >= 0.0 and forward <= strike.reach and absf(offset.y) <= strike.lane and hero.height < 28.0:
+		_station_hit(strike.damage, enemy.mirror_facing, false)
 
 
 func _command_mannequin(duration: float) -> void:
@@ -2731,19 +2935,33 @@ func _step_station_projectiles(dt: float) -> void:
 		var distance := minf(projectile.remaining, (630.0 if quake else Station.BOX_SPEED) * dt)
 		projectile.pos.x += projectile.direction * distance
 		projectile.remaining -= distance
+		var district: int = projectile.get("district", -1)
 		var width := Station.QUAKE_HALF_WIDTH if quake else Station.BOX_HALF_WIDTH
+		if district >= 0:
+			width = 46.0
 		var lane := Station.QUAKE_LANE if quake else Station.BOX_LANE
 		var min_x := minf(before.x, projectile.pos.x) - width
 		var max_x := maxf(before.x, projectile.pos.x) + width
-		if hero.pos.x >= min_x and hero.pos.x <= max_x and absf(hero.pos.y - before.y) <= lane and hero.height < (26.0 if quake else 40.0):
-			_station_hit(16 if quake else 10, projectile.direction, quake)
+		if district == Station.OUTLET_STOP:
+			projectile.height = 68.0 + 34.0 * sin(PI * projectile.remaining / Station.BOX_RANGE)
+		var bottom: float = projectile.height - 40.0 if district >= 0 else (26.0 if quake else 40.0)
+		if hero.pos.x >= min_x and hero.pos.x <= max_x and absf(hero.pos.y - before.y) <= lane and hero.height < bottom:
+			var hit := _station_hit(projectile.get("damage", 16 if quake else 10), projectile.direction, quake)
+			if hit and district == Station.DADU_STOP and hero.hp > 0:
+				hero.frost_time = 1.8
 			station.projectiles.remove_at(i)
+			if hero.hp <= 0:
+				return
 		elif projectile.remaining <= 0.0 or projectile.pos.x < station.enemy_left - 25.0 or projectile.pos.x > station.enemy_right + 25.0:
 			station.projectiles.remove_at(i)
 
 
 static func street_attack(move: String) -> Dictionary:
-	return LOCAL_ROLES.get(move, STATION_ROLES.get(move, {}))
+	if LOCAL_ROLES.has(move):
+		return LOCAL_ROLES[move]
+	if STATION_ROLES.has(move):
+		return STATION_ROLES[move]
+	return DistrictGuardians.attack(move)
 
 
 static func charge_time(enemy: Fighter) -> float:
@@ -2775,8 +2993,11 @@ func _step_station_charge(enemy: Fighter, dt: float) -> void:
 	if enemy.rush_return:
 		var distance := absf(enemy.pos.x - enemy._rush_origin.x)
 		enemy.pos.y = move_toward(enemy._rush_origin.y, enemy._rush_lane, distance * Station.TOW_TURN_SPEED / speed)
-	var min_x := minf(before.x, enemy.pos.x) - Station.CART_HALF_WIDTH
-	var max_x := maxf(before.x, enemy.pos.x) + Station.CART_HALF_WIDTH
+	var reach: float = DISTRICT_RUSH_REACH.get(enemy.street_move, Station.CART_HALF_WIDTH)
+	if district_prop != null:
+		enemy.pos = district_prop.constrain(before, enemy.pos)
+	var min_x := minf(before.x, enemy.pos.x) - (reach if enemy.facing < 0 else Station.CART_HALF_WIDTH)
+	var max_x := maxf(before.x, enemy.pos.x) + (reach if enemy.facing > 0 else Station.CART_HALF_WIDTH)
 	if not enemy._charge_hit and hero.pos.x >= min_x and hero.pos.x <= max_x:
 		var center_y := (before.y + enemy.pos.y) * 0.5
 		if enemy.rush_return:
@@ -2797,7 +3018,9 @@ func _step_station_charge(enemy: Fighter, dt: float) -> void:
 			_station_hit(damage + (3 if enemy.boost_time > 0.0 else 0), enemy.facing, cart or enemy.street_move == "gurney")
 	if enemy._pose_time > 0.0:
 		return
-	if enemy.guardian and enemy.street_move == "cart" and enemy.hp * 2 < enemy.max_hp:
+	if enemy.district >= 0:
+		_finish_district_move(enemy)
+	elif enemy.guardian and enemy.street_move == "cart" and enemy.hp * 2 < enemy.max_hp:
 		enemy.pose = "idle"
 		enemy.street_move = "brake"
 		enemy._pose_time = 0.35
@@ -2834,7 +3057,7 @@ func _broadcast(enemy: Fighter, strike: Dictionary) -> void:
 		_station_hit(strike.damage, int(signf(offset.x)), false, 48.0)
 
 
-func _station_hit(damage: int, direction: int, knockdown: bool, push: float = 26.0, breaks_guard := false) -> void:
+func _station_hit(damage: int, direction: int, knockdown: bool, push: float = 26.0, breaks_guard := false) -> bool:
 	if grab_shield and not knockdown and not breaks_guard and direction == -hero.facing and hero.invuln <= 0.0:
 		var captive := grabbed
 		throw_impacts.append({"target": captive, "pos": captive.pos - Vector2(0, 90),
@@ -2842,12 +3065,13 @@ func _station_hit(damage: int, direction: int, knockdown: bool, push: float = 26
 		_release_grab()
 		_receive_hit(captive, damage, push, direction, 0.0)
 		_remove_defeated(enemies.find(captive))
-		return
+		return false
 	var hit := _receive_hit(hero, damage, 48.0 if knockdown else push, direction,
 		1.68 if knockdown else 0.75, knockdown or breaks_guard)
 	if knockdown and hit:
 		hero.pose = "knocked_down"
 		hero._pose_time = 0.48
+	return hit
 
 
 func _step_enemy(enemy: Fighter, dt: float) -> void:
@@ -2950,6 +3174,9 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 			rating.damaged()
 		if hero.hp > 0 and damage >= hero.hp:
 			deaths += 1
+	elif target.district >= 0:
+		target._follow = ""
+		target.mirror_pos = Vector2.ZERO
 	elif target.kind == Station.GUARDIAN_KIND:
 		for i in range(station.projectiles.size() - 1, -1, -1):
 			if station.projectiles[i].get("book", false):
@@ -2961,6 +3188,8 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 	if blocked and target.hp > 0:
 		return false
 	var next := target.pos + Vector2(direction * knockback, 0.0)
+	if district_prop != null:
+		next = district_prop.constrain(target.pos, next)
 	target.pos = _enemy_bounds(next) if station != null and target != hero else _bounds(next)
 	target.thrown = false
 	target.throw_hits.clear()

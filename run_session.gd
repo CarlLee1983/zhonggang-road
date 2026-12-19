@@ -264,7 +264,7 @@ func _events(game: Combat) -> Array:
 	var cleared := Combat.Station.has_segments(game.stage) and game.state == "clear"
 	return [game.stage, game.station.segment_wave if game.station != null else 0,
 		game.luggage_count() if game.stage == 0 and game.station != null and game.station.segment_wave == 3 else 0,
-		cleared, game.hero.hp if cleared and game.stage == Combat.Station.DADU_STOP else 0,
+		cleared, game.settled_street_hp(),
 		game.ghost_room, game.traffic != null, game.state == "won", game.state == "lost",
 		game.deaths, game.enemies_defeated, game.is_assisted(), game.cash if game.state == "rest" else 0,
 		game.has_ticket, game.has_photo, game.has_manifest, game.has_movie, game.has_plaza_shadow,

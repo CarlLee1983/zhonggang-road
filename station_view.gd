@@ -13,6 +13,7 @@ const StationCartView = preload("res://station_cart_view.gd")
 const OldCityView = preload("res://old_city_view.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
 const MuseumView = preload("res://museum_view.gd")
+const DistrictGuardianView = preload("res://district_guardian_view.gd")
 const NightBossView = preload("res://night_boss_view.gd")
 const NightStallView = preload("res://night_stall_view.gd")
 const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
@@ -117,6 +118,8 @@ func puppet_exit(feet: Vector2, broken: bool) -> void:
 static func guardian_frame(foe: Combat.Fighter, time: float) -> int:
 	if foe.pose == "knocked_down":
 		return GUARDIAN_DOWN
+	if foe.district >= 0:
+		return DistrictGuardianView.body_frame(foe, time)
 	if foe.porter:
 		return StationPorterView.body_frame(foe, time)
 	if foe.kind == Station.STALL_KIND:
@@ -130,7 +133,13 @@ static func guardian_frame(foe: Combat.Fighter, time: float) -> int:
 
 func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool,
 		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false,
-		facing := 0, before_contact := -1) -> void:
+		facing := 0, before_contact := -1, before_height := 0.0) -> void:
+	if guardian and Station.is_district(stop):
+		bursts.append({"district": stop, "feet": feet, "direction": direction,
+			"facing": facing if facing != 0 else -direction,
+			"before_contact": before_contact, "before_height": before_height,
+			"duration": Station.GUARDIAN_FALL_TIME, "age": 0.0, "delay": contact_delay})
+		return
 	if guardian and old_city == "general":
 		bursts.append({"clockmaker": true, "feet": feet, "direction": direction,
 			"facing": facing if facing != 0 else -direction,
@@ -238,7 +247,7 @@ func _skyline(offset: float) -> float:
 
 
 func _sidewalk_left(stop: int, left: float) -> float:
-	return _skyline(left) if stop in [0, 1, 4, Station.MUSEUM_PLAZA_STOP] else roundf(left)
+	return _skyline(left) if Station.has_segments(stop) else roundf(left)
 
 
 func update_station(game: Combat, left: float, dt: float) -> void:
@@ -254,9 +263,14 @@ func draw_pickup(canvas: CanvasItem, left: float, hero_x: float) -> void:
 	_luggage.draw_pickup(canvas, left, _skyline(left), hero_x)
 
 
-func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false, reveal := 0.0, movie_age := -1.0) -> void:
+func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false, reveal := 0.0,
+		movie_age := -1.0, midnight := false, midnight_age := 0.0) -> void:
 	var skyline := _sidewalk_left(stop, offset)
 	var reactive := not title and Station.has_segments(stop)
+	if Station.is_district(stop):
+		DistrictView.draw_district(canvas, stop, offset, time, _sidewalk if reactive else null,
+				midnight, midnight_age, broadcast_frame(time))
+		return
 	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
 		DistrictView.draw_street(canvas, stop, skyline, time, _sidewalk if reactive else null)
 		if stop == Route.PROVIDENCE:
@@ -666,6 +680,9 @@ func cart(canvas: CanvasItem, feet: Vector2, facing: int, pose: String, time: fl
 
 
 func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: float, away: int, stop := -1, roll := 0) -> void:
+	if foe.district >= 0:
+		DistrictGuardianView.knockdown(canvas, feet, foe.district, foe.facing, flight)
+		return
 	if foe.porter:
 		StationPorterView.fall(canvas, feet - Vector2(0, 96 * sin(PI * flight)), away, flight * 0.54)
 		return
@@ -856,7 +873,12 @@ func pending_guardian_contact() -> bool:
 
 static func draw_before_contact(canvas: CanvasItem, feet: Vector2, burst: Dictionary) -> void:
 	var down: bool = burst.before_contact == GUARDIAN_DOWN
-	if burst.get("porter", false):
+	if burst.has("district"):
+		if down:
+			DistrictGuardianView.knockdown(canvas, feet, burst.district, burst.facing, 1.0)
+		else:
+			DistrictGuardianView.draw_frame(canvas, feet, burst.district, burst.facing, burst.before_contact, burst.before_height)
+	elif burst.get("porter", false):
 		if down:
 			StationPorterView.fall(canvas, feet, -burst.facing, 0.54)
 		else:
@@ -904,6 +926,9 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false, actors
 			continue
 		if burst.get("porter", false):
 			StationPorterView.fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))
+			continue
+		if burst.has("district"):
+			DistrictGuardianView.fall(canvas, feet - Vector2(left, 0), burst.district, burst.facing, direction, fall_age(burst))
 			continue
 		if burst.get("clockmaker", false):
 			MuseumView.fall(canvas, feet - Vector2(left, 0), burst.facing, direction, fall_age(burst))

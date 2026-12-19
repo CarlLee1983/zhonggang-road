@@ -1,5 +1,6 @@
 extends RefCounted
 
+const DistrictScenery := preload("res://district_scenery.gd")
 const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
@@ -39,6 +40,91 @@ const WALKERS := [
 ]
 const SCOOTER := [Rect2(60, 893, 297, 327), Rect2(475, 901, 301, 319), Rect2(886, 888, 311, 332)]
 const CLOCK := [Rect2(33, 430, 361, 398), Rect2(441, 430, 363, 398), Rect2(830, 426, 417, 418)]
+
+
+static func draw_district(canvas: CanvasItem, stage: int, left: float, elapsed: float,
+		sidewalk: StationSidewalk, midnight: bool, midnight_age: float, broadcast: int) -> void:
+	var sky := roundf(100.0 + (left - 100.0) * 0.7)
+	var road := roundf(left)
+	var original: Texture2D = SOGO if stage == Station.SOGO_STOP else PANORAMAS[stage]
+	DistrictScenery.draw(canvas, stage, original, sky, road)
+	_district_lights(canvas, stage, sky, elapsed, broadcast)
+	DistrictScenery.weather(canvas, stage, sky, road, elapsed)
+	if stage == Station.SOGO_STOP:
+		if midnight:
+			canvas.draw_rect(Rect2(0, 0, 1280, 720), Color("130e4180"))
+		# The small clock opens above the department-store entrance, in the
+		# first camera of the last block. The organ plaza lies further east.
+		var x := DistrictScenery.join_x(stage, 3) + 484.0 - sky
+		if x < 1480:
+			_music_clock(canvas, Vector2(x, 286), elapsed, midnight, midnight_age)
+	if sidewalk != null:
+		sidewalk.draw(canvas, sky, 443)
+	if stage in [10, 13]:
+		var x := 1600.0 - fposmod(980 + elapsed * 153.0 + road, 3780.0)
+		draw_taxi(canvas, Vector2(roundf(x), 514), Color("cec0cb"))
+	elif stage in [19, 25]:
+		var x := fposmod(216.0 + elapsed * 114.0 - road, 3630.0) - 70
+		_scooter(canvas, Vector2(roundf(x), 506), elapsed)
+	elif stage == 7 and not midnight:
+		var x := fposmod(810.0 + elapsed * 141.0 - road, 5640.0) - 160
+		_scooter(canvas, Vector2(roundf(x), 518), elapsed)
+		# A single lane extends across the district. Alternate eastbound passes.
+		x = fposmod(3630.0 + elapsed * 141.0 - road, 5640.0) - 160
+		draw_taxi(canvas, Vector2(roundf(x), 506), Color("e8b8c4"), false)
+
+
+# Light positions are registered to the artwork, never the independently
+# scrolling lane. The dusk wheel disappears behind the pier's ticket hall.
+static func _district_lights(canvas: CanvasItem, stage: int, sky: float, time: float, broadcast: int) -> void:
+	var last := DistrictScenery.join_x(stage, 3) - 16.0
+	canvas.draw_set_transform(Vector2(-sky, 0))
+	match stage:
+		7:
+			_chase(canvas, Vector2(313, 346), 18, 29, Color("ffdcad"), time)
+			_chase(canvas, Vector2(1536, 345), 14, 20, Color("92ffff"), time + 1.2)
+			_chase(canvas, Vector2(last + 1774, 395), 18, 22, Color("ffca6e"), time)
+		10:
+			_chase(canvas, Vector2(341, 349), 13, 38, Color("ffe5af"), time)
+			for x in [1630, 1817, 2046]:
+				_lamp(canvas, Vector2(x, 337), Color("ffad66"), time + x * 0.006, 0.8)
+		13:
+			for x in [443, 1219, 1569, 1831, 2059]:
+				_chase(canvas, Vector2(x - 31, 306), 5, 13, Color("fff2cb"), time * 0.75)
+			_chase(canvas, Vector2(last + 1702, 229), 10, 40, Color("8bf2ff"), time)
+		16:
+			for x in [2283, DistrictScenery.join_x(stage, 2) + 2557]:
+				_lamp(canvas, Vector2(x, 345), Color("ff7476"), time, 2.9)
+				_lamp(canvas, Vector2(x + 13, 345), Color("a7d1ff"), time + 0.16, 2.9)
+		19:
+			for x in [154, 300, 452, 586, 711]:
+				_lamp(canvas, Vector2(x, 189), Color("ffca81"), time + x * 0.005, 0.7)
+			_chase(canvas, Vector2(2359, 315), 11, 34, Color("a9eece"), time + 1.5)
+		Route.PROVIDENCE:
+			canvas.draw_set_transform(Vector2.ZERO)
+			for mount: Vector2 in [Vector2(272, 264), Vector2(1368, 260), Vector2(2601, 326),
+					Vector2(DistrictScenery.join_x(stage, 1) + 1350, 280),
+					Vector2(DistrictScenery.join_x(stage, 2) + 1532, 234),
+					Vector2(last + 498, 264), Vector2(last + 2456, 313)]:
+				if absf(mount.x - sky - 640) < 750:
+					CoastView.draw(canvas, CoastView.EXTRAS, broadcast, mount - Vector2(sky, 0), -1)
+		Station.OUTLET_STOP:
+			_wheel(canvas, Vector2(2617, 150), Vector2(133, 136), time)
+			_wheel(canvas, Vector2(last + 2018, 193), Vector2(160, 164), time, true)
+			_reflections(canvas, Rect2(2770, 369, 448, 45), Color("ffcf84"), time)
+		25:
+			for point in [Vector2(455, 351), Vector2(646, 351), Vector2(1118, 147),
+					Vector2(2435, 121), Vector2(2696, 306), Vector2(2956, 306)]:
+				_lamp(canvas, point, Color("ffcd7d"), time + point.x * 0.002, 1.1)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func _wheel(canvas: CanvasItem, center: Vector2, radii: Vector2, elapsed: float, pier := false) -> void:
+	for bulb in 24:
+		var angle := TAU * bulb / 24.0
+		var light := center + Vector2(cos(angle), sin(angle)) * radii
+		if not pier or light.y < 238:
+			_lamp(canvas, light.round(), Color("fff6ac"), elapsed - bulb / 12.0, 0.5)
 
 
 static func draw(canvas: Node2D, stage: int, left: float, elapsed: float, midnight := false, midnight_age := 0.0) -> void:
@@ -241,7 +327,7 @@ static func _overpass(canvas: CanvasItem, elapsed: float) -> void:
 		canvas.draw_rect(Rect2(x, y - 1, 6, 3), Color("ffe4be"))
 
 
-static func _music_clock(canvas: Node2D, center: Vector2, elapsed: float, midnight: bool, age: float) -> void:
+static func _music_clock(canvas: CanvasItem, center: Vector2, elapsed: float, midnight: bool, age: float) -> void:
 	if center.x < -100:
 		return
 	var frame := 0

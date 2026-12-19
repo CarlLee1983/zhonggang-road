@@ -32,7 +32,7 @@ static func armor_sparks(canvas: CanvasItem, feet: Vector2, facing: int, time: f
 	BossVfx.draw(canvas, MachineFx.SHEET, center, frame, facing, 0.0, Vector2.ONE, Color("8cdfff"))
 
 
-static func jelly_notice(enemies: Array[Combat.Fighter]) -> String:
+static func jelly_notice(enemies: Array[Combat.Fighter], show_title := true) -> String:
 	var title := ""
 	for foe in enemies:
 		if foe.kind == Station.MINI_KIND:
@@ -49,7 +49,7 @@ static func jelly_notice(enemies: Array[Combat.Fighter]) -> String:
 					"slap_left": return "雞腳凍王　左掌橫掃！退後"
 					"slap_right": return "雞腳凍王　右掌橫掃！退後"
 					_: return "雞腳凍王　跳壓！上下閃開"
-	return title
+	return title if show_title else ""
 
 
 static func guardian_frame(pose: String, move: String, remaining: float, time: float) -> int:

@@ -644,13 +644,14 @@ func tick(dt: float, before_x: float, after_x: float) -> void:
 		_opened = true
 		_record("open")
 	flash = maxf(0, flash - dt)
+	var waiting_for_fall := porter_fall > 0.0 and cleared == waves.size() and after_x >= exit_x
 	porter_fall = maxf(0.0, porter_fall - dt)
 	elapsed += dt
 	if coach_time >= 0.0:
 		coach_time += dt
 	# Combat time includes waiting for a tell. Between fights, only new progress
 	# is counted in the route benchmark; returning to the frontier is exploration.
-	if active:
+	if active or waiting_for_fall:
 		effective += dt
 	elif is_equal_approx(before_x, after_x):
 		idle += dt

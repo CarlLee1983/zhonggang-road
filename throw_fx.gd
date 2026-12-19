@@ -94,7 +94,7 @@ func add(event: Dictionary, night_market := false) -> void:
 			baseline = maxf(baseline, hit.baseline + 36)
 	impacts.append({"pos": event.pos, "direction": event.direction, "cargo": event.cargo,
 		"empty_wagon": empty_wagon, "cart": event.get("cart", false), "has_top": event.get("has_top", false),
-		"cart_hit": event.has("cart_hit"), "parcel": event.get("parcel", false),
+		"cart_hit": event.has("cart_hit"), "parcel": event.get("parcel", false), "fixture": event.has("fixture"),
 		"age": 0.0, "fall": fall, "text": text, "baseline": baseline})
 
 
@@ -174,7 +174,9 @@ func draw(canvas: CanvasItem, font: Font, offset: Vector2) -> void:
 				_debris(canvas, point, hit.direction, age / 0.36, hit.fall)
 			StrikeInk.charge_hit(canvas, point, hit.direction, age * 0.75)
 		elif age < 0.16:
-			StrikeInk.ground_cross(canvas, point - Vector2(0, 40), hit.direction, age / 0.16)
+			# A flying fixture already reports its centre at the contact height.
+			var contact := point if hit.fixture else point - Vector2(0, 40)
+			StrikeInk.ground_cross(canvas, contact, hit.direction, age / 0.16)
 		var text: String = hit.text
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
 		var x := clampf(point.x + hit.direction * 36 - width / 2, 12, 1268 - width)

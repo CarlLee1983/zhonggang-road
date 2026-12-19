@@ -1,6 +1,7 @@
 extends SceneTree
 
 const DistrictView = preload("res://district_view.gd")
+const Station = preload("res://station.gd")
 const StationView = preload("res://station_view.gd")
 const Route = preload("res://route.gd")
 const Combat = preload("res://combat.gd")
@@ -14,7 +15,7 @@ var _street := StationView.new()
 var _stage := 10
 var _left := 0
 var _elapsed := 0.0
-var _midnight_age := 0.0
+var _midnight_age := -1.0
 var _failures := 0
 var _elite: Combat.Fighter
 
@@ -56,7 +57,9 @@ func _run() -> void:
 	await _check_music_clock()
 	await _check_city_hall()
 	var fingerprints := {}
-	for stage in range(10, Route.STOPS.size()):
+	for stage in range(7, Route.STOPS.size()):
+		if stage < 10 and not Station.is_district(stage):
+			continue
 		_stage = stage
 		_left = 0
 		_elapsed = 0
@@ -70,6 +73,10 @@ func _run() -> void:
 		var later := await _image()
 		_expect(hash(later.get_data()) != fingerprint, "%s has environmental motion" % stop_name)
 		_elapsed = 0
+		if Station.is_district(stage):
+			_left = 100
+			var advanced := await _image()
+			_expect(_near_branches(first, advanced), "%s canopy moves at 125%%" % stop_name)
 		if Route.STOPS[stage].type == "fight":
 			var sections: Array[int] = [fingerprint]
 			var camera_end := int(Combat.Station.new(stage).world_right) - VIEW.x
@@ -84,8 +91,15 @@ func _run() -> void:
 				_left += 32
 				if camera == midpoint:
 					var shifted := await _image()
-					var shift := roundi(0.7 * _left) - roundi(0.7 * camera) if stage == 28 else 32
-					_expect(_shared_pixels(section, shifted, shift), "%s landmarks stay anchored to the street" % stop_name)
+					var shift := roundi(0.7 * _left) - roundi(0.7 * camera)
+					if Station.is_district(stage):
+						_expect(_shared_pixels(section, shifted, shift, 130, 360, stage == 16),
+								"%s skyline moves at 70%%" % stop_name)
+						_expect(_shared_pixels(section, shifted, 32, 520, 700),
+								"%s asphalt moves with the fighters" % stop_name)
+					else:
+						_expect(_shared_pixels(section, shifted, shift if stage == 28 else 32),
+								"%s landmarks stay anchored to the street" % stop_name)
 			_left = 0
 			var returned := await _image()
 			_expect(hash(returned.get_data()) == fingerprint, "%s shows the same entrance when walking back" % stop_name)
@@ -93,7 +107,8 @@ func _run() -> void:
 			_left = 76
 			_expect(_covered(await _image()), "%s covers the fixed arena with hit shake" % stop_name)
 	await _check_elite_entry()
-	print("Scenery: original city hall, 21 other stops, 9 continuous streets with backtracking and elite entry, %d failures" % _failures)
+	print("Scenery: original city hall, %d other stops, backtracking and elite entry, %d failures" %
+			[fingerprints.size(), _failures])
 	quit(int(_failures > 0))
 
 
@@ -201,15 +216,24 @@ func _walker_x(image: Image, samples: Array, direction: int, feet := 431) -> int
 
 func _check_sidewalks() -> void:
 	var game := Combat.new()
-	for stop in [0, 1, 4, 28]:
+	for stop in [0, 1, 4, 28] + Station.DISTRICT_STOPS:
 		_stage = stop
 		_street.reset()
 		game.stage = stop
 		game._load_encounter()
-		var feet: int = {0: 431, 1: 445, 4: 431, 28: 510}[stop]
+		# Keep traffic clear of the pedestrian and the returning animal.
+		_elapsed = 1.6 if Station.is_district(stop) else 0.0
+		var feet: int = {0: 431, 1: 445, 4: 431, 28: 510}.get(stop, 443)
 		var phone := [[2, -92, "5e3e49"], [0, -70, "e2a82a"],
 				[-5, -14, "424974"], [-4, -4, "e7d2b9"]]
-		_sidewalk_ticks(game, 85)
+		if Station.is_district(stop):
+			var walking := await _image()
+			_sidewalk_ticks(game, 12)
+			_expect(_moving_height(walking, await _image(), 510, 610, 338, 444) >= 92,
+					"%d commuter walks at full size" % stop)
+			_sidewalk_ticks(game, 73)
+		else:
+			_sidewalk_ticks(game, 85)
 		_expect(_walker_x(await _image(), phone, 1, feet) > 600, "%d commuter checks her phone" % stop)
 		game.station.active = true
 		_sidewalk_ticks(game, 240)
@@ -233,6 +257,19 @@ func _check_sidewalks() -> void:
 		_sidewalk_ticks(game, 1)
 		_expect((await _image()).get_region(lane).get_data() == background,
 				"%d the animal takes cover at the next encounter" % stop)
+		if Station.is_district(stop):
+			# Uneven blocks have different first waves after each checkpoint.
+			for start: int in Station.segment_starts(stop):
+				if start == 0:
+					continue
+				_sidewalk_ticks(game, 120)
+				game.station.active = false
+				game.station.cleared = start + 1
+				_sidewalk_ticks(game, 105)
+				_expect((await _image()).get_region(lane).get_data() != background,
+						"%d animal returns after wave %d" % [stop, start + 1])
+				game.station.active = true
+				_sidewalk_ticks(game, 1)
 	_street.reset()
 
 
@@ -345,16 +382,17 @@ func _check_street_scale() -> void:
 		_elapsed = 0.2
 		var next := await _image()
 		# The far sidewalk is behind the traffic lane. Sample each subject in isolation.
-		_expect(_moving_height(first, next, 350, 430) >= 72, "sidewalk walkers read as adults")
+		if not Station.is_district(stage):
+			_expect(_moving_height(first, next, 350, 430) >= 72, "sidewalk walkers read as adults")
 		if stage == 10:
 			_expect(_moving_height(first, next, 440, 810) >= 110, "taxi roof clears the walkers' shoulders")
 		else:
 			_expect(_moving_height(first, next, 70, 250) >= 90, "scooter rider fills the near lane")
 
 
-func _moving_height(first: Image, next: Image, left: int, right: int) -> int:
+func _moving_height(first: Image, next: Image, left: int, right: int, top := 365, bottom := 520) -> int:
 	var rows := 0
-	for y in range(365, 520):
+	for y in range(top, bottom):
 		for x in range(left, right):
 			if first.get_pixel(x, y) != next.get_pixel(x, y):
 				rows += 1
@@ -364,14 +402,16 @@ func _moving_height(first: Image, next: Image, left: int, right: int) -> int:
 
 func _check_music_clock() -> void:
 	_stage = 7
-	_left = 1100
+	_left = 9960 if Station.is_district(7) else 1100
 	_elapsed = 0.1
-	var clock := Rect2i(590, 310, 68, 38)
+	_midnight_age = 0.0
+	var clock := Rect2i(564 if Station.is_district(7) else 590, 310, 68, 38)
 	var doors := (await _image()).get_region(clock)
 	_midnight_age = 0.8
 	_expect(doors.get_data() != (await _image()).get_region(clock).get_data(), "midnight doors open to reveal the band")
 	_midnight_age = 2.4
 	_expect(doors.get_data() == (await _image()).get_region(clock).get_data(), "band returns inside after the chime")
+	_midnight_age = -1.0
 
 
 func _check_city_hall() -> void:
@@ -411,7 +451,9 @@ func _draw_scenery() -> void:
 	if _elite != null:
 		StreetEnemiesView.draw_enemy(_canvas, _elite.pos, _elite, 0.0)
 		return
-	if _stage == 7:
+	if _stage == 7 and Station.is_district(_stage):
+		_street.street(_canvas, _left, _elapsed, _stage, false, 0.0, -1.0, _midnight_age >= 0, _midnight_age)
+	elif _stage == 7:
 		DistrictView.draw(_canvas, _stage, _left, _elapsed, true, _midnight_age)
 	elif Route.STOPS[_stage].type == "fight":
 		_street.street(_canvas, _left, _elapsed, _stage)
@@ -433,13 +475,36 @@ func _covered(image: Image) -> bool:
 	return true
 
 
-func _shared_pixels(before: Image, after: Image, shift := 32, top := 40, bottom := 700) -> bool:
+# Leaves are translucent. Require a distinct peak at exactly 125 pixels
+# compared with either adjacent shift, excluding the two slower layers.
+func _near_branches(before: Image, after: Image) -> bool:
+	var matches := 0
+	var short := 0
+	var long := 0
+	for y in range(1, 90, 3):
+		for x in range(0, VIEW.x - 126, 3):
+			var pixel := after.get_pixel(x, y)
+			if pixel == before.get_pixel(x + 100, y) or pixel == before.get_pixel(x + 70, y):
+				continue
+			matches += int(_rgb_difference(pixel, before.get_pixel(x + 125, y)) <= 5)
+			short += int(_rgb_difference(pixel, before.get_pixel(x + 124, y)) <= 5)
+			long += int(_rgb_difference(pixel, before.get_pixel(x + 126, y)) <= 5)
+	return matches > maxi(short, long) + 600
+
+
+func _rgb_difference(a: Color, b: Color) -> int:
+	return absi(a.r8 - b.r8) + absi(a.g8 - b.g8) + absi(a.b8 - b.b8)
+
+
+func _shared_pixels(before: Image, after: Image, shift := 32, top := 40, bottom := 700, mist := false) -> bool:
 	var matches := 0
 	var samples := 0
 	for y in range(top, bottom, 40):
 		for x in range(0, VIEW.x - shift, 40):
 			samples += 1
-			if before.get_pixel(x + shift, y).is_equal_approx(after.get_pixel(x, y)):
+			var a := before.get_pixel(x + shift, y)
+			var b := after.get_pixel(x, y)
+			if a.is_equal_approx(b) or (mist and _rgb_difference(a, b) <= 3):
 				matches += 1
 	return matches >= samples * 0.90
 

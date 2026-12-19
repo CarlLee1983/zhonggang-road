@@ -301,6 +301,8 @@ godot --headless --script tests/district_routes_test.gd
 godot --headless --script tests/district_progress_test.gd
 godot --headless --script tests/guardian_test.gd
 godot --headless --script tests/district_guardians_test.gd
+godot --headless --script tests/district_battle_test.gd
+godot --headless --script tests/district_prop_test.gd
 godot --headless --script tests/street_events_test.gd
 godot --headless --fixed-fps 60 --script tests/session_test.gd
 godot --headless --fixed-fps 60 --script tests/menu_test.gd
@@ -341,6 +343,9 @@ godot --headless --script tests/port_boss_test.gd
 godot --headless --script tests/port_ending_test.gd
 godot --headless --script tests/telegraph_test.gd
 godot --mute-audio --script tests/old_city_visual_test.gd
+godot --mute-audio --script tests/district_guardian_visual_test.gd
+godot --mute-audio --script tests/district_prop_visual_test.gd
+godot --mute-audio --script tests/district_hud_visual_test.gd
 godot --mute-audio --script tests/station_luggage_visual_test.gd
 godot --headless --script tests/baseball_test.gd
 godot --headless --script tests/combo_test.gd
@@ -356,6 +361,7 @@ godot --headless --fixed-fps 60 --script tests/ghost_ship_test.gd
 godot --headless --fixed-fps 60 --script tests/ghost_view_test.gd
 godot --headless --fixed-fps 60 --script tests/ghost_main_test.gd
 godot --mute-audio --script tests/scenery_test.gd
+godot --mute-audio --script tests/district_scenery_test.gd
 godot --mute-audio --script tests/throw_visual_test.gd
 godot --mute-audio --script tests/hero_visual_test.gd
 godot --mute-audio --script tests/special_charge_visual_test.gd

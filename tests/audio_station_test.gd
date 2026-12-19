@@ -75,6 +75,7 @@ func _initialize() -> void:
 		sound.set_street_mix(false, 12, 1.0, 1.0, false, 12)
 		_expect(score.get_sync_stream_volume(Sound.SCORE_PULSE) < -40, stop + " cleared")
 	_test_finales(sound, street)
+	_test_district_foley(sound)
 	main.queue_free()
 	await process_frame
 	OS.delay_msec(120)
@@ -155,6 +156,81 @@ func _test_finales(sound: Sound, street: AudioStreamPlayer) -> void:
 		sound.set_scene(scene[0], scene[1], true)
 		sound.set_street_mix(true, 11, 1.0, 0.5, false, 12)
 		_expect(not station.playing and not district.playing, scene[1] + " never uses a street finale")
+
+
+func _test_district_foley(sound: Sound) -> void:
+	var signatures := {}
+	var music := sound.get_node("Music") as AudioStreamPlayer
+	var arrival := sound.get_node("station_enter_left") as AudioStreamPlayer
+	for fixture in [[7, "fixture_vending"], [10, "fixture_cone"], [13, "fixture_scooter"],
+			[16, "fixture_hydrant"], [19, "fixture_sign"], [22, "fixture_bin"],
+			[29, "fixture_cardboard"], [25, "station_crate"]]:
+		var stop: Dictionary = Combat.Route.STOPS[fixture[0]]
+		var id: String = fixture[1]
+		sound.set_scene(stop.chapter, stop.get("music", stop.type), true)
+		var music_db := music.volume_db
+		sound.cue(id)
+		var player := sound.get_node_or_null(id) as AudioStreamPlayer
+		_expect(player != null and player.playing and player.bus == &"Combat", id + " plays on contact")
+		if player == null:
+			continue
+		var clip := player.stream as AudioStreamWAV
+		_expect(clip != null and clip.loop_mode == AudioStreamWAV.LOOP_DISABLED
+			and clip.get_length() > 0.05 and clip.get_length() < 0.7, id + " short one-shot")
+		if clip != null:
+			signatures[hash(clip.data)] = true
+		_expect(music.volume_db == music_db, id + " leaves music gain alone")
+		if id != "station_crate":
+			var playback := player.get_stream_playback()
+			sound.cue(id)
+			_expect(player.get_stream_playback() == playback, id + " ignores duplicate contact")
+		sound.set_paused(true)
+		_expect(player.stream_paused, id + " pauses")
+		sound.set_paused(false)
+		sound.set_quiet(true)
+		sound.cue(id)
+		_expect(not player.playing, id + " stops and stays muted")
+		sound.set_quiet(false)
+		if id != "station_crate":
+			sound.set_paused(true)
+			sound.cue(id)
+			sound.set_paused(false)
+			_expect(not player.playing, id + " does not queue during pause")
+		sound.cue(id)
+		sound.set_scene(2, "dinghe")
+		_expect(not player.playing, id + " stops at the next scene")
+	_expect(signatures.size() == 8, "each fixture has a distinct material sound")
+	sound.set_volume(2, 0)
+	_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Combat"))
+		and not AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Music")), "combat volume is independent")
+	sound.set_volume(2, 100)
+	var swing := sound.get_node("station_whoosh") as AudioStreamPlayer
+	for action in [[7, "captain_radio"], [16, "nurse_whistle"], [19, "jelly_frost"], [22, "club_command"]]:
+		var stop: Dictionary = Combat.Route.STOPS[action[0]]
+		var move: String = action[1]
+		sound.set_scene(stop.chapter, stop.get("music", stop.type), true)
+		sound.cue("station_enter_left")
+		var playback := arrival.get_stream_playback()
+		sound.cue_district_move(move, 0)
+		var player := sound.get_node_or_null(move) as AudioStreamPlayer
+		_expect(player != null and player.playing and player.bus == &"Combat"
+			and not swing.playing, move + " replaces the generic swing")
+		if player == null:
+			continue
+		_expect(arrival.get_stream_playback() == playback, move + " keeps directional audio")
+		var clip := player.stream as AudioStreamWAV
+		_expect(clip != null and clip.loop_mode == AudioStreamWAV.LOOP_DISABLED
+			and clip.get_length() < 0.45 and not signatures.has(hash(clip.data)), move + " distinct one-shot")
+		if clip != null:
+			signatures[hash(clip.data)] = true
+		sound.set_scene(stop.chapter, stop.get("music", stop.type), true)
+		_expect(not player.playing, move + " stops on retry")
+	sound.cue_district_move("nurse_whistle", 1)
+	var whistle := sound.get_node_or_null("nurse_whistle") as AudioStreamPlayer
+	_expect(swing.playing and whistle != null and not whistle.playing, "follow-up strike never calls twice")
+	sound.set_scene(2, "sogo", true)
+	sound.cue_district_move("coach_dash", 0)
+	_expect(swing.playing, "regular charge keeps the swing cue")
 
 
 func _expect(condition: bool, message: String) -> void:

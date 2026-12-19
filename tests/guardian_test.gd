@@ -181,6 +181,8 @@ func _test_fall(stage: int) -> void:
 		"The guardian settles on the last hit at stop %d with %.2fs fall lock" % [stage, expected_fall])
 	if stage == 1:
 		_expect(game.review_clue() and game.has_plaza_shadow, "The ship clue is available immediately")
+	var street := game.station
+	var idle := street.idle
 	for frame in floori(expected_fall / FRAME) - 2:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 	_expect(game.stage == stage, "Holding right must not clip the defeat at stop %d" % stage)
@@ -189,6 +191,7 @@ func _test_fall(stage: int) -> void:
 		if game.stage != stage:
 			break
 	_expect(game.stage != stage, "The held direction exits within two seconds")
+	_expect(is_equal_approx(street.idle, idle), "Waiting at the exit for a fall is not player idle time")
 
 
 func _expect(ok: bool, label: String) -> void:

@@ -1,6 +1,6 @@
 extends Node
 
-enum Voice { PULSE, IMPACT, BRASS, WIND, BAT, BELL, STRIKE, RESONANCE, EXPLOSION }
+enum Voice { PULSE, IMPACT, BRASS, WIND, BAT, BELL, STRIKE, RESONANCE, EXPLOSION, SPRAY, PAPER, RADIO, FROST }
 
 const SAMPLE_RATE: int = 22050
 const MUSIC_RATE: int = 12000
@@ -126,6 +126,7 @@ var _cue_duck_db := 0.0
 var _shop_open := false
 var _volumes := [100, 100, 100, 100]
 
+var _district_foley: Array[AudioStreamPlayer] = []
 var _players: Dictionary[String, AudioStreamPlayer] = {}
 var _tracks: Dictionary[String, AudioStreamWAV] = {}
 var _scene_key: String = ""
@@ -244,6 +245,7 @@ func _ready() -> void:
 		_register_player(id, load("res://assets/audio/station_foley/%s.wav" % clip), &"Combat")
 		_players[id].volume_db = STATION_FOLEY_DB[clip]
 		_players[id].max_polyphony = 1
+	_prepare_district_foley()
 	_register_player("station_enter_left", _arrival_steps(true), &"Combat")
 	_register_player("station_enter_right", _arrival_steps(false), &"Combat")
 	_register("street_rear", [Vector3(445, 745, 0.12), Vector3(445, 910, 0.17)])
@@ -389,11 +391,20 @@ func _process(dt: float) -> void:
 	_apply_music_volume()
 
 
+func cue_district_move(move: String, chain: int) -> void:
+	if chain == 0 and move in ["captain_radio", "nurse_whistle", "jelly_frost", "club_command"]:
+		cue(move)
+	else:
+		cue("station_whoosh")
+
+
 func cue(id: String) -> void:
 	if id == "won" and _scene_key == "8/won":
 		return
 	var player: AudioStreamPlayer = _players.get(id)
 	if player == null or (_quiet and player.bus != &"Music"):
+		return
+	if player in _district_foley and (_paused or player.playing):
 		return
 	if id in ["punch", "kick", "heavy_hit", "boss_hit"]:
 		_cue_time = maxf(_cue_time, 0.065)
@@ -453,6 +464,8 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_outgoing.stop()
 		_outgoing.stream = null
 		_fade = 0.0
+	for player in _district_foley:
+		player.stop()
 	if _city_stop == "station":
 		_players["station_pa"].stop()
 		_pa_played = null
@@ -832,6 +845,36 @@ func _pitch(note: int) -> float:
 	return 440.0 * pow(2.0, (note - 69) / 12.0)
 
 
+func _prepare_district_foley() -> void:
+	# Latch, can hitting the tray, then two shorter metallic bounces.
+	_foley("fixture_vending", Voice.RESONANCE, -19.0, [
+		Vector3(195, 88, 0.085), Vector3(740, 645, 0.12), Vector3(980, 920, 0.07), Vector3(830, 810, 0.065)])
+	_foley("fixture_cone", Voice.IMPACT, -18.0, [Vector3(325, 114, 0.12), Vector3(230, 142, 0.07)])
+	_foley("fixture_scooter", Voice.EXPLOSION, -22.0, [
+		Vector3(177, 61, 0.17), Vector3(340, 123, 0.055), Vector3(123, 65, 0.12)])
+	_foley("fixture_hydrant", Voice.SPRAY, -22.0, [Vector3(272, 127, 0.45)])
+	_foley("fixture_sign", Voice.BELL, -19.0, [
+		Vector3(485, 264, 0.09), Vector3(1167, 1120, 0.065), Vector3(753, 733, 0.13)])
+	_foley("fixture_bin", Voice.RESONANCE, -19.0, [
+		Vector3(134, 84, 0.15), Vector3(292, 243, 0.085), Vector3(194, 155, 0.11)])
+	_foley("fixture_cardboard", Voice.PAPER, -18.0, [
+		Vector3(250, 100, 0.095), Vector3(312, 144, 0.065), Vector3(170, 93, 0.12)])
+	_foley("captain_radio", Voice.RADIO, -29.0, [
+		Vector3(822, 821, 0.07), Vector3(1280, 1290, 0.06), Vector3(487, 358, 0.085)])
+	_foley("nurse_whistle", Voice.BRASS, -25.0, [Vector3(1720, 2250, 0.085), Vector3(2220, 1830, 0.16)])
+	_foley("jelly_frost", Voice.FROST, -21.0, [Vector3(1210, 2610, 0.29)])
+	_foley("club_command", Voice.BRASS, -23.0, [
+		Vector3(294, 294, 0.065), Vector3(294, 294, 0.065), Vector3(440, 440, 0.15)])
+
+
+func _foley(id: String, voice: Voice, db: float, notes: Array[Vector3]) -> void:
+	_register_player(id, _effect(notes, voice), &"Combat")
+	var player := _players[id]
+	player.max_polyphony = 1
+	player.volume_db = db
+	_district_foley.append(player)
+
+
 func _register(id: String, notes: Array[Vector3], bus: StringName = &"Combat") -> void:
 	_register_player(id, _effect(notes), bus)
 
@@ -908,6 +951,26 @@ func _effect(notes: Array[Vector3], voice: Voice = Voice.PULSE) -> AudioStreamWA
 						rip += 0.75 * noise * exp(-absf(t - 0.052) * 52.0)
 					pulse = tanh(1.55 * rip + 2.2 * rumble + 0.83 * sine + 0.25 * sin(2.0 * phase))
 					envelope = minf(t / 0.0007, 1.0) * fade * fade
+				Voice.SPRAY, Voice.PAPER:
+					var noise := sin(frame * frame * 0.31 + frame * note.x)
+					rumble = lerpf(rumble, noise, 0.38)
+					if voice == Voice.SPRAY:
+						# A short valve knock leads into a sustained rush of water.
+						pulse = tanh(0.50 * sine * exp(-progress * 28.0) + 0.45 * noise + 0.45 * rumble)
+						envelope = attack * minf(1.0, fade * 3.0)
+					else:
+						# Irregular creases over a hollow, collapsing box.
+						pulse = tanh(rumble * (0.75 + 0.45 * sin(phase * 0.6)) + 0.23 * sine)
+						envelope = minf(float(frame) / 12.0, 1.0) * fade
+				Voice.RADIO:
+					# Radio confirmation chirps with a short burst of squelch.
+					var hiss := sin(frame * frame * 0.31)
+					pulse = 0.6 * signf(sine) + 0.4 * hiss
+					envelope = attack * minf(1.0, fade * 5.0)
+				Voice.FROST:
+					var ice := sin(phase * 1.51) + sin(phase * 2.18)
+					pulse = 0.55 * sin(frame * frame * 0.31) + 0.20 * ice
+					envelope = attack * sqrt(fade)
 				Voice.RESONANCE:
 					# Low drum with two short, inharmonic overtones for the boss and KO stamp.
 					var t := float(frame) / SAMPLE_RATE

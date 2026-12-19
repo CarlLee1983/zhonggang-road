@@ -21,8 +21,8 @@ func update(dt: float, skyline: float, station: Station, hero_x: float) -> void:
 	# One crossing after the first wave of a stretch. No replay on checkpoint load.
 	if station.active:
 		_pet_age = -1.0
-	elif _was_active and station.cleared % 3 == 1:
-		var stretch := station.cleared / 3
+	elif _was_active and station.cleared - 1 in Station.segment_starts(station.stage):
+		var stretch := Station.segment_index(station.stage, station.cleared - 1)
 		_dog = (station.stage in [1, Station.MUSEUM_PLAZA_STOP]) != (stretch % 2 == 1)
 		_direction = -1 if hero_x < 640 else 1
 		_pet_x = skyline + (RIGHT if _direction < 0 else -RUN_IN)
