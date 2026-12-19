@@ -9,8 +9,10 @@ var failures := 0
 func _initialize() -> void:
 	for roll in [0, 15]:
 		var waves := Station.new(19, roll).waves
-		_expect(waves[1].foes[0][2] == Station.PEARL_KIND and waves.back().foes[0][2] == Station.JELLY_KIND
-			and waves.back().foes[0][4], "餐館街 keeps its pearl machine and 雞腳凍王 leads 商圈出口")
+		_expect(waves.size() == 15 and waves[1].foes[0][2] == Station.PEARL_KIND
+			and waves.back().landmark == "日出茶樓" and waves.back().foes[0][2] == Station.JELLY_KIND
+			and waves.back().foes[0][4] and waves.back().foes[0][1] == 350 and waves.back().foes[0][6],
+			"餐館街 keeps its pearl machine and 雞腳凍大王 guards 日出茶樓")
 	_test_attacks()
 	_test_split(false)
 	_test_split(true)
@@ -35,7 +37,6 @@ func _finale() -> Combat:
 	game.stage = 19
 	game.station = Station.new(19)
 	game.station.cleared = game.station.waves.size() - 1
-	game.station.waves.back().foes.resize(1)
 	game.hero.pos.x = game.station.waves.back().at
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
 	return game
@@ -54,21 +55,24 @@ func _test_attacks() -> void:
 	var landed := false
 	var previous := ""
 	var palm_hits := 0
-	for frame in 480:
+	for frame in 900:
+		var hp := game.hero.hp
 		_tick(game)
-		if king.pose == "punch" and previous != king.pose and game.hero.hp == 86 - 12 * (palm_hits + 1):
+		if king.pose == "punch" and previous != king.pose \
+				and king.street_move in ["slap_left", "slap_right"] and game.hero.hp == hp - 12:
 			palm_hits += 1
 		if king.pose == "warn" and previous != king.pose:
 			tells.append(king.street_move)
-		if king.height > 60.0 and game.hero.hp == game.hero.max_hp:
+		if king.height > 60.0 and game.hero.hp == 76:
 			airborne = true
-		if king.pose == "land" and game.hero.hp < game.hero.max_hp:
+		if king.pose == "land" and game.hero.hp == 62:
 			landed = true
 		previous = king.pose
-		if tells.size() >= 3 and king.pose == "punch":
+		if tells.size() >= 5 and king.pose == "punch":
 			break
-	_expect(tells == ["jelly_jump", "slap_left", "slap_right"] and airborne and landed and palm_hits == 2,
-		"王 warns, jumps without contact damage, lands, then winds up each palm")
+	_expect(tells == ["jelly_frost", "jelly_slide", "jelly_jump", "slap_left", "slap_right"]
+		and airborne and landed and palm_hits == 2 and game.hero.hp == 38,
+		"frost and slide precede the jump, landing damage and two telegraphed palms")
 
 
 func _test_split(lethal: bool) -> void:
@@ -158,18 +162,24 @@ func _test_box() -> void:
 
 func _test_last_hit_at_exit() -> void:
 	var game := _finale()
+	var king := game.enemies[0]
+	# Two 150-damage team attacks cross half health, then finish the king.
+	king.hp = 300
 	game.energy = Combat.TEAM_COST
 	game.call_team()
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
 	_tick(game, 76)
-	_expect(game.enemies.size() == 3, "team damage also triggers the split")
+	_expect(king.hp == 150 and game.enemies.size() == 3, "team damage also triggers the split")
 	game.hero.pos.x = game.station.exit_x
+	# Leave the drop behind the hero so walking right cannot collect it.
+	king.pos = game.hero.pos - Vector2(90, 0)
 	game.energy = Combat.TEAM_COST
 	game.call_team()
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
-	for frame in 25:
+	for frame in 60:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
-	_expect(game.stage == 19 and game.state == "clear" and game.station.jelly_box != Vector2.ZERO,
+	_expect(game.stage == 19 and game.state == "clear" and game.station.porter_fall == 0.0
+		and game.station.jelly_box != Vector2.ZERO and game.station.jelly_box.x < game.hero.pos.x,
 		"when the king dies last, walking right still leaves time to turn back for the box")
 	for frame in 60:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
@@ -179,14 +189,15 @@ func _test_last_hit_at_exit() -> void:
 func _test_dodge() -> void:
 	var game := _finale()
 	var king := game.enemies[0]
-	for frame in 120:
+	for frame in 600:
 		_tick(game)
-		if king.pose == "warn":
+		if king.pose == "warn" and king.street_move == "jelly_jump":
 			break
+	_expect(king.pose == "warn" and king.street_move == "jelly_jump" and game.hero.hp == 76, "jump follows frost and slide")
 	var target := game.hero.pos
 	game.hero.pos.y += 65.0
 	_tick(game, 72)
-	_expect(king.pose == "land" and king.pos.is_equal_approx(target) and game.hero.hp == game.hero.max_hp,
+	_expect(king.pose == "land" and king.pos.is_equal_approx(target) and game.hero.hp == 76,
 		"stepping out of the warned lane avoids the landing")
 
 
