@@ -109,13 +109,22 @@ func _night() -> void:
 		return
 	game.hero.pos = events.pickup
 	_tick(game)
-	_expect(events.pickup == Vector2.ZERO and not events.calling, "wait until sixth wave clears")
+	_expect(events.pickup == Vector2.ZERO and not events.calling and events.destination != Vector2.ZERO,
+		"counter waits quietly until sixth wave clears")
 	game.station.cleared = 6
 	_tick(game)
 	_expect(events.destination != Vector2.ZERO and events.call_number, "counter calls number one")
-	game.hero.pos = events.destination
+	var counter := events.destination
+	var cash := game.cash
+	game.hero.pos = counter
 	_tick(game)
 	_expect(events.discovery == "最後一號" and events.hint.contains("蚵仔煎") and not events.calling, "return ticket and silence call")
+	_expect(events.destination == counter and not events.call_number, "serve at the same counter on return")
+	_tick(game, 175)
+	_expect(events.destination == counter and not events.calling and not events.call_number, "dish stays visible for three seconds")
+	_tick(game, 10)
+	_expect(events.destination == Vector2.ZERO and events.hint == "" and not events.calling
+		and game.cash == cash and events.discovery == "最後一號", "walking near the served counter cannot restart the call or reward")
 	for wave in [7, 9, 11]:
 		game = _wave(4, wave)
 		_expect(game.cargo_is_cart and not game.cargo_has_top, "empty cart at wave %d" % wave)
@@ -194,8 +203,11 @@ func _closed_returns() -> void:
 	night.station.clear_wave()
 	_tick(night)
 	_expect(night.street_events.calling, "counter calls before crossing")
-	night.hero.pos.x = night.station.waves[6].at
-	_tick(night, 30)
+	night.hero.pos.x = night.station.waves[6].at - 12
+	for frame in 30:
+		night.step(FRAME, Vector2.RIGHT, false, false, false)
+	_expect(night.station.active and night.cargo_is_cart and night.street_events.hint.contains("按 L"),
+		"walking into wave seven replaces the counter hint with the push action")
 	_expect(not night.street_events.calling and night.street_events.destination == Vector2.ZERO
 		and night.street_events.pickup == Vector2.ZERO, "crossing closes counter")
 

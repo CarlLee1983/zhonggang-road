@@ -92,6 +92,27 @@ func _run() -> void:
 	game.cargo_has_top = true
 	game.cargo_direction = 0
 	await _check("plaza-full", CARGO, Rect2i(57, 86, 330, 328), Rect2i(585, 506, 111, 94))
+	game.cargo_has_top = false
+	await _check("plaza-low", CARGO, Rect2i(57, 489, 330, 320), Rect2i(585, 516, 111, 84))
+	game.stage = 4
+	game.station = Station.new(4)
+	game.station.cleared = 6
+	game.station.active = true
+	var wagon := preload("res://assets/props/night_wagon.png")
+	var wagon_area := Rect2i(576, 506, 128, 96)
+	await _check("night-empty", wagon, Rect2i(0, 0, 128, 96), wagon_area)
+	for direction in [-1, 1]:
+		game.cargo_direction = direction
+		await _check("night-roll-%d" % direction, wagon, Rect2i(128, 0, 128, 96), wagon_area, direction < 0)
+		scene._throw_fx.add({"pos": FEET + Vector2(direction * 60, -90), "direction": direction,
+			"cargo": false, "cart_hit": 1})
+		await _check("night-bump-%d" % direction, wagon, Rect2i(256, 0, 128, 96), wagon_area, direction < 0)
+		scene._throw_fx.tick(0.6)
+	game.cargo_pos = Vector2.ZERO
+	scene._throw_fx.add({"pos": FEET - Vector2(0, 42), "direction": 1, "cargo": true,
+		"cart": true, "has_top": false}, true)
+	scene._throw_fx.tick(0.18)
+	await _check("night-stop", wagon, Rect2i(256, 0, 128, 96), wagon_area)
 	print("Throw visuals: %d failures" % failures)
 	quit(int(failures > 0))
 

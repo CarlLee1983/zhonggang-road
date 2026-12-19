@@ -12,6 +12,7 @@ const StationPorterView = preload("res://station_porter_view.gd")
 const StationCartView = preload("res://station_cart_view.gd")
 const OldCityView = preload("res://old_city_view.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
+const NightBossView = preload("res://night_boss_view.gd")
 const NightStallView = preload("res://night_stall_view.gd")
 const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
 const PlazaLeaderView = preload("res://plaza_leader_view.gd")
@@ -50,6 +51,14 @@ const PLAZA_BLOCKS := [
 	preload("res://assets/plaza-stage.png"),
 ]
 const NIGHT = preload("res://assets/night-street.png")
+const MOVIE := preload("res://assets/props/night_movie.png")
+const MOVIE_PERIOD := 5.25
+const NIGHT_BLOCKS := [
+	NIGHT,
+	preload("res://assets/night-stalls.png"),
+	preload("res://assets/night-alley.png"),
+	preload("res://assets/night-cinema.png"),
+]
 const SPEAKER = preload("res://assets/neon-speaker.png")
 const STALL = preload("res://assets/runaway-stall.png")
 const CART = preload("res://assets/luggage-cart.png")
@@ -107,7 +116,9 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false, facing := 0) -> void:
 	if guardian and kind == Station.STALL_KIND:
 		var driver_facing := facing if facing != 0 else -direction
-		defeat(feet - Vector2(driver_facing * 85, 0), 2, direction, "", false, stop, roll, "chef")
+		bursts.append({"night_boss": true, "feet": feet, "direction": direction, "facing": driver_facing,
+			"duration": NightBossView.FALL_TIME, "age": 0.0, "delay": contact_delay})
+		return
 	if porter:
 		bursts.append({"porter": true, "feet": feet, "direction": direction,
 			"duration": Station.PORTER_FALL_TIME, "age": 0.0})
@@ -210,7 +221,7 @@ func draw_pickup(canvas: CanvasItem, left: float, hero_x: float) -> void:
 	_luggage.draw_pickup(canvas, left, _skyline(left), hero_x)
 
 
-func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false, reveal := 0.0) -> void:
+func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false, reveal := 0.0, movie_age := -1.0) -> void:
 	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
 		DistrictView.draw_street(canvas, stop, offset, time)
 		if stop == Route.PROVIDENCE:
@@ -228,17 +239,24 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
 			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
 				_station_block(canvas, STATION_BLOCKS[i], x, i > 0)
-	elif stop == 1:
+	elif stop in [1, 4]:
 		skyline = _skyline(offset)
-		for i in PLAZA_BLOCKS.size():
+		var blocks := PLAZA_BLOCKS if stop == 1 else NIGHT_BLOCKS
+		for i in blocks.size():
 			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
 			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
-				_station_block(canvas, PLAZA_BLOCKS[i], x, i > 0)
-				if i == PLAZA_BLOCKS.size() - 1 and reveal > 0.0:
-					_plaza_reflection(canvas, x, reveal)
-				if i == 0:
+				_station_block(canvas, blocks[i], x, i > 0)
+				if i == blocks.size() - 1:
+					if stop == 1 and reveal > 0.0:
+						_plaza_reflection(canvas, x, reveal)
+					elif stop == 4 and movie_age >= 0.0:
+						_night_movie(canvas, x, movie_age)
+				if i == 0 and stop == 1:
 					_sign_lights(canvas, Vector2(1480 + x, 312), Color("b5fff4"), time)
 					_sign_lights(canvas, Vector2(1860 + x, 345), Color("ffc7fa"), time + 0.7)
+				elif i == 0:
+					_sign_lights(canvas, Vector2(218 + x, 263), Color("ffe46a"), time)
+					_sign_lights(canvas, Vector2(1935 + x, 314), Color("ffc870"), time + 0.7)
 	else:
 		var start := floorf((offset - 20) / DistrictView.CITY_STEP) * DistrictView.CITY_STEP
 		for i in 2:
@@ -337,6 +355,34 @@ func _station_block(canvas: CanvasItem, art: Texture2D, x: float, blend: bool) -
 			PackedVector2Array([Vector2.ZERO, Vector2(split, 0), Vector2(split, 1), Vector2.DOWN]), art)
 	canvas.draw_texture_rect_region(art, Rect2(x + OVERLAP, -10, BLOCK_WIDTH - OVERLAP, 742),
 			Rect2(Vector2(split * art.get_width(), 0), art.get_size() * Vector2(1.0 - split, 1)))
+
+
+static func _movie_frame(age: float) -> int:
+	return mini(3, floori(fposmod(age, MOVIE_PERIOD) / 0.75))
+
+
+func review_movie(canvas: CanvasItem, offset: float, age: float) -> void:
+	# Keep the normal camera during E review, even back in the previous alley.
+	var cinema_x := (NIGHT_BLOCKS.size() - 1) * (BLOCK_WIDTH - OVERLAP) - 12.0 - _skyline(offset)
+	if age >= MOVIE_PERIOD or cinema_x + 2169 <= Station.VIEW_WIDTH:
+		return
+	var frame := _movie_frame(age)
+	var screen := Rect2(750, 125, 352, 198)
+	var source := Rect2(Vector2(frame % 2, frame >> 1) * screen.size, screen.size)
+	canvas.draw_rect(screen.grow(5), INK)
+	canvas.draw_texture_rect_region(MOVIE, screen, source)
+
+
+func _night_movie(canvas: CanvasItem, x: float, age: float) -> void:
+	# This screen slopes upwards under the cinema's lamps. Keep the image
+	# inside its four corners as the camera follows the panorama.
+	var screen := PackedVector2Array([Vector2(x + 1807, 151), Vector2(x + 2169, 134),
+			Vector2(x + 2169, 321), Vector2(x + 1807, 321)])
+	var frame := _movie_frame(age)
+	var uv := Vector2(frame % 2, frame >> 1) * 0.5
+	canvas.draw_polygon(screen, PackedColorArray([Color.WHITE]),
+			PackedVector2Array([uv, uv + Vector2(0.5, 0), uv + Vector2(0.5, 0.5), uv + Vector2(0, 0.5)]),
+			MOVIE)
 
 
 func _plaza_reflection(canvas: CanvasItem, x: float, reveal: float) -> void:
@@ -641,7 +687,8 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	anchor.y -= 96 * sin(PI * flight)
 	if NightStallView.applies(stop, foe.kind):
 		if foe.guardian:
-			OldCityView.knockdown(canvas, feet - Vector2(foe.facing * 85, 0), away, flight, "chef")
+			NightBossView.knockdown(canvas, feet, foe.facing, flight)
+			return
 		NightStallView.draw(canvas, anchor, foe.facing, foe.pose, foe._pose_time, 0.0, away * tilt * 1.46)
 		return
 	if StationCartView.applies(stop, foe.kind):
@@ -789,6 +836,9 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 			continue
 		if burst.get("porter", false):
 			StationPorterView.fall(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.get("night_boss", false):
+			NightBossView.fall(canvas, feet - Vector2(left, 0), burst.facing, direction, fall_age(burst))
 			continue
 		if burst.get("plaza_leader", false):
 			PlazaLeaderView.fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))

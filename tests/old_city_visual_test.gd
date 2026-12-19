@@ -36,6 +36,7 @@ func _run() -> void:
 	await _check_porter()
 	await _check_guardians()
 	await _check_plaza_leader()
+	await _check_night_boss()
 	await _check_events()
 	await _check_midnight_hud()
 	await _check_street_warnings()
@@ -609,6 +610,14 @@ func _check_guardians() -> void:
 			_check_leader_cel(await _image("leader-punch-contact"),
 					preload("res://assets/characters/plaza_leader_fall.png").get_image(), 0, -1)
 			scene.station_view.tick(0.47)
+		elif game.stage == 4:
+			scene.camera_x = arena_camera
+			scene.station_view.tick(0.05)
+			_check_atlas(await _image("night-punch-contact"),
+					preload("res://assets/characters/night_boss_fall.png").get_image(), 0, -1,
+					FEET, Vector2i(352, 240), 234)
+			game.hero.pos.x -= 300
+			scene.station_view.tick(0.47)
 		else:
 			scene.camera_x = foe.pos.x - FEET.x
 			game.hero.pos.x -= 300
@@ -621,6 +630,149 @@ func _check_guardians() -> void:
 			failures += 1
 			printerr("Guardian must land before leaving at ", game.stage)
 		scene.station_view.reset()
+
+
+func _check_night_boss() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	# Enter via the previous shop so the clear can be restored from a real checkpoint.
+	game.stage = 1
+	game.station = null
+	for stop in [1, 2, 3]:
+		game.enemies.clear()
+		game.state = "rest" if stop == 2 else "clear"
+		game.hero.pos.x = Combat.EXIT_X
+		game.step(1.0 / 60.0, Vector2.RIGHT, false, false, false)
+	game.station.resume_segment(9, Combat.ELITE_CASH)
+	scene._reset_presentation()
+	scene.wait_for_release = false
+	game.station.cleared = 11
+	game.hero.pos.x = game.station.waves[11].at
+	game.step(1.0 / 60.0, Vector2.RIGHT, false, false, false)
+	var arena_camera := game.station.arena_left
+	scene.camera_x = arena_camera
+	var foe := game.enemies[0]
+	foe.pos = Vector2(FEET) + Vector2(arena_camera, 0)
+	game.hero.pos = foe.pos - Vector2(390, 0)
+	# Preview the three models together without changing the live encounter.
+	var stall := Combat.Fighter.new(foe.pos - Vector2(485, 0), 108, Station.STALL_KIND, -1, "stall")
+	game.enemies.append(stall)
+	game.cargo_pos = foe.pos - Vector2(260, 0)
+	game.cargo_is_cart = true
+	game.cargo_has_top = false
+	game.hero.pos = foe.pos - Vector2(650, 0)
+	await _image("night-three-carts")
+	game.enemies.erase(stall)
+	game.cargo_pos = Vector2.ZERO
+	game.cargo_is_cart = false
+	game.hero.pos = foe.pos - Vector2(390, 0)
+	var sheet := preload("res://assets/characters/night_boss.png").get_image()
+	foe.hp = 1
+	var frame := 0
+	for sample in [["entry", ""], ["warn", "cart"], ["charge", "cart"], ["charge", "cart"],
+			["idle", "brake"], ["warn", "flip"], ["canopy", "flip"], ["hurt", ""]]:
+		foe.pose = sample[0]
+		foe.street_move = sample[1]
+		foe._pose_time = 0.24
+		scene.elapsed = frame * 0.15 + 0.01
+		_check_atlas(await _image("night-boss-%d" % frame), sheet, frame, -1, FEET, Vector2i(352, 240), 234)
+		frame += 1
+	foe.pose = "idle"
+	game.hero.pos = foe.pos - Vector2(80, 0)
+	scene.buffered.kick = 0.1
+	scene._play_frame(1.0 / 60.0)
+	scene.impact = 0.0
+	scene.camera_x = arena_camera
+	var fall := preload("res://assets/characters/night_boss_fall.png").get_image()
+	scene.station_view.tick(0.10)
+	_check_atlas(await _image("night-kick-contact"), fall, 0, -1, FEET, Vector2i(352, 240), 234)
+	game.hero.pos.x -= 300
+	for i in 3:
+		scene.station_view.tick(0.2)
+		_check_atlas(await _image("night-fall-%d" % i), fall, i + 1, -1,
+				FEET + Vector2i([24, 40, 40][i], 0), Vector2i(352, 240), 234)
+	scene.station_view.reset()
+	# A lethal hit at either arena edge must leave both the owner and cart visible.
+	game.hero.pos.x = arena_camera + 640
+	for away in [-1, 1]:
+		var x := 70 if away < 0 else 1210
+		scene.station_view.defeat(Vector2(arena_camera + x, FEET.y), Station.STALL_KIND,
+				away, "stall", false, 4, 0, "", false, 0.0, true, -away)
+		scene.station_view.tick(0.80)
+		var edge := await _image("night-stool-%d" % away)
+		_check_atlas(edge, fall, 3, -away, Vector2i(176 if away < 0 else 1104, FEET.y), Vector2i(352, 240), 234)
+		scene.station_view.reset()
+	# On a resumed clear, the first shot plays without granting the clue.
+	var restored := Combat.new()
+	if not restored.resume_checkpoint(game.checkpoint_data()) or restored.state != "clear":
+		failures += 1
+		printerr("Night market did not resume at the cleared exit")
+		return
+	game = restored
+	scene.game = game
+	scene._reset_presentation()
+	scene.camera_x = arena_camera
+	var area := Rect2i(800, 238, 185, 65)
+	var start: float = scene.elapsed
+	var frames := []
+	var last_shot: Image
+	for i in 4:
+		scene.elapsed = start + 0.1 + i * 0.75
+		var movie := await _image("night-film-%d" % i)
+		var shot := movie.get_region(area)
+		var signature := hash(shot.get_data())
+		var monochrome := 0
+		for y in range(0, area.size.y, 5):
+			for x in range(0, area.size.x, 5):
+				var pixel := shot.get_pixel(x, y)
+				if abs(pixel.r8 - pixel.b8) <= 8 and pixel.r8 < 210:
+					monochrome += 1
+		if frames.has(signature) or monochrome < 240 or game.has_movie:
+			failures += 1
+			printerr("Night cinema must project distinct black-and-white frames before E at ", i)
+		frames.append(signature)
+		last_shot = shot
+	scene.elapsed += 1.5
+	scene.camera_x -= 100
+	area.position.x += 70
+	# Texture sampling on the sloped screen can round one column differently.
+	var shifted := (await _image("night-film-pan")).get_region(area)
+	var matches := 0
+	for y in area.size.y:
+		for x in area.size.x:
+			if last_shot.get_pixel(x, y) == shifted.get_pixel(x, y):
+				matches += 1
+	if matches < area.get_area() * 0.99:
+		failures += 1
+		printerr("Last movie shot must hold on the scrolling screen")
+	scene.wait_for_release = false
+	Input.action_press("interact")
+	scene._play_frame(1.0 / 60.0)
+	Input.action_release("interact")
+	scene.camera_x = arena_camera
+	area.position.x -= 70
+	var replay := await _image("night-film-replay")
+	if not game.has_movie or hash(replay.get_region(area).get_data()) != frames[0]:
+		failures += 1
+		printerr("E must record the clue and restart the film on a resumed clear")
+	# Walk back beyond the cinema. The camera must follow the hero through a second review.
+	game.hero.pos.x = 11600
+	for frame_index in 130:
+		scene._play_frame(1.0 / 60.0)
+	var backtrack: float = scene.camera_x
+	Input.action_press("interact")
+	scene._play_frame(1.0 / 60.0)
+	Input.action_release("interact")
+	var strip := preload("res://assets/props/night_movie.png").get_image()
+	for shot in 4:
+		for frame_index in 45 if shot > 0 else 1:
+			scene._play_frame(1.0 / 60.0)
+		var inset := await _image("night-review-%d" % shot)
+		_check_atlas(inset, strip, shot, 1, Vector2i(926, 323), Vector2i(352, 198), 198)
+	if absf(backtrack - 11110) > 1 or absf(scene.camera_x - backtrack) > 1 or game.stage != 4:
+		failures += 1
+		printerr("Movie review must leave the backtracking hero and camera in place")
 
 
 func _check_plaza_leader() -> void:
@@ -701,25 +853,31 @@ func _check_ship_windows(image: Image, shift: int) -> void:
 
 
 func _check_leader_cel(image: Image, sheet: Image, frame: int, facing: int, shift := Vector2i.ZERO) -> void:
-	var cols := 2 if sheet.get_width() < 800 else 4
-	var region := Rect2i(frame % cols * 288, floori(frame / float(cols)) * 224, 288, 224)
+	_check_atlas(image, sheet, frame, facing, FEET + shift, Vector2i(288, 224), 220)
+
+
+func _check_atlas(image: Image, sheet: Image, frame: int, facing: int, feet: Vector2i,
+		cell: Vector2i, baseline: int) -> void:
+	var cols := roundi(sheet.get_width() / float(cell.x))
+	var region := Rect2i(Vector2i(frame % cols, floori(frame / float(cols))) * cell, cell)
 	var expected := sheet.get_region(region)
 	if facing < 0:
 		expected.flip_x()
 	var matches := 0
 	var samples := 0
-	for y in range(0, 224, 3):
-		for x in range(0, 288, 3):
+	for y in range(0, cell.y, 3):
+		for x in range(0, cell.x, 3):
 			var pixel := expected.get_pixel(x, y)
 			if pixel.a < 0.98:
 				continue
 			samples += 1
-			var actual := image.get_pixel(FEET.x + shift.x + x - 144, FEET.y + shift.y + y - 220)
+			var actual := image.get_pixel(feet.x + x - (cell.x >> 1), feet.y + y - baseline)
 			if abs(pixel.r8 - actual.r8) + abs(pixel.g8 - actual.g8) + abs(pixel.b8 - actual.b8) <= 12:
 				matches += 1
 	if samples < 300 or matches < samples * 0.72:
 		failures += 1
-		printerr("PlazaLeader frame %d: %d/%d matching pixels" % [frame, matches, samples])
+		printerr("Atlas %s frame %d: %d/%d matching pixels" % [cell, frame, matches, samples])
+
 
 func _check_events() -> void:
 	for stage in [1, 4, 28]:
@@ -748,6 +906,14 @@ func _check_events() -> void:
 			game.station.cleared = 3 if stage == 1 else 6
 			event.destination = Vector2(FEET)
 		var after := (await _image(str(stage) + "-return")).get_region(area)
+		if stage == 4:
+			var counter := preload("res://assets/props/night_counter.png").get_image()
+			for frame in 4:
+				event.calling = frame < 2
+				event.discovery = "" if event.calling else "最後一號"
+				scene.elapsed = 0.4 * (frame % 2)
+				_check_atlas(await _image("night-counter-%d" % frame), counter, frame, 1,
+						FEET - Vector2i(72, 42), Vector2i(240, 192), 186)
 		if before.get_data() == active.get_data() or active.get_data() == after.get_data() or before.get_data() == after.get_data():
 			failures += 1
 			printerr("Street event must be visible and change state at ", stage)

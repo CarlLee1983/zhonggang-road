@@ -99,6 +99,7 @@ var shopping := false
 var receipt := ""
 var elapsed := 0.0
 var _midnight_start := 0.0
+var _movie_start := 0.0
 var camera_x := 0.0
 var _wide_hold := 0.0
 var impact := 0.0
@@ -414,6 +415,7 @@ func _reset_camera() -> void:
 
 
 func _reset_presentation() -> void:
+	_movie_start = elapsed
 	ending_time = 0.0
 	_fallen = null
 	_clear_intro()
@@ -633,6 +635,8 @@ func _play_frame(dt: float) -> void:
 	if not _race_held.is_empty():
 		return
 	if game.state == "clear" and Input.is_action_just_pressed("interact") and game.review_clue():
+		if game.stage == 4:
+			_movie_start = elapsed
 		sound.cue("hour_chime")
 	if not shopping and _near_river_bench() and Input.is_action_just_pressed("interact"):
 		_enter_race()
@@ -860,7 +864,7 @@ func _play_frame(dt: float) -> void:
 	var station_foley := stage == game.stage and Station.has_segments(stage) and game.station != null
 	var collision_directions := {}
 	for event in game.throw_impacts:
-		_throw_fx.add(event)
+		_throw_fx.add(event, stage == 4)
 		if event.target != null:
 			collision_directions[event.target] = event.direction
 		if event.get("shield", false):
@@ -973,6 +977,8 @@ func _play_frame(dt: float) -> void:
 				station_view.evade(game.hero.pos - Vector2(0, game.hero.height), game.hero.facing)
 				sound.cue("station_dodge")
 		if game.station.cleared > station_clears:
+			if game.stage == 4 and game.state == "clear":
+				_movie_start = elapsed
 			var milestone := "本站通關" if game.state == "clear" else "波次清場"
 			street_reward = "%s  +$%d" % [milestone, game.cash - cash]
 			if game.hero.hp > hp:
@@ -1055,8 +1061,8 @@ func _play_frame(dt: float) -> void:
 				sound.cue("station_defeat")
 			var delay := 0.0 if collision_directions.has(targets[i]) else contact_delay
 			var feet: Vector2 = targets[i].pos
-			if stage == 1 and targets[i].guardian and delay > 0.0:
-				# Combat already applied knockback. The leader slides from contact in the fall animation.
+			if stage in [1, 4] and targets[i].guardian and delay > 0.0:
+				# Combat already applied knockback. The guardian slides from contact in the fall animation.
 				feet.x = contacts[i].x
 			station_view.defeat(feet, targets[i].kind, away, targets[i]._style, targets[i].elite,
 					stage, game._street_roll, targets[i].old_city, targets[i].porter,
@@ -1596,7 +1602,10 @@ func _draw_scenery() -> void:
 			var reveal := 0.0
 			if game.stage == 1 and game.state == "clear":
 				reveal = smoothstep(0.18, 0.8, Station.PLAZA_LEADER_FALL_TIME - game.station.porter_fall)
-			station_view.street(scenery, left, elapsed, game.stage, false, reveal)
+			var movie_age := elapsed - _movie_start if game.stage == 4 and game.state == "clear" else -1.0
+			station_view.street(scenery, left, elapsed, game.stage, false, reveal, movie_age)
+			if movie_age >= 0.0 and game.has_movie:
+				station_view.review_movie(scenery, left, movie_age)
 			if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:
 				scenery.draw_rect(Rect2(0, 0, 1280, 720), Color("16134470"))
 		var taxi := game.station.taxi_x()
@@ -1881,7 +1890,7 @@ func _draw_game() -> void:
 						_draw_clockwork_puppet(offset)
 					"cargo":
 						_throw_fx.pile(self, game.cargo_pos - offset, game.cargo_has_top, game.cargo_is_cart, game.cargo_direction,
-							_throw_fx.cart_bumped())
+							_throw_fx.cart_bumped(), game.stage == 4)
 					"parcel":
 						_throw_fx.parcel(self, game.parcel_pos - offset)
 				continue
@@ -2102,7 +2111,13 @@ func _draw_street_event(offset: Vector2) -> void:
 		else:
 			_label("代幣", at - Vector2(20, 18 + roundf(4 * sin(elapsed * 5))), 20, GOLD)
 	if event.destination != Vector2.ZERO:
-		var name_tag: String = {1: "老機台", 4: "櫃台", 28: "展示窗"}[game.stage]
+		if game.stage == 4:
+			StationView.NightBossView.draw_counter(self, event.destination - offset, elapsed,
+					event.calling, not event.discovery.is_empty())
+			if event.calling:
+				_label("櫃台", event.destination - offset - Vector2(94, 195), 20, GOLD)
+			return
+		var name_tag: String = {1: "老機台", 28: "展示窗"}[game.stage]
 		var tip_y := 174 if game.stage == 1 else 26
 		if game.stage == 1:
 			StationView.PlazaLeaderView.draw_cabinet(self, event.destination - offset, elapsed)
@@ -2345,8 +2360,10 @@ func _draw_rating() -> void:
 	if game.state == "clear":
 		var summary := _rating_summary()
 		var width := font.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		draw_rect(Rect2(1232 - width, 116, width + 24, 46), Color("10152bf2"))
-		_right(summary, 1244, 146, 18, GOLD)
+		# Leave the cinema screen unobstructed, including the top of the clock.
+		var corner := Vector2(1244, 116) if game.stage != 4 else Vector2(420 + width / 2, 232)
+		draw_rect(Rect2(corner.x - width - 12, corner.y, width + 24, 46), Color("10152bf2"))
+		_right(summary, corner.x, corner.y + 30, 18, GOLD)
 		return
 	# The hit clock drives the punch-in too, so pause and hit stop freeze both bars.
 	var pulse := smoothstep(rating.HIT_WINDOW - 0.18, rating.HIT_WINDOW, rating.remaining)
@@ -2805,8 +2822,10 @@ func _draw_station_progress() -> void:
 		return
 	if not notice.is_empty():
 		var width_px := font.get_string_size(notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40
-		draw_rect(Rect2(640 - width_px / 2, 181, width_px, 44), Color("10152be8"))
-		_center(notice, 211, 22, MINT if game.state == "clear" else GOLD)
+		var center := 420 if game.stage == 4 and game.state == "clear" else 640
+		var left := roundf(center - width_px / 2)
+		draw_rect(Rect2(left, 181, width_px, 44), Color("10152be8"))
+		_label(notice, Vector2(left + 20, 211), 22, MINT if game.state == "clear" else GOLD)
 	elif progress.active:
 		var intro: String = progress.waves[progress.cleared].get("intro", "")
 		if not intro.is_empty() and game.enemies.size() == 1 and not game.enemies[0].porter and not game.enemies[0].guardian:
@@ -2820,10 +2839,11 @@ func _draw_station_progress() -> void:
 	if game.state == "clear" or (progress.cleared > 0 and not progress.active):
 		var x := 1020.0 + roundf(sin(elapsed * 9.0) * 8)
 		var lit := Color.WHITE if int(elapsed * 6) % 2 == 0 else GOLD
-		draw_rect(Rect2(x - 12, 175, 224, 89), Color("10152be8"))
-		_label("GO  →", Vector2(x + 14, 224), 44, lit)
+		var top := 330 if game.stage == 4 and game.state == "clear" else 175
+		draw_rect(Rect2(x - 12, top, 224, 89), Color("10152be8"))
+		_label("GO  →", Vector2(x + 14, top + 49), 44, lit)
 		var destination: String = Route.STOPS[Route.next_stage(game.stage)].name if game.state == "clear" else progress.waves[progress.cleared].landmark
-		_label(destination, Vector2(x + 17, 251), 20, GOLD)
+		_label(destination, Vector2(x + 17, top + 76), 20, GOLD)
 
 
 func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) -> void:

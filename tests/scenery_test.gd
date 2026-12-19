@@ -36,8 +36,9 @@ func _run() -> void:
 	_viewport.add_child(_canvas)
 	_canvas.draw.connect(_draw_scenery)
 	await _check_station_route()
-	await _check_plaza_route()
-	for stage in [4, 28]:
+	await _check_segmented_route(1)
+	await _check_segmented_route(4)
+	for stage in [28]:
 		_stage = stage
 		for camera in [0, 2350, 5050, 7450, 9820, 11524]:
 			_left = camera
@@ -256,16 +257,17 @@ func _check_station_route() -> void:
 	_left = 0
 
 
-func _check_plaza_route() -> void:
-	_stage = 1
+func _check_segmented_route(stop: int) -> void:
+	_stage = stop
+	var place: String = Route.STOPS[stop].name
 	_elapsed = 0.0
 	var landmarks := {}
 	for camera in [1210, 4770, 8330, 11890]:
 		_left = camera
 		var view := await _image()
-		_expect(_covered(view), "plaza covers the camera at %d" % camera)
+		_expect(_covered(view), "%s covers the camera at %d" % [place, camera])
 		var signature := hash(view.get_region(Rect2i(0, 0, 1280, 320)).get_data())
-		_expect(not landmarks.values().has(signature), "plaza landmarks change at %d" % camera)
+		_expect(not landmarks.values().has(signature), "%s landmarks change at %d" % [place, camera])
 		landmarks[camera] = signature
 	for camera in [2600, 6150, 9700]:
 		_left = camera
@@ -273,10 +275,10 @@ func _check_plaza_route() -> void:
 		_left += 100
 		var after := await _image()
 		_expect(_shared_pixels(before, after, 70, 120, 360),
-				"plaza skyline scrolls continuously across the join at %d" % camera)
+				"%s skyline scrolls continuously across the join at %d" % [place, camera])
 	_left = 1210
 	_expect(hash((await _image()).get_region(Rect2i(0, 0, 1280, 320)).get_data()) == landmarks[_left],
-			"returning to the plaza restores the entrance")
+			"returning to %s restores the entrance" % place)
 	_left = 0
 
 

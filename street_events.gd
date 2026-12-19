@@ -61,6 +61,8 @@ func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> v
 		_notice_time = maxf(0.0, _notice_time - dt)
 		if _notice_time > 0.0:
 			hint = _notice
+			if street.stage == 4:
+				destination = Vector2(street.waves[3].at, 540)
 		return
 	if street.stage == 1:
 		if street.cleared > 3 or (street.cleared == 3 and street.active):
@@ -82,6 +84,7 @@ func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> v
 	elif street.stage == 4:
 		if street.cleared < 4 or street.segment_left > street.waves[3].at:
 			return
+		destination = Vector2(street.waves[3].at, 540)
 		if not _carrying:
 			pickup = Vector2(street.waves[3].at + 240, 660)
 			if not street.active:
@@ -90,11 +93,10 @@ func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> v
 				_carrying = true
 				pickup = Vector2.ZERO
 		if street.cleared == 6:
-			destination = Vector2(street.waves[3].at, 540)
 			if _carrying:
 				hint = "回亮燈的櫃台歸還一號"
 				if _near(hero, destination):
-					_finish("最後一號", "最後一號　攤主端出最後一份蚵仔煎")
+					_finish("最後一號", "最後一號　攤主端出最後一份蚵仔煎", true)
 					return
 			calling = true
 			_call_delay -= dt
@@ -138,12 +140,13 @@ func _near(hero, point: Vector2) -> bool:
 	return hero.hp > 0 and hero.height == 0.0 and hero.pos.distance_to(point) <= 48.0
 
 
-func _finish(title: String, notice: String) -> void:
+func _finish(title: String, notice: String, keep_destination := false) -> void:
 	_notice_time = 3.0
 	discovery = title
 	_notice = notice
 	hint = notice
-	destination = Vector2.ZERO
+	if not keep_destination:
+		destination = Vector2.ZERO
 	_carrying = false
 
 

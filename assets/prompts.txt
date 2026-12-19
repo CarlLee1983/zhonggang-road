@@ -179,3 +179,15 @@ Original 16-bit arcade street-dance captain distinct from the magenta dancer and
 
 props/plaza_arcade.png
 Transparent 4x2 prop atlas matching plaza-street.png: four frames of a spinning golden star arcade token, and four frames of a 1990s wooden upright CRT arcade cabinet animating from idle blue to glowing cyan/magenta and golden HI-SCORE celebration.
+
+night-stalls.png / night-alley.png / night-cinema.png
+Three 3:1 continuations of night-street.png with aligned red curb and white lane markings. Zhonghua Road food counters, crowded side alleys, and an open-air movie theater at the market exit. Keep the asphalt clear for combat and leave the projection screen blank.
+
+characters/night_boss.png / characters/night_boss_fall.png
+Night market owner in patterned headscarf, apron and blue flip-flops with a teal-and-cream striped cart. Full figures in 352×240 cells. 4×2 idle, handle grip, two running poses, emergency brake, grab the table, lift the tabletop, recoil. 2×2 fall with tilting cart, stumbling owner, landing on a red stool and wiping his brow.
+
+props/night_counter.png / props/night_movie.png
+2×2 oyster omelet counter atlas: red 001 light dims and flashes, then two steaming dish frames. Separate 2×2 black-and-white movie strip for the outdoor screen: Kai waving below the museum clock, Kai and the skeleton, a looming dinosaur and Kai beneath the clock at midnight.
+
+props/night_wagon.png
+Three empty night-market pushcarts in one row. Match the teal trolley and red wheels in props/cargo.png with all cargo removed. Parked, rolling and bouncing on impact with a yellow spark. 128×96 per cel, clocked to the push and collision states.

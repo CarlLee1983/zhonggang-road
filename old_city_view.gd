@@ -198,28 +198,9 @@ static func mirror(canvas: CanvasItem, foe: Combat.Fighter, left: float, time: f
 	NightView.draw(canvas, feet, direction, 0, _window_frame(foe, time), tint)
 
 
-# Prototype using complete approved cels. The leader holds the raised knee
-# until contact, including the longer final beat below half health.
 static func guardian(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
 	if foe.kind == Station.STALL_KIND:
-		var pushing := foe.street_move == "cart" and foe.pose in ["warn", "charge"]
-		var brake := foe.street_move == "brake" and foe.pose == "idle"
-		var driver := feet - Vector2(foe.facing * 85, 0)
-		var cel := 5 if pushing else (3 if foe.pose in ["warn", "canopy"] else 0)
-		var angle := -0.18 * foe.facing if brake else 0.0
-		var tint := Color.WHITE
-		if foe.pose == "charge":
-			cel = 4
-		elif foe.pose == "walk":
-			cel = [0, 1, 0, 7][floori(time * 12) % 4]
-		elif foe.pose == "hurt":
-			cel = 7
-			angle = -0.18 * foe.facing
-			tint = Color("ffb9a2")
-		_body(canvas, driver, foe.facing, "chef", cel, angle, tint)
-		var cart_pose := "walk" if foe.pose == "charge" else ("idle" if pushing else foe.pose)
-		preload("res://night_stall_view.gd").draw(canvas, feet, foe.facing, cart_pose,
-				foe._pose_time, time, (0.12 if pushing else (-0.17 if brake else 0.0)) * foe.facing)
+		preload("res://night_boss_view.gd").draw(canvas, feet, foe, time)
 		return
 	if foe.old_city == "dancer":
 		preload("res://plaza_leader_view.gd").draw(canvas, feet, foe, time)

@@ -3,6 +3,7 @@ extends RefCounted
 const FIXTURES = preload("res://assets/props/fixtures.png")
 const StrikeInk = preload("res://strike_ink.gd")
 const CARGO = preload("res://assets/props/cargo.png")
+const NIGHT_WAGON := preload("res://assets/props/night_wagon.png")
 const STACK := Rect2(36, 878, 346, 311)
 const STACK_LOW := Rect2(447, 987, 348, 202)
 const BROKEN := Rect2(854, 966, 368, 250)
@@ -64,12 +65,14 @@ static func _wreck(canvas: CanvasItem, hit: Dictionary, feet: Vector2, opacity: 
 		canvas.draw_texture_rect(supply[6], Rect2(-22, -17, 44, 34), false, Color(Color.WHITE, opacity))
 
 
-func add(event: Dictionary) -> void:
+func add(event: Dictionary, night_market := false) -> void:
+	var empty_wagon: bool = night_market and event.get("cart", false) and not event.get("has_top", false)
 	var text := "撞擊！"
 	var baseline: float = event.pos.y - 181
 	var fall := 42.0
 	if event.cargo:
-		text = "撞破貨箱！"
+		if not empty_wagon:
+			text = "撞破貨箱！"
 		baseline = event.pos.y - 280
 		if event.get("parcel", false):
 			fall = event.height + 18.0
@@ -90,7 +93,7 @@ func add(event: Dictionary) -> void:
 		elif hit.cargo:
 			baseline = maxf(baseline, hit.baseline + 36)
 	impacts.append({"pos": event.pos, "direction": event.direction, "cargo": event.cargo,
-		"cart": event.get("cart", false), "has_top": event.get("has_top", false),
+		"empty_wagon": empty_wagon, "cart": event.get("cart", false), "has_top": event.get("has_top", false),
 		"cart_hit": event.has("cart_hit"), "parcel": event.get("parcel", false),
 		"age": 0.0, "fall": fall, "text": text, "baseline": baseline})
 
@@ -109,14 +112,21 @@ func cart_bumped() -> bool:
 	return false
 
 
+static func _wagon(canvas: CanvasItem, frame: int, opacity := 1.0) -> void:
+	canvas.draw_texture_rect_region(NIGHT_WAGON, Rect2(-64, -94, 128, 96),
+			Rect2(frame * 128, 0, 128, 96), Color(Color.WHITE, opacity))
+
+
 func pile(canvas: CanvasItem, feet: Vector2, has_top: bool, cart: bool, direction: int,
-		bumped := false) -> void:
+		bumped := false, night_market := false) -> void:
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 0.21))
 	canvas.draw_circle(Vector2.ZERO, 49, Color("15112699"))
 	canvas.draw_set_transform(feet.round(), 0, Vector2(-1 if direction < 0 else 1, 1))
 	if cart:
 		var frame := 2 if bumped else int(direction != 0)
-		if station_scale:
+		if night_market and not has_top:
+			_wagon(canvas, frame)
+		elif station_scale:
 			_at_feet(canvas, supply[frame if has_top else frame + 3], 0.26)
 		else:
 			var dest := Rect2(-55, -94, 111, 94) if has_top else Rect2(-55, -84, 111, 84)
@@ -153,12 +163,14 @@ func draw(canvas: CanvasItem, font: Font, offset: Vector2) -> void:
 			if not hit.parcel and age < 0.36:
 				var opacity := 1.0 - smoothstep(0.2, 0.36, age)
 				canvas.draw_set_transform(point + Vector2(0, hit.fall), 0, Vector2(hit.direction, 1))
-				if station_scale:
+				if hit.empty_wagon:
+					_wagon(canvas, 2, opacity)
+				elif station_scale:
 					_wreck(canvas, hit, point + Vector2(0, hit.fall), opacity)
 				else:
 					canvas.draw_texture_rect_region(FIXTURES, Rect2(-49, -55, 98, 55), BROKEN, Color(Color.WHITE, opacity))
 				canvas.draw_set_transform(Vector2.ZERO)
-			if age < 0.36:
+			if age < 0.36 and not hit.empty_wagon:
 				_debris(canvas, point, hit.direction, age / 0.36, hit.fall)
 			StrikeInk.charge_hit(canvas, point, hit.direction, age * 0.75)
 		elif age < 0.16:
