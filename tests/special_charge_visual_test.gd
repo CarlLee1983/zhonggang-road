@@ -80,8 +80,16 @@ func _check_wave_flash(game: Combat) -> void:
 	var foe := game.enemies[0]
 	foe.pos = game.hero.pos + Vector2(55, 0)
 	foe.hp = 1
+	# Freeze the first encounter and compare only the row below the energy bars.
+	game.energy = Combat.ENERGY_BAR - 1
+	var below := (await _frame()).get_region(POWER_HUD).get_data()
 	game.energy = Combat.ENERGY_BAR
+	var ready := (await _frame()).get_region(POWER_HUD).get_data()
 	_press_i(true)
+	var held := (await _frame()).get_region(POWER_HUD).get_data()
+	if ready == below or held != below:
+		failures += 1
+		printerr("The first full bar must show the tap hint until I is held")
 	_press_i(false)
 	_advance(1)
 	_press_key(KEY_J, true)

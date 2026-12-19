@@ -2463,6 +2463,12 @@ func _draw_team_energy() -> void:
 	elif game.team_time >= 0.0:
 		var slam := game.station == null and game.team_targets[0].hp == 0
 		_center("滿貫全壘打！" if slam else SPECIAL_NAMES.team, 215, 48 if slam else 36, GOLD)
+	elif ready and not paused and game.stage == 0 and game.station != null and game.station.segment_wave == 0 \
+			and game.power_time <= 0.0 and game.noodle_time <= 0.0:
+		draw_rect(Rect2(21, 122, 327, 28), Color("10152bf2"))
+		draw_rect(Rect2(21, 122, 4, 28), GOLD)
+		_label("點按 I  攻擊 +%d%%  %d 秒    長按選招" % [POWER_PERCENT, Combat.POWER_DURATION],
+			Vector2(31, 143), 18, GOLD)
 
 
 const RANK_COLORS := [Color("b3bfca"), Color("82ceff"), MINT, Color("c7ff68"),
