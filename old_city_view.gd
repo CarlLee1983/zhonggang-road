@@ -205,34 +205,7 @@ static func guardian(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, tim
 	if foe.old_city == "dancer":
 		preload("res://plaza_leader_view.gd").draw(canvas, feet, foe, time)
 		return
-	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
-	canvas.draw_circle(Vector2.ZERO, 55, Color("15112699"))
-	var frame := 0
-	match foe.pose:
-		"entry":
-			frame = 2 if foe._pose_time > 0.45 else 1
-		"walk":
-			frame = [1, 0, 7, 0][floori(time * 9) % 4]
-		"warn":
-			match foe.street_move:
-				"rhythm", "finale": frame = 3
-				"sonic": frame = 6
-				"summon": frame = 3
-				_: frame = 1 if foe._pose_time > 0.38 else 2
-		"pulse":
-			frame = 2
-			preload("res://plaza_speaker_view.gd")._pulse(canvas, feet, clampf(1 - foe._pose_time / 0.38, 0, 1))
-		"punch": frame = 4 if foe._pose_time > 0.07 else 5
-		"broadcast": frame = 5
-		"hurt": frame = 7
-	_body(canvas, feet, foe.facing, foe.old_city, frame, 0, Color("ffb9a2") if foe.pose == "hurt" else Color.WHITE)
-
-
-static func clockwork(canvas: CanvasItem, feet: Vector2, frame: int, bow: bool, tint := Color("b3e6ed")) -> void:
-	var source := Rect2(Vector2(frame % 4, floori(frame / 4.0)) * CELL, CELL)
-	canvas.draw_set_transform(feet.round(), -0.32 if bow else 0.0, Vector2(-0.7, 0.7))
-	canvas.draw_texture_rect_region(SHEETS.general, Rect2(Vector2(-128, -208), CELL), source, tint)
-	canvas.draw_set_transform(Vector2.ZERO)
+	preload("res://museum_view.gd").draw(canvas, feet, foe, time)
 
 
 static func _body(canvas: CanvasItem, feet: Vector2, facing: int, id: String, frame: int,

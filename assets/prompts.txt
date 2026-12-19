@@ -191,3 +191,12 @@ props/night_counter.png / props/night_movie.png
 
 props/night_wagon.png
 Three empty night-market pushcarts in one row. Match the teal trolley and red wheels in props/cargo.png with all cargo removed. Parked, rolling and bouncing on impact with a yellow spark. 128×96 per cel, clocked to the push and collision states.
+
+museum-walk.png / museum-clock.png / museum-gate.png
+Three consecutive 2172×724 outdoor panoramas following the upper strip of museum-outlet.png. Glass walkway with ringed planet, mammoth flanking a gilded astronomical clock, then a sunset entrance with dinosaur reliefs. Keep the curb at y=529 above empty purple pavement.
+
+characters/clockmaker.png / characters/clockmaker_fall.png
+Silver-haired clockmaker with brass gear gauntlets and a large winding key. Complete right-facing figures in 352×240 cells. 4×4 entrance, idle, walk, two gear punches, wind the mechanism, slam, recoil. 2×2 defeat with key unwinding, flight, seated landing and slumped rest.
+
+props/clockwork.png / props/exhibit.png
+Brass automaton with red cap and hammer. 4×2 battle poses in 192×152 cells, crouch, stand, march, raise hammer, swing, stagger, broken with detached key. 2×2 ornate display case in 232×216 cells, idle, raise hammer, strike bell, bow.

@@ -38,6 +38,7 @@ func _run() -> void:
 	await _check_station_route()
 	await _check_segmented_route(1)
 	await _check_segmented_route(4)
+	await _check_segmented_route(28)
 	for stage in [28]:
 		_stage = stage
 		for camera in [0, 2350, 5050, 7450, 9820, 11524]:
@@ -45,7 +46,8 @@ func _run() -> void:
 			var frame := await _image()
 			_expect(_covered(frame), "street %d covers x=%d" % [stage, camera])
 			_left += 32
-			_expect(_shared_pixels(frame, await _image()), "street %d scrolls at x=%d" % [stage, camera])
+			var shift := roundi(0.7 * _left) - roundi(0.7 * camera)
+			_expect(_shared_pixels(frame, await _image(), shift), "street %d scrolls at x=%d" % [stage, camera])
 			_left = camera
 			_expect(frame.get_data() == (await _image()).get_data(), "street %d backtracks at x=%d" % [stage, camera])
 	_left = 0
@@ -81,7 +83,8 @@ func _run() -> void:
 				_left += 32
 				if camera == midpoint:
 					var shifted := await _image()
-					_expect(_shared_pixels(section, shifted), "%s landmarks stay anchored to the street" % stop_name)
+					var shift := roundi(0.7 * _left) - roundi(0.7 * camera) if stage == 28 else 32
+					_expect(_shared_pixels(section, shifted, shift), "%s landmarks stay anchored to the street" % stop_name)
 			_left = 0
 			var returned := await _image()
 			_expect(hash(returned.get_data()) == fingerprint, "%s shows the same entrance when walking back" % stop_name)

@@ -35,9 +35,12 @@ func _run() -> void:
 	await _check_old_city_polish()
 	await _check_porter()
 	await _check_guardians()
+	await _check_clockmaker()
 	await _check_plaza_leader()
 	await _check_night_boss()
 	await _check_events()
+	await _check_exhibit()
+	await _check_clock_overlap()
 	await _check_midnight_hud()
 	await _check_street_warnings()
 	await _check_traffic()
@@ -619,9 +622,13 @@ func _check_guardians() -> void:
 			game.hero.pos.x -= 300
 			scene.station_view.tick(0.47)
 		else:
-			scene.camera_x = foe.pos.x - FEET.x
+			scene.camera_x = arena_camera
+			scene.station_view.tick(0.05)
+			_check_atlas(await _image("clock-punch-contact"),
+					preload("res://assets/characters/clockmaker_fall.png").get_image(), 0, -1,
+					FEET, Vector2i(352, 240), 232)
 			game.hero.pos.x -= 300
-			scene.station_view.tick(0.52)
+			scene.station_view.tick(0.47)
 		var fallen := await _image(str(game.stage) + "-fall")
 		scene.station_view.tick(1.0)
 		var clear := await _image(str(game.stage) + "-clear")
@@ -629,6 +636,62 @@ func _check_guardians() -> void:
 		if game.state != "clear" or fallen.get_region(ground).get_data() == clear.get_region(ground).get_data():
 			failures += 1
 			printerr("Guardian must land before leaving at ", game.stage)
+		scene.station_view.reset()
+
+
+func _check_clockmaker() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.stage = 28
+	game._load_encounter()
+	scene._reset_presentation()
+	scene.wait_for_release = false
+	game.station.cleared = 11
+	game.hero.pos.x = game.station.waves[11].at
+	game.step(1.0 / 60.0, Vector2.RIGHT, false, false, false)
+	var arena := game.station.arena_left
+	scene.camera_x = arena
+	var foe := game.enemies[0]
+	foe.pos = Vector2(FEET) + Vector2(arena, 0)
+	game.hero.pos = foe.pos - Vector2(390, 0)
+	var sheet := preload("res://assets/characters/clockmaker.png").get_image()
+	var fall := preload("res://assets/characters/clockmaker_fall.png").get_image()
+	var cell := Vector2i(352, 240)
+	for sample in [["entry", "", 0.68, 0], ["entry", "", 0.2, 1], ["idle", "", 0, 2],
+			["walk", "", 0, 4], ["warn", "gears", 0.65, 8], ["warn", "gears", 0.24, 9],
+			["punch", "gears", 0.1, 10], ["punch", "gear_finish", 0.1, 11],
+			["warn", "summon", 0.65, 12], ["warn", "summon", 0.24, 13],
+			["broadcast", "summon", 0.42, 14], ["hurt", "", 0.1, 15]]:
+		foe.pose = sample[0]
+		foe.street_move = sample[1]
+		foe._pose_time = sample[2]
+		scene.elapsed = 0.0
+		_check_atlas(await _image("clock-%d" % sample[3]), sheet, sample[3], -1, FEET, cell, 232)
+	foe.pose = "knocked_down"
+	_check_atlas(await _image("clock-knockdown"), fall, 2, -1, FEET, cell, 232)
+	foe.pose = "idle"
+	foe.hp = 1
+	game.hero.pos = foe.pos - Vector2(80, 0)
+	scene.buffered.kick = 0.1
+	scene._play_frame(1.0 / 60.0)
+	scene.impact = 0.0
+	scene.camera_x = arena
+	scene.station_view.tick(0.10)
+	_check_atlas(await _image("clock-kick-contact"), fall, 0, -1, FEET, cell, 232)
+	game.hero.pos.x -= 300
+	for i in 3:
+		scene.station_view.tick(0.17)
+		_check_atlas(await _image("clock-fall-%d" % i), fall, i + 1, -1,
+				FEET + [Vector2i(20, -17), Vector2i(40, 0), Vector2i(40, 0)][i], cell, 232)
+	scene.station_view.reset()
+	for away in [-1, 1]:
+		var x := 70 if away < 0 else 1210
+		scene.station_view.defeat(Vector2(arena + x, FEET.y), 2, away, "container", false,
+				28, 0, "general", false, 0.0, true, -away)
+		scene.station_view.tick(0.6)
+		_check_atlas(await _image("clock-edge-%d" % away), fall, 3, -away,
+				Vector2i(176 if away < 0 else 1104, FEET.y), cell, 232)
 		scene.station_view.reset()
 
 
@@ -918,13 +981,81 @@ func _check_events() -> void:
 			failures += 1
 			printerr("Street event must be visible and change state at ", stage)
 		if stage == 28:
+			var doll := preload("res://assets/props/clockwork.png").get_image()
+			for frame in [5, 1, 4, 6]:
+				event.raising = frame == 4
+				event.since_bell = 0.0 if frame == 5 else 1.0
+				event.puppet_hurt = 0.1 if frame == 6 else 0.0
+				_check_atlas(await _image("clockwork-%d" % frame), doll, frame, -1, FEET, Vector2i(192, 152), 146)
 			event.puppet = Vector2.ZERO
 			for broken in [true, false]:
 				scene.station_view.reset()
 				scene.station_view.puppet_exit(Vector2(FEET), broken)
 				scene.station_view.tick(0.1)
-				var fade := (await _image("28-exit-broken" if broken else "28-exit-calm")).get_region(area)
+				var leaving := await _image("28-exit-broken" if broken else "28-exit-calm")
+				_check_atlas(leaving, doll, 7 if broken else 0, -1, FEET, Vector2i(192, 152), 146)
+				var fade := leaving.get_region(area)
 				if fade.get_data() == before.get_data():
 					failures += 1
 					printerr("Clockwork exit fade must render when broken=", broken)
 			scene.station_view.reset()
+
+
+func _check_exhibit() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.stage = 28
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.cleared = 9
+	game.step(1.0 / 60.0, Vector2.ZERO, false, false, false)
+	var display := game.street_events.destination
+	game.hero.pos = display
+	scene.camera_x = display.x - 500
+	var sheet := preload("res://assets/props/exhibit.png").get_image()
+	var feet := Vector2i(650, 518)
+	for sample in [[1, 0], [30, 1], [36, 2], [132, 2], [25, 3]]:
+		for tick in sample[0]:
+			game.step(1.0 / 60.0, Vector2.ZERO, false, false, false)
+		var image := await _image("exhibit-%d-%d" % [sample[1], game.street_events.performance])
+		_check_atlas(image, sheet, sample[1], 1, feet, Vector2i(232, 216), 210)
+		# The unchanged cabinet fills most of the atlas. Verify the moving figure inside it.
+		var source := Vector2i(sample[1] % 2 * 232, (sample[1] >> 1) * 216)
+		var face := Rect2i(82, 86, 74, 78)
+		if sheet.get_region(Rect2i(source + face.position, face.size)).get_data() != \
+				image.get_region(Rect2i(feet - Vector2i(116, 210) + face.position, face.size)).get_data():
+			failures += 1
+			printerr("Exhibition puppet must show the exact pose ", sample[1])
+	scene.camera_x += 100
+	_check_atlas(await _image("exhibit-pan"), sheet, 3, 1, feet - Vector2i(100, 0), Vector2i(232, 216), 210)
+
+
+func _check_clock_overlap() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.stage = 28
+	game._load_encounter()
+	scene._reset_presentation()
+	game.station.cleared = 6
+	game.hero.pos.x = game.station.waves[6].at
+	game.step(1.0 / 60.0, Vector2.RIGHT, false, false, false)
+	var event := game.street_events
+	scene.camera_x = event.puppet.x - FEET.x
+	var sheet := preload("res://assets/props/clockwork.png").get_image()
+	# The hero's non-lethal hit lands one frame before the 0.9 s bell.
+	for tick in 52:
+		game.step(1.0 / 60.0, Vector2.ZERO, false, false, false)
+	# Keep foreground fighters outside the sampled hammer silhouette.
+	for foe in game.enemies:
+		foe.pos.x = event.puppet.x + 300
+	event.hit(1)
+	game.step(1.0 / 60.0, Vector2.ZERO, false, false, false)
+	if not event.bell or game.station.projectiles.is_empty() or event.puppet_hurt <= 0.0:
+		failures += 1
+		printerr("The quake must start during non-lethal puppet hit feedback")
+	_check_atlas(await _image("clockwork-overlap"), sheet, 5, -1, FEET, Vector2i(192, 152), 146)
+	for tick in 7:
+		game.step(1.0 / 60.0, Vector2.ZERO, false, false, false)
+	_check_atlas(await _image("clockwork-overlap-hold"), sheet, 5, -1, FEET, Vector2i(192, 152), 146)

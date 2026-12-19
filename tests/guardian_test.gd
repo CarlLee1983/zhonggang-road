@@ -15,6 +15,8 @@ func _initialize() -> void:
 		_test_cart(hp)
 	for hp in [170, 169]:
 		_test_clock(hp)
+	for broken in [false, true]:
+		_test_clock_exit(broken)
 	for stage in [1, 4, 28]:
 		_test_fall(stage)
 	print("Guardian failures: ", failed)
@@ -117,6 +119,50 @@ func _test_clock(health: int) -> void:
 		if gears and after_bell and foe.street_move == "gear_finish" and foe.pose == "punch":
 			return
 	_expect(false, "Clockmaker summons and finishes a gear combo")
+
+
+func _test_clock_exit(broken: bool) -> void:
+	var game := _encounter(28, 1)
+	var foe := game.enemies[0]
+	var events := game.street_events
+	for frame in 270:
+		_tick(game)
+		if events.bell:
+			break
+	_expect(events.bell and not game.station.projectiles.is_empty(), "Start the finish with a live quake")
+	if broken:
+		# Keep another source's shockwave and a parcel in flight outside the hero's lane.
+		var other := game.hero.pos - Vector2(80, 100)
+		var quake := {"pos": other, "direction": -1, "remaining": Station.QUAKE_REACH, "quake": true}
+		var parcel := {"pos": other, "direction": -1, "remaining": Station.BOX_RANGE}
+		game.station.projectiles.append(quake)
+		game.station.projectiles.append(parcel)
+		game.hero.invuln = 0.0
+		var before := game.hero.hp
+		events.hit(24)
+		_expect(events.puppet_broken, "Break the summoned puppet before the last hit")
+		_expect(game.station.projectiles == [quake, parcel], "Only the broken puppet's waves disappear immediately")
+		for frame in 24:
+			_tick(game)
+		_expect(foe.hp > 0 and game.state == "fight" and game.hero.hp == before,
+			"A broken puppet cannot hit a vulnerable hero while the clockmaker is alive")
+	game.hero.pos = foe.pos - Vector2(80, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
+	_expect(game.state == "clear" and events.bell and events.puppet == Vector2.ZERO
+		and game.station.projectiles.is_empty(), "The last bell clears both the puppet and the quake")
+	var health := game.hero.hp
+	var x := game.hero.pos.x
+	for frame in 42:
+		game.step(FRAME, Vector2.LEFT, false, false, false)
+		_expect(not events.bell and game.hero.hp == health, "No more bells or damage after the last hit")
+	_expect(game.hero.pos.x < x and game.stage == 28, "The player can move during the clockmaker's fall")
+	game.hero.pos.x = game.station.exit_x
+	for frame in 15:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+		if game.stage != 28:
+			break
+	_expect(game.stage == 6 and game.museum != null and game.hero.hp == health,
+		"Enter the museum only by crossing the exit after the last bell")
 
 
 func _test_fall(stage: int) -> void:

@@ -12,6 +12,7 @@ const StationPorterView = preload("res://station_porter_view.gd")
 const StationCartView = preload("res://station_cart_view.gd")
 const OldCityView = preload("res://old_city_view.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
+const MuseumView = preload("res://museum_view.gd")
 const NightBossView = preload("res://night_boss_view.gd")
 const NightStallView = preload("res://night_stall_view.gd")
 const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
@@ -114,6 +115,11 @@ func puppet_exit(feet: Vector2, broken: bool) -> void:
 
 func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool,
 		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false, facing := 0) -> void:
+	if guardian and old_city == "general":
+		bursts.append({"clockmaker": true, "feet": feet, "direction": direction,
+			"facing": facing if facing != 0 else -direction,
+			"duration": Station.GUARDIAN_FALL_TIME, "age": 0.0, "delay": contact_delay})
+		return
 	if guardian and kind == Station.STALL_KIND:
 		var driver_facing := facing if facing != 0 else -direction
 		bursts.append({"night_boss": true, "feet": feet, "direction": direction, "facing": driver_facing,
@@ -223,7 +229,8 @@ func draw_pickup(canvas: CanvasItem, left: float, hero_x: float) -> void:
 
 func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false, reveal := 0.0, movie_age := -1.0) -> void:
 	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
-		DistrictView.draw_street(canvas, stop, offset, time)
+		var left := _skyline(offset) if stop == Station.MUSEUM_PLAZA_STOP else offset
+		DistrictView.draw_street(canvas, stop, left, time)
 		if stop == Route.PROVIDENCE:
 			# The bracket attaches to the palm, library column and broadcast mast.
 			var frame := broadcast_frame(time)
@@ -636,6 +643,9 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	if foe.porter:
 		StationPorterView.fall(canvas, feet - Vector2(0, 96 * sin(PI * flight)), away, flight * 0.54)
 		return
+	if foe.guardian and foe.old_city == "general":
+		MuseumView.knockdown(canvas, feet, foe.facing, flight)
+		return
 	if foe.guardian and foe.old_city == "dancer":
 		PlazaLeaderView.knockdown(canvas, feet, away, flight)
 		return
@@ -822,12 +832,8 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		var feet: Vector2 = burst.feet
 		if burst.get("clockwork", false):
 			var progress: float = burst.age / burst.duration
-			var tint := Color("ffb9a2") if burst.broken else Color("b3e6ed")
-			tint.a = 1.0 - smoothstep(0.25, 1.0, progress)
-			var pos: Vector2 = feet - Vector2(left, 0)
-			if burst.broken:
-				pos.x += progress * 14.0
-			OldCityView.clockwork(canvas, pos, 7 if burst.broken else 0, false, tint)
+			MuseumView.clockwork(canvas, feet - Vector2(left, 0), 7 if burst.broken else 0,
+					1.0 - smoothstep(0.25, 1.0, progress))
 			continue
 		var age: float = burst.age / BURST_LENGTH
 		var direction: int = burst.get("direction", 1)
@@ -836,6 +842,9 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 			continue
 		if burst.get("porter", false):
 			StationPorterView.fall(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.get("clockmaker", false):
+			MuseumView.fall(canvas, feet - Vector2(left, 0), burst.facing, direction, fall_age(burst))
 			continue
 		if burst.get("night_boss", false):
 			NightBossView.fall(canvas, feet - Vector2(left, 0), burst.facing, direction, fall_age(burst))

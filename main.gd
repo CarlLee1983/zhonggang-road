@@ -1061,7 +1061,7 @@ func _play_frame(dt: float) -> void:
 				sound.cue("station_defeat")
 			var delay := 0.0 if collision_directions.has(targets[i]) else contact_delay
 			var feet: Vector2 = targets[i].pos
-			if stage in [1, 4] and targets[i].guardian and delay > 0.0:
+			if stage in [1, 4, Station.MUSEUM_PLAZA_STOP] and targets[i].guardian and delay > 0.0:
 				# Combat already applied knockback. The guardian slides from contact in the fall animation.
 				feet.x = contacts[i].x
 			station_view.defeat(feet, targets[i].kind, away, targets[i]._style, targets[i].elite,
@@ -2117,33 +2117,40 @@ func _draw_street_event(offset: Vector2) -> void:
 			if event.calling:
 				_label("櫃台", event.destination - offset - Vector2(94, 195), 20, GOLD)
 			return
-		var name_tag: String = {1: "老機台", 28: "展示窗"}[game.stage]
-		var tip_y := 174 if game.stage == 1 else 26
-		if game.stage == 1:
-			StationView.PlazaLeaderView.draw_cabinet(self, event.destination - offset, elapsed)
-		_label(name_tag, event.destination - offset - Vector2(name_tag.length() * 10, tip_y),
-				20, GOLD if sin(elapsed * 6) > 0 else MINT)
+		if game.stage == Station.MUSEUM_PLAZA_STOP:
+			var feet := event.destination - offset + Vector2(150, -22)
+			var strike := event.since_bell >= 0.0 and event.since_bell < 0.3
+			var bow := event.performance == 3 and not strike
+			var frame := 3 if bow else (2 if strike else (1 if event.raising else 0))
+			StationView.MuseumView.exhibit(self, feet, frame)
+			if event.performance == 0 and not event.raising:
+				_label("站定", event.destination - offset - Vector2(18, 190), 18, GOLD)
+			var tag := "行禮" if bow else "展示窗  %d / 3" % event.performance
+			_label(tag, feet - Vector2(18 if bow else 64, 214), 18, MINT)
+			return
+		StationView.PlazaLeaderView.draw_cabinet(self, event.destination - offset, elapsed)
+		_label("老機台", event.destination - offset - Vector2(30, 174), 20, GOLD if sin(elapsed * 6) > 0 else MINT)
 
 
 func _draw_clockwork_puppet(offset: Vector2) -> void:
 	var event := game.street_events
-	var show := event.puppet_hp == 0
 	var feet := event.puppet - offset
-	if show:
-		feet.x += 118
+	var frame := 1
+	# The hammer must land visibly when the shockwave starts, even on a simultaneous hit.
+	if event.since_bell >= 0.0 and event.since_bell < 0.3:
+		frame = 5
 	elif event.puppet_hurt > 0.0:
-		feet.x += roundf(sin(event.puppet_hurt * 90.0) * 4.0)
-	var bow := show and event.performance == 3
-	var frame := 3 if event.raising else (5 if bow or (event.since_bell >= 0 and event.since_bell < 0.3) else 0)
-	var tint := Color("ffb9a2") if event.puppet_hurt > 0.0 else Color("b3e6ed")
-	StationView.OldCityView.clockwork(self, feet, frame, bow, tint)
-	var tag := "報時木人"
-	if show:
-		tag = "行禮" if bow else "%d / 3" % event.performance
-	else:
-		draw_rect(Rect2(feet.x - 36, feet.y - 142, 72, 8), INK)
-		draw_rect(Rect2(feet.x - 34, feet.y - 140, 68.0 * event.puppet_hp / 24, 4), GOLD)
-	_label(tag, feet - Vector2(36, 150), 18, MINT if show else GOLD)
+		frame = 6
+	elif event.puppet_age < 0.12:
+		frame = 0
+	elif event.puppet_age < 0.34:
+		frame = 2 if event.puppet_age < 0.23 else 3
+	elif event.raising:
+		frame = 4
+	StationView.MuseumView.clockwork(self, feet, frame)
+	draw_rect(Rect2(feet.x - 36, feet.y - 154, 72, 8), INK)
+	draw_rect(Rect2(feet.x - 34, feet.y - 152, 68.0 * event.puppet_hp / 24, 4), GOLD)
+	_label("報時木人", feet - Vector2(36, 162), 18, GOLD)
 
 
 func _draw_noodle_alley(feet: Vector2) -> void:

@@ -165,19 +165,33 @@ func _performance() -> void:
 	game.station.clear_wave()
 	_tick(game)
 	_expect(events.destination != Vector2.ZERO, "return to safe display")
-	game.hero.pos = events.destination
+	var display := events.destination
+	game.hero.pos = display
 	var health := game.hero.hp
 	_tick(game, 70)
 	_expect(events.performance == 1 and events.discovery == "", "first ring only")
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
+	_expect(events.performance == 0 and events.puppet == Vector2.ZERO, "a single step interrupts even within reach")
+	_tick(game, 70)
+	_expect(events.performance == 1, "the show restarts after stopping")
 	game.hero.pos += Vector2(100, 0)
 	_tick(game)
 	_expect(events.performance == 0, "walking away interrupts show")
 	game.hero.pos = events.destination
-	_tick(game, 230)
+	var bells := 0
+	for frame in 230:
+		_tick(game)
+		if events.bell:
+			bells += 1
+	_expect(bells == 3 and events.puppet == Vector2.ZERO and events.destination == display,
+		"all three bells play at the display without a combat puppet")
+	_expect(events.since_bell > 0.3, "the third strike advances into a bow")
 	_expect(events.discovery == "整點報時" and events.performance == 3, "three bells and bow")
 	_expect(game.hero.hp == health and game.station.projectiles.is_empty(), "harmless after clear")
 	game.hero.pos.x = game.station.waves[9].at
 	_tick(game)
+	_expect(events.destination == Vector2.ZERO and events.since_bell < 0.0 and not events.bell,
+		"wave ten drops the exhibit and its final bell")
 	_expect(events.puppet_hp > 0 and events.performance == 0 and events.raising,
 		"wave ten replaces the exhibition with a new clock at the entrance")
 	_tick(game, 60)

@@ -14,6 +14,10 @@ const LANDMARKS := [
 ]
 # The two plazas share an atlas. The other street textures are full panoramas.
 const PLAZAS := preload("res://assets/museum-outlet.png")
+const MUSEUM_BLOCKS := [
+	PLAZAS, preload("res://assets/museum-walk.png"),
+	preload("res://assets/museum-clock.png"), preload("res://assets/museum-gate.png"),
+]
 const PANORAMAS := {
 	Station.MUSEUM_PLAZA_STOP: PLAZAS,
 	Station.OUTLET_STOP: PLAZAS,
@@ -93,10 +97,13 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 	var backdrop: Texture2D = PANORAMAS[stage]
 	canvas.draw_set_transform(Vector2(-offset, 0))
 	if stage == Station.MUSEUM_PLAZA_STOP:
-		var start := floorf((offset - 20) / CITY_STEP) * CITY_STEP
-		for i in 2:
-			var x := start + i * CITY_STEP
-			city_block(canvas, backdrop, x, Rect2(0, 0, 1672, 466))
+		for i in MUSEUM_BLOCKS.size():
+			var x := i * CITY_STEP
+			if x - 12 > offset + Station.VIEW_WIDTH or x + CITY_STEP + 20 < offset:
+				continue
+			var art: Texture2D = MUSEUM_BLOCKS[i]
+			var source := Rect2(0, 0, 1672, 466) if i == 0 else Rect2(Vector2.ZERO, art.get_size())
+			city_block(canvas, art, x, source)
 			_breeze(canvas, Rect2(x + 25, 351, 2390, 133), Color("e8f299"), elapsed)
 	elif stage == Station.OUTLET_STOP:
 		# Extend the first shopfront to the left so the wheel keeps its proportions.

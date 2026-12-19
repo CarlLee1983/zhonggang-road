@@ -10,6 +10,7 @@ var calling := false
 var call_number := false
 var puppet := Vector2.ZERO
 var puppet_hp := 0
+var puppet_age := INF
 var puppet_hurt := 0.0
 var puppet_hit := false
 var puppet_broken := false
@@ -23,7 +24,9 @@ var _call_delay := 0.0
 var _notice_time := 0.0
 var _notice := ""
 var _windup := 0.0
+var _show_time := 0.0
 var _clock_wave := -1
+var _clock_street: Station
 var _bandages_out := false
 
 
@@ -43,16 +46,20 @@ func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> v
 	if street.stage == Station.MUSEUM_PLAZA_STOP:
 		if street.active:
 			performance = 0
+			_show_time = 0.0
 			_clock(dt, street, hero, enemies)
 			return
-		if street.cleared != 9:
-			if street.cleared == 12 and _clock_wave != 12:
-				bell = true
-				_clock_wave = 12
-				if puppet != Vector2.ZERO:
-					puppet_stop_pos = puppet
-			_stop_clock()
+		if street.cleared == 9 and street.segment_left <= street.waves[7].at:
+			_show(dt, street, hero)
 			return
+		if street.cleared == 12 and _clock_wave != 12:
+			bell = true
+			_clock_wave = 12
+			if puppet != Vector2.ZERO:
+				puppet_stop_pos = puppet
+		_stop_clock()
+		return
+
 	if street.stage == 4 and (street.cleared > 6 or (street.cleared == 6 and street.active)):
 		hint = "按 L 推空攤車撞敵" if cargo != Vector2.ZERO else ""
 		pickup = Vector2.ZERO
@@ -104,36 +111,34 @@ func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> v
 				call_number = true
 				_call_delay = 4.0
 
-	elif street.stage == Station.MUSEUM_PLAZA_STOP:
-		if street.segment_left <= street.waves[7].at:
-			_show(dt, street, hero)
-		else:
-			_stop_clock()
-
 
 func _show(dt: float, street: Station, hero) -> void:
 	destination = Vector2(street.waves[7].at + 220, 540)
+	if puppet != Vector2.ZERO:
+		_stop_clock()
+	if since_bell >= 0.0:
+		since_bell += dt
+	if performance == 3:
+		_notice_time = maxf(0.0, _notice_time - dt)
+		if _notice_time > 0.0:
+			hint = _notice
+		return
 	hint = "回展示窗，站定聽三次鐘聲"
 	if not _near(hero, destination) or hero.pose != "idle":
 		_stop_clock()
 		performance = 0
+		_show_time = 0.0
 		return
-	if puppet != destination:
-		_stop_clock()
-		puppet = destination
-		_windup = 1.1
-	_windup -= dt
-	raising = _windup < 0.75
-	if since_bell >= 0.0:
-		since_bell += dt
-	if _windup <= 0.0:
+	_show_time += dt
+	raising = _show_time >= 0.35
+	if _show_time >= 1.1:
 		bell = true
 		raising = false
 		since_bell = 0.0
-		_windup = 1.1
+		_show_time = 0.0
 		performance += 1
 		if performance == 3:
-			_finish("整點報時", "整點報時　報時木人向阿豪行禮")
+			_finish("整點報時", "整點報時　報時木人向阿豪行禮", true)
 
 
 func _near(hero, point: Vector2) -> bool:
@@ -154,7 +159,10 @@ func summon(street: Station, feet: Vector2) -> void:
 	if puppet != Vector2.ZERO:
 		return
 	var side := 1 if feet.x + 220 <= street.enemy_right else -1
+	_clock_street = street
 	puppet = Vector2(feet.x + 220 * side, 600)
+	puppet_age = 0.0
+	puppet_hurt = 0.0
 	puppet_hp = 24
 	raising = true
 	_windup = 0.9
@@ -170,10 +178,17 @@ func hit(damage: int) -> void:
 	if puppet_hp <= 0:
 		puppet_broken = true
 		puppet_stop_pos = puppet
+		# Cancel only this puppet’s waves before combat resolves projectile damage.
+		if _clock_street != null:
+			var shots := _clock_street.projectiles
+			for i in range(shots.size() - 1, -1, -1):
+				if shots[i].get("clockwork", false):
+					shots.remove_at(i)
 		_stop_clock()
 
 
 func _stop_clock() -> void:
+	_clock_street = null
 	puppet = Vector2.ZERO
 	puppet_hp = 0
 	raising = false
@@ -194,6 +209,7 @@ func _clock(dt: float, street: Station, hero, enemies: Array) -> void:
 			raising = false
 	if puppet == Vector2.ZERO:
 		return
+	puppet_age += dt
 	if since_bell >= 0:
 		since_bell += dt
 	if not raising:
@@ -220,4 +236,4 @@ func _clock(dt: float, street: Station, hero, enemies: Array) -> void:
 	bell = true
 	for direction in [-1, 1]:
 		street.projectiles.append({"pos": puppet, "direction": direction,
-			"remaining": Station.QUAKE_REACH, "quake": true})
+			"remaining": Station.QUAKE_REACH, "quake": true, "clockwork": true})
