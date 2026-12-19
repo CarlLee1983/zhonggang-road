@@ -9,12 +9,14 @@ var failures := 0
 func _initialize() -> void:
 	for roll in [0, 15]:
 		var waves := Station.new(22, roll).waves
-		_expect(waves.size() == 8 and waves[0].foes[0][2] == Station.BROADCAST_KIND
-			and waves[5].foes[0][2] == Station.BROADCAST_KIND, "午夜廣播 keeps eight waves and early broadcasts")
-		_expect(waves.back().landmark == "蓋夏圖書館" and waves.back().foes[0][2] == Station.GUARDIAN_KIND
-			and waves.back().foes[0][4], "library elite leads the finale")
-		_expect(waves.back().foes[0][1] == 219 and waves[0].foes[0][1] == 108,
+		_expect(waves.size() == 15 and waves[0].foes[0][2] == Station.BROADCAST_KIND
+			and waves[5].foes[0][2] == Station.BROADCAST_KIND, "午夜廣播 keeps fifteen waves and early broadcasts")
+		_expect(waves[12].landmark == "蓋夏圖書館" and waves[12].foes[0][2] == Station.GUARDIAN_KIND
+			and waves[12].foes[0][4], "library elite leads wave 13")
+		_expect(waves[12].foes[0][1] == 219 and waves[0].foes[0][1] == 108,
 			"the elite guardian has extra health while the opening broadcast stays unchanged")
+		_expect(waves.back().foes.size() == 3 and waves.back().foes[0][3] == "chief"
+			and waves.back().foes[0][1] == 340 and waves.back().foes[0][6], "社團總召 and two allies guard the exit")
 	_test_noise()
 	_test_book(false)
 	_test_book(true)
@@ -30,19 +32,20 @@ func _expect(condition: bool, message: String) -> void:
 		push_error(message)
 
 
-func _finale() -> Combat:
+func _library() -> Combat:
 	var game := Combat.new()
 	game.stage = 22
 	game.station = Station.new(22)
-	game.station.cleared = game.station.waves.size() - 1
-	game.station.waves.back().foes.resize(1)
-	game.hero.pos.x = game.station.waves.back().at
+	game.station.cleared = 12
+	var wave: Dictionary = game.station.waves[game.station.cleared]
+	wave.foes.resize(1)
+	game.hero.pos.x = wave.at
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
 	return game
 
 
 func _test_noise() -> void:
-	var game := _finale()
+	var game := _library()
 	game.step(FRAME, Vector2.ZERO, true, false, false)
 	game.step(FRAME, Vector2.ZERO, true, false, false)
 	_expect(game.station.noise == 1, "a whiff adds noise once, ignored input adds none")
@@ -52,7 +55,7 @@ func _test_noise() -> void:
 
 
 func _warning() -> Combat:
-	var game := _finale()
+	var game := _library()
 	for frame in 100:
 		game.step(FRAME, Vector2.ZERO, game.attack_count < 3, false, false)
 		if game.enemies[0].pose == "warn":
@@ -89,6 +92,7 @@ func _test_interrupt(lethal: bool) -> void:
 		if not game.station.projectiles.is_empty():
 			break
 	if lethal:
+		_expect(not game.station.projectiles.is_empty(), "a book is in flight before the knockout")
 		guardian.hp = 1
 		game.enemies.append(Combat.Fighter.new(guardian.pos + Vector2(180, 0), 50, 1, -1))
 	game.hero.pos = guardian.pos - Vector2(90, 0)

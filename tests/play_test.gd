@@ -24,7 +24,7 @@ const STREET_RESULTS := {
 	16: {"waves": 14, "foes": 56, "cash": 533},
 	Route.BRIDGE_STAGE: {"waves": 1, "foes": 0, "cash": 0},
 	19: {"waves": 15, "foes": 63, "cash": 611},
-	22: {"waves": 8, "foes": 20, "cash": 470},
+	22: {"waves": 15, "foes": 63, "cash": 611},
 	OUTLET: {"waves": 8, "foes": 20, "cash": 420},
 	25: {"waves": 8, "foes": 21, "cash": 470},
 }
@@ -39,6 +39,7 @@ const LOCAL_ENEMIES := {
 	16: ["gurney", "paper", "nurse"],
 	Route.BRIDGE_STAGE: ["float_dash"],
 	19: ["courier", "pearl", "jelly"],
+	22: ["broadcast", "chief"],
 	OUTLET: ["shopper", "skater", "dive"],
 	25: ["container", "flying_kick"],
 }

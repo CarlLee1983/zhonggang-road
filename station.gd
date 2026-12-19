@@ -2,7 +2,7 @@ extends RefCounted
 
 const Route = preload("res://route.gd")
 const District = preload("res://district_streets.gd")
-const DISTRICT_STOPS := [7, 10, 13, 16, 19]
+const DISTRICT_STOPS := [7, 10, 13, 16, 19, 22]
 const CITY_STARTS := [0, 3, 6, 9]
 
 const START_X := 300.0

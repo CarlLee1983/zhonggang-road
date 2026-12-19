@@ -225,6 +225,10 @@ Show in order shopping street, harbor promenade and anchor, Ferris wheel pier.
 streets/stage-25-2.png / streets/stage-25-3.png / streets/stage-25-4.png
 Show in order customs checkpoint, container yard, stormy crane dock.
 
+Local corrections to the 2172 by 724 street paintings
+In the two cropped school signs from stage-22-3.png and stage-22-4.png replace the lettering only. The navy gym sign reads 靜宜大學體育館 in gold. The peach library sign reads 靜宜大學蓋夏圖書館 in dark ink. Preserve the original plaque frames and brickwork. Restore only the lettering panels at (493,263,230,31) and (593,129,262,28).
+For the distant skylines in stage-13-2.png and stage-16-3.png replace the spired towers with low pairs of glass apartment buildings with rooftop gardens, bronze trim and sparse lit windows. Match the Taichung dusk and night palettes. Blend inside (1203,0,138,159) and (1415,0,142,186), preserving the elevated road and moon.
+
 Guardian sheets
 Each transparent right-facing guardian sheet has 4 by 4 cells, with 2 entrance, 2 idle, 4 movement, 2 first windup, 2 first attack, 2 second windup, 1 second attack and 1 hurt pose. The companion 2 by 2 sheet shows recoil, flight, landing and defeat. Cells measure 352 by 240 with feet at (176, 232).
 characters/guardian_7.png / characters/guardian_7_fall.png
