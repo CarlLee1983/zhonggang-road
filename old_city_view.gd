@@ -221,6 +221,9 @@ static func guardian(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, tim
 		preload("res://night_stall_view.gd").draw(canvas, feet, foe.facing, cart_pose,
 				foe._pose_time, time, (0.12 if pushing else (-0.17 if brake else 0.0)) * foe.facing)
 		return
+	if foe.old_city == "dancer":
+		preload("res://plaza_leader_view.gd").draw(canvas, feet, foe, time)
+		return
 	canvas.draw_set_transform(feet, 0, Vector2(1, 0.17))
 	canvas.draw_circle(Vector2.ZERO, 55, Color("15112699"))
 	var frame := 0

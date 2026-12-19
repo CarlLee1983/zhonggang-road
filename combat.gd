@@ -1973,7 +1973,10 @@ func _remove_defeated(index: int) -> void:
 			if enemy.porter:
 				station.porter_fall = Station.PORTER_FALL_TIME
 			elif enemy.guardian:
-				station.porter_fall = Station.STALL_GUARDIAN_FALL_TIME if enemy.kind == Station.STALL_KIND else Station.GUARDIAN_FALL_TIME
+				match stage:
+					1: station.porter_fall = Station.PLAZA_LEADER_FALL_TIME
+					4: station.porter_fall = Station.STALL_GUARDIAN_FALL_TIME
+					_: station.porter_fall = Station.GUARDIAN_FALL_TIME
 			if enemy.kind == Station.GUARDIAN_KIND:
 				station.noise = 0
 			if enemy.kind == Station.JELLY_KIND:

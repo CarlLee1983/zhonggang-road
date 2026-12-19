@@ -1053,9 +1053,14 @@ func _play_frame(dt: float) -> void:
 				away = 1 if targets[i].pos.x >= origin.x else -1
 			else:
 				sound.cue("station_defeat")
-			station_view.defeat(targets[i].pos, targets[i].kind, away, targets[i]._style, targets[i].elite,
+			var delay := 0.0 if collision_directions.has(targets[i]) else contact_delay
+			var feet: Vector2 = targets[i].pos
+			if stage == 1 and targets[i].guardian and delay > 0.0:
+				# Combat already applied knockback. The leader slides from contact in the fall animation.
+				feet.x = contacts[i].x
+			station_view.defeat(feet, targets[i].kind, away, targets[i]._style, targets[i].elite,
 					stage, game._street_roll, targets[i].old_city, targets[i].porter,
-					0.0 if collision_directions.has(targets[i]) else contact_delay, targets[i].guardian, targets[i].facing)
+					delay, targets[i].guardian, targets[i].facing)
 	if room < 0 and game.street_events != null:
 		if game.street_events.puppet_hit:
 			if not hit_shown and team_before < 0.0 and super_before < 0.0:
@@ -1588,7 +1593,10 @@ func _draw_scenery() -> void:
 		if game.stage == Station.SOGO_STOP:
 			DistrictView.draw(scenery, game.stage, left, elapsed, game.station.midnight, elapsed - _midnight_start)
 		else:
-			station_view.street(scenery, left, elapsed, game.stage)
+			var reveal := 0.0
+			if game.stage == 1 and game.state == "clear":
+				reveal = smoothstep(0.18, 0.8, Station.PLAZA_LEADER_FALL_TIME - game.station.porter_fall)
+			station_view.street(scenery, left, elapsed, game.stage, false, reveal)
 			if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:
 				scenery.draw_rect(Rect2(0, 0, 1280, 720), Color("16134470"))
 		var taxi := game.station.taxi_x()
@@ -2082,16 +2090,23 @@ func _draw_game() -> void:
 func _draw_street_event(offset: Vector2) -> void:
 	var event := game.street_events
 	if event.pickup != Vector2.ZERO:
-		var at := event.pickup - offset - Vector2(0, 18 + roundf(4 * sin(elapsed * 5)))
+		var at := event.pickup - offset
 		if game.stage == 4:
-			StationView.NightStallView._ticket(self, at, 0, Color.WHITE)
+			var bob := at - Vector2(0, 18 + roundf(4 * sin(elapsed * 5)))
+			StationView.NightStallView._ticket(self, bob, 0, Color.WHITE)
 			draw_set_transform(Vector2.ZERO)
-			_label("一號", at - Vector2(18, 23), 18, GOLD)
+			_label("一號", bob - Vector2(18, 23), 18, GOLD)
+		elif game.stage == 1:
+			StationView.PlazaLeaderView.draw_token(self, at, elapsed)
+			_label("代幣", at - Vector2(20, 44 + roundf(4 * sin(elapsed * 5))), 18, GOLD)
 		else:
-			_label("代幣", at - Vector2(20, 0), 20, GOLD)
+			_label("代幣", at - Vector2(20, 18 + roundf(4 * sin(elapsed * 5))), 20, GOLD)
 	if event.destination != Vector2.ZERO:
 		var name_tag: String = {1: "老機台", 4: "櫃台", 28: "展示窗"}[game.stage]
-		_label(name_tag, event.destination - offset - Vector2(name_tag.length() * 10, 26),
+		var tip_y := 174 if game.stage == 1 else 26
+		if game.stage == 1:
+			StationView.PlazaLeaderView.draw_cabinet(self, event.destination - offset, elapsed)
+		_label(name_tag, event.destination - offset - Vector2(name_tag.length() * 10, tip_y),
 				20, GOLD if sin(elapsed * 6) > 0 else MINT)
 
 

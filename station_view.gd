@@ -14,6 +14,7 @@ const OldCityView = preload("res://old_city_view.gd")
 const NightHumansView = preload("res://night_humans_view.gd")
 const NightStallView = preload("res://night_stall_view.gd")
 const PlazaKingpinView = preload("res://plaza_kingpin_view.gd")
+const PlazaLeaderView = preload("res://plaza_leader_view.gd")
 const PlazaBouncerView = preload("res://plaza_bouncer_view.gd")
 const PlazaDancerView = preload("res://plaza_dancer_view.gd")
 const PlazaHeavyView = preload("res://plaza_heavy_view.gd")
@@ -42,6 +43,12 @@ const STEMS := [381, 385, 387, 386]
 const BLOCK_WIDTH := 2524.0
 const OVERLAP := 32.0
 const PLAZA = preload("res://assets/plaza-street.png")
+const PLAZA_BLOCKS := [
+	PLAZA,
+	preload("res://assets/plaza-neon.png"),
+	preload("res://assets/plaza-overpass.png"),
+	preload("res://assets/plaza-stage.png"),
+]
 const NIGHT = preload("res://assets/night-street.png")
 const SPEAKER = preload("res://assets/neon-speaker.png")
 const STALL = preload("res://assets/runaway-stall.png")
@@ -104,6 +111,10 @@ func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool
 	if porter:
 		bursts.append({"porter": true, "feet": feet, "direction": direction,
 			"duration": Station.PORTER_FALL_TIME, "age": 0.0})
+		return
+	if guardian and old_city == "dancer":
+		bursts.append({"plaza_leader": true, "feet": feet, "direction": direction,
+			"duration": PlazaLeaderView.FALL_TIME, "age": 0.0, "delay": contact_delay})
 		return
 	if OldCityView.SHEETS.has(old_city):
 		bursts.append({"old_city": old_city, "feet": feet, "direction": direction,
@@ -199,7 +210,7 @@ func draw_pickup(canvas: CanvasItem, left: float, hero_x: float) -> void:
 	_luggage.draw_pickup(canvas, left, _skyline(left), hero_x)
 
 
-func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false) -> void:
+func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false, reveal := 0.0) -> void:
 	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
 		DistrictView.draw_street(canvas, stop, offset, time)
 		if stop == Route.PROVIDENCE:
@@ -217,18 +228,24 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
 			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
 				_station_block(canvas, STATION_BLOCKS[i], x, i > 0)
+	elif stop == 1:
+		skyline = _skyline(offset)
+		for i in PLAZA_BLOCKS.size():
+			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
+			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
+				_station_block(canvas, PLAZA_BLOCKS[i], x, i > 0)
+				if i == PLAZA_BLOCKS.size() - 1 and reveal > 0.0:
+					_plaza_reflection(canvas, x, reveal)
+				if i == 0:
+					_sign_lights(canvas, Vector2(1480 + x, 312), Color("b5fff4"), time)
+					_sign_lights(canvas, Vector2(1860 + x, 345), Color("ffc7fa"), time + 0.7)
 	else:
-		var background := PLAZA if stop == 1 else NIGHT
 		var start := floorf((offset - 20) / DistrictView.CITY_STEP) * DistrictView.CITY_STEP
 		for i in 2:
 			var x := start + i * DistrictView.CITY_STEP - offset
-			DistrictView.city_block(canvas, background, x, Rect2(Vector2.ZERO, background.get_size()))
-			if stop == 1:
-				_sign_lights(canvas, Vector2(1480 + x, 312), Color("b5fff4"), time)
-				_sign_lights(canvas, Vector2(1860 + x, 345), Color("ffc7fa"), time + 0.7)
-			else:
-				_sign_lights(canvas, Vector2(218 + x, 263), Color("ffe46a"), time)
-				_sign_lights(canvas, Vector2(1935 + x, 314), Color("ffc870"), time + 0.7)
+			DistrictView.city_block(canvas, NIGHT, x, Rect2(Vector2.ZERO, NIGHT.get_size()))
+			_sign_lights(canvas, Vector2(218 + x, 263), Color("ffe46a"), time)
+			_sign_lights(canvas, Vector2(1935 + x, 314), Color("ffc870"), time + 0.7)
 	# Keep sidewalk traffic behind cars as they cross.
 	if stop == 0 and not title:
 		_station_road(canvas, offset)
@@ -320,6 +337,21 @@ func _station_block(canvas: CanvasItem, art: Texture2D, x: float, blend: bool) -
 			PackedVector2Array([Vector2.ZERO, Vector2(split, 0), Vector2(split, 1), Vector2.DOWN]), art)
 	canvas.draw_texture_rect_region(art, Rect2(x + OVERLAP, -10, BLOCK_WIDTH - OVERLAP, 742),
 			Rect2(Vector2(split * art.get_width(), 0), art.get_size() * Vector2(1.0 - split, 1)))
+
+
+func _plaza_reflection(canvas: CanvasItem, x: float, reveal: float) -> void:
+	canvas.draw_rect(Rect2(x, -10, BLOCK_WIDTH, 742), Color(0.02, 0.04, 0.13, 0.72 * reveal))
+	# Leave the stage truss and the window mullions in front of the ship.
+	var liner := Rect2(445, 34, 390, 270)
+	var ratio := liner.size / Vector2(420, 203)
+	var tint := Color(1, 1, 1, 0.84 * reveal)
+	for row: Vector2 in [Vector2(180, 226), Vector2(249, 328), Vector2(332, 383)]:
+		for pane: Vector2 in [Vector2(1255, 1331), Vector2(1334, 1412), Vector2(1416, 1487),
+				Vector2(1491, 1555), Vector2(1559, 1620), Vector2(1624, 1675)]:
+			var rect := Rect2(pane.x, row.x, pane.y - pane.x, row.y - row.x)
+			var crop := Rect2(liner.position + (rect.position - Vector2(1255, 180)) * ratio, rect.size * ratio)
+			rect.position.x += x
+			canvas.draw_texture_rect_region(preload("res://assets/ghost-ship/sea.png"), rect, crop, tint)
 
 
 func _sign_lights(canvas: CanvasItem, at: Vector2, tint: Color, time: float) -> void:
@@ -558,6 +590,9 @@ func knockdown(canvas: CanvasItem, foe: Combat.Fighter, feet: Vector2, flight: f
 	if foe.porter:
 		StationPorterView.fall(canvas, feet - Vector2(0, 96 * sin(PI * flight)), away, flight * 0.54)
 		return
+	if foe.guardian and foe.old_city == "dancer":
+		PlazaLeaderView.knockdown(canvas, feet, away, flight)
+		return
 	if foe.kind in [Station.PASSENGER_KIND, Station.SON_KIND]:
 		StreetEnemiesView.draw_enemy(canvas, feet - Vector2(0, 96 * sin(PI * flight)), foe, 0)
 		return
@@ -754,6 +789,9 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 			continue
 		if burst.get("porter", false):
 			StationPorterView.fall(canvas, feet - Vector2(left, 0), direction, burst.age)
+			continue
+		if burst.get("plaza_leader", false):
+			PlazaLeaderView.fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))
 			continue
 		if burst.get("kind") == Station.GUARDIAN_KIND:
 			var tint := Color(Color.WHITE, 1.0 - smoothstep(1.1, burst.duration, burst.age))

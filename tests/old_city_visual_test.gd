@@ -35,6 +35,7 @@ func _run() -> void:
 	await _check_old_city_polish()
 	await _check_porter()
 	await _check_guardians()
+	await _check_plaza_leader()
 	await _check_events()
 	await _check_midnight_hud()
 	await _check_street_warnings()
@@ -598,12 +599,20 @@ func _check_guardians() -> void:
 			failures += 1
 			printerr("Guardian must recover at ", game.stage)
 		game.hero.pos = foe.pos - Vector2(80, 0)
+		var arena_camera: float = scene.camera_x
 		scene.buffered.punch = 0.1
 		scene._play_frame(1.0 / 60.0)
 		scene.impact = 0.0
-		scene.camera_x = foe.pos.x - FEET.x
-		game.hero.pos.x -= 300
-		scene.station_view.tick(0.52)
+		if game.stage == 1:
+			scene.camera_x = arena_camera
+			scene.station_view.tick(0.05)
+			_check_leader_cel(await _image("leader-punch-contact"),
+					preload("res://assets/characters/plaza_leader_fall.png").get_image(), 0, -1)
+			scene.station_view.tick(0.47)
+		else:
+			scene.camera_x = foe.pos.x - FEET.x
+			game.hero.pos.x -= 300
+			scene.station_view.tick(0.52)
 		var fallen := await _image(str(game.stage) + "-fall")
 		scene.station_view.tick(1.0)
 		var clear := await _image(str(game.stage) + "-clear")
@@ -612,6 +621,105 @@ func _check_guardians() -> void:
 			failures += 1
 			printerr("Guardian must land before leaving at ", game.stage)
 		scene.station_view.reset()
+
+
+func _check_plaza_leader() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	game.stage = 1
+	game._load_encounter()
+	scene._reset_presentation()
+	scene.wait_for_release = false
+	game.station.cleared = 11
+	game.hero.pos.x = game.station.waves[11].at
+	game.step(1.0 / 60.0, Vector2.RIGHT, false, false, false)
+	scene.camera_x = game.station.arena_left
+	var foe := game.enemies[0]
+	foe.pos = Vector2(FEET) + Vector2(scene.camera_x, 0)
+	game.hero.pos = foe.pos - Vector2(390, 0)
+	var sheet := preload("res://assets/characters/plaza_leader.png").get_image()
+	_check_leader_cel(await _image("leader-entry"), sheet, 0, -1)
+	foe.pose = "warn"
+	foe.street_move = "rhythm"
+	foe._pose_time = 0.24
+	_check_leader_cel(await _image("leader-rhythm-warn"), sheet, 9, -1)
+	foe.pose = "punch"
+	foe._pose_time = 0.14
+	_check_leader_cel(await _image("leader-rhythm-strike"), sheet, 10, -1)
+	foe.pose = "warn"
+	foe.street_move = "sonic"
+	foe._pose_time = 0.24
+	var arena_camera: float = scene.camera_x
+	var lit := await _image("leader-sonic-warn")
+	_check_leader_cel(lit, sheet, 13, -1)
+	var fall := preload("res://assets/characters/plaza_leader_fall.png").get_image()
+	foe.hp = 1
+	foe.pose = "idle"
+	game.hero.pos = foe.pos - Vector2(80, 0)
+	scene.buffered.kick = 0.1
+	scene._play_frame(1.0 / 60.0)
+	scene.impact = 0.0
+	scene.camera_x = arena_camera
+	scene.station_view.tick(0.10)
+	_check_leader_cel(await _image("leader-kick-contact"), fall, 0, -1)
+	scene.station_view.tick(0.42)
+	_check_leader_cel(await _image("leader-fall"), fall, 3, -1, Vector2i(105, 0))
+	for frame in 75:
+		game.step(1.0 / 60, Vector2.ZERO, false, false, false)
+	scene.station_view.reset()
+	scene.camera_x = arena_camera
+	var clear := await _image("leader-glass")
+	var before := 0.0
+	var after := 0.0
+	for x in range(110, 180):
+		for y in range(180, 210):
+			before += lit.get_pixel(x, y).get_luminance()
+			after += clear.get_pixel(x, y).get_luminance()
+	if after > before * 0.6:
+		failures += 1
+		printerr("The stage lights must dim after the leader falls")
+	_check_ship_windows(clear, 0)
+	# Clearing against the left edge pans the glass 350 px to the right.
+	game.hero.pos.x -= 500
+	scene.camera_x -= 500
+	_check_ship_windows(await _image("leader-glass-left"), 350)
+
+
+func _check_ship_windows(image: Image, shift: int) -> void:
+	# The liner's amber portholes rise toward the bow across two panes of blue glass.
+	for area: Rect2i in [Rect2i(265, 298, 100, 65), Rect2i(390, 265, 125, 65)]:
+		var amber := 0
+		for x in range(area.position.x, area.end.x):
+			for y in range(area.position.y, area.end.y):
+				var pixel := image.get_pixel(x + shift, y)
+				if pixel.r8 > 135 and pixel.g8 > 95 and pixel.b8 < pixel.g8 - 25:
+					amber += 1
+		if amber < 25:
+			failures += 1
+			printerr("Reflection missing ship lights at ", area, " shift ", shift, ": ", amber)
+
+
+func _check_leader_cel(image: Image, sheet: Image, frame: int, facing: int, shift := Vector2i.ZERO) -> void:
+	var cols := 2 if sheet.get_width() < 800 else 4
+	var region := Rect2i(frame % cols * 288, floori(frame / float(cols)) * 224, 288, 224)
+	var expected := sheet.get_region(region)
+	if facing < 0:
+		expected.flip_x()
+	var matches := 0
+	var samples := 0
+	for y in range(0, 224, 3):
+		for x in range(0, 288, 3):
+			var pixel := expected.get_pixel(x, y)
+			if pixel.a < 0.98:
+				continue
+			samples += 1
+			var actual := image.get_pixel(FEET.x + shift.x + x - 144, FEET.y + shift.y + y - 220)
+			if abs(pixel.r8 - actual.r8) + abs(pixel.g8 - actual.g8) + abs(pixel.b8 - actual.b8) <= 12:
+				matches += 1
+	if samples < 300 or matches < samples * 0.72:
+		failures += 1
+		printerr("PlazaLeader frame %d: %d/%d matching pixels" % [frame, matches, samples])
 
 func _check_events() -> void:
 	for stage in [1, 4, 28]:

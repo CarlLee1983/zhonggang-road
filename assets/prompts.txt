@@ -169,3 +169,13 @@ Row 1: 4-frame right-leg-lead walk/run half-cycle (contact, compression, passing
 Row 2: 4-frame left-leg-lead walk/run half-cycle (opposite contact, compression, passing, push-off).
 Row 3: strike A, strike B, exhausted recover, hurt/KO recoil (frame 15).
 market_boss.png (六角霸主, stage 3, 212 px standing height, matching boss.png Hawaiian shirt brawler design).
+
+First Plaza V1 + V2 (ImageGen, prompt summaries)
+plaza-neon.png / plaza-overpass.png / plaza-stage.png
+Match plaza-street.png in three 3:1 side-on Taichung First Square panoramas. Keep a straight red curb at ~63.8% height and unobstructed violet-gray asphalt across the bottom 36%. Evening neon shopping arcade (record store, shaved ice, game arcade, fashion shops), twilight blue steel pedestrian overpass with stairs behind the curb, and nighttime glass performance plaza with curved reflective teal curtain wall and cyan-magenta stage trusses.
+
+characters/plaza_leader.png / characters/plaza_leader_fall.png
+Original 16-bit arcade street-dance captain distinct from the magenta dancer and burgundy kingpin: swept black hair with cyan-white streaks, headband, mirrored cyan sunglasses, black captain jacket with cyan-gold trim, whistle, baggy silver pants, cyan high-tops. Transparent 4x4 main sheet (entry clap, bounce idles, 4-frame swagger walk, knee windup & raised-knee hold, rhythm kick, chest-gather sonic crouch, sonic release, hurt) and 2x2 defeat sheet (recoil, tangled-feet trip, airborne tumble, dazed slump with crooked shades).
+
+props/plaza_arcade.png
+Transparent 4x2 prop atlas matching plaza-street.png: four frames of a spinning golden star arcade token, and four frames of a 1990s wooden upright CRT arcade cabinet animating from idle blue to glowing cyan/magenta and golden HI-SCORE celebration.
