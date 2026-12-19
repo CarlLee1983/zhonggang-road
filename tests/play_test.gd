@@ -18,7 +18,7 @@ const STREET_RESULTS := {
 	1: {"waves": 12, "foes": 35, "cash": 390},
 	4: {"waves": 12, "foes": 36, "cash": 390},
 	MUSEUM_PLAZA: {"waves": 12, "foes": 35, "cash": 390},
-	7: {"waves": 5, "foes": 8, "cash": 350},
+	7: {"waves": 12, "foes": 39, "cash": 455},
 	MITSUKOSHI: {"waves": 6, "foes": 14, "cash": 410},
 	13: {"waves": 6, "foes": 14, "cash": 410},
 	16: {"waves": 6, "foes": 14, "cash": 410},
@@ -33,6 +33,7 @@ const LOCAL_ENEMIES := {
 	1: ["pulse", "dancer", "kingpin"],
 	4: ["stall", "chef", "ghost", "midnight"],
 	MUSEUM_PLAZA: ["mummy", "general"],
+	7: ["loader", "queen", "mannequin", "captain"],
 	MITSUKOSHI: ["skater"],
 	13: ["ghost_driver"],
 	16: ["paper"],
@@ -54,7 +55,7 @@ const STOP_AUDIO_KEYS := {
 const DAYTIME_STREETS := [0, 1, MUSEUM_PLAZA, 13, 16, 22]
 const AUDIO_PATH := "res://assets/audio/"
 const BOSS_SCORE := AUDIO_PATH + "peritune/rapid5.ogg"
-const FIGHT_KEYS := [KEY_A, KEY_D, KEY_W, KEY_S, KEY_K, KEY_SPACE]
+const FIGHT_KEYS := [KEY_A, KEY_D, KEY_W, KEY_S, KEY_K, KEY_SPACE, KEY_I]
 
 var failures := 0
 var previous_lineups: Dictionary = {}
@@ -347,10 +348,12 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0, collect_luggage 
 	var held: Array[Key] = []
 	var seen_styles: Dictionary = {}
 	var sidestep := 0
+	var team_hold := 0
 	for i in 14400:
 		if game.state != "fight" or (stop_after_wave > 0 and game.station.cleared >= stop_after_wave):
 			break
 		if game.enemies.is_empty():
+			team_hold = 0
 			if game.station == null:
 				break
 			for key in held:
@@ -380,7 +383,7 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0, collect_luggage 
 		var approach := turn or absf(offset.x) > 155.0
 		var dodge: bool = boss and target.pose == "warn"
 		# Jump over elite windups and the busy street attacks that precede them.
-		var jump: bool = dodge or (target.pose == "warn" and (game.stage in [4, 19, 25] or target.elite))
+		var jump: bool = dodge or (target.pose == "warn" and (game.stage in [4, 19, 25] or target.elite or Station.is_district(game.stage)))
 		# Move into kick range, then release the attack on a boss warning to jump.
 		var buttons := [
 			approach and offset.x < 0, approach and offset.x > 0,
@@ -410,6 +413,14 @@ func _fight(game: RefCounted, boss: bool, stop_after_wave := 0, collect_luggage 
 		elif (target.guardian and target.pose == "warn" and target.street_move != "summon") \
 				or (game.station != null and target.uses_cart() and target.pose in ["warn", "charge"]):
 			buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
+		# Approach groups with a charged I, using only energy earned in combat.
+		if Station.is_district(game.stage):
+			if not held.has(KEY_I) and game.enemies.size() >= 3 and game.can_call_team():
+				team_hold = 26  # Hold for 25 physics ticks (over 0.4 s), then release.
+			if team_hold > 0:
+				buttons = [false, false, target.pos.y >= 600.0, target.pos.y < 600.0, false, false]
+				team_hold -= 1
+		buttons.append(team_hold > 0)
 		for index in FIGHT_KEYS.size():
 			var key: Key = FIGHT_KEYS[index]
 			var pressed: bool = buttons[index]

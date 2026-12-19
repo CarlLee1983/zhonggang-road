@@ -57,6 +57,8 @@ func _run() -> void:
 					_add_spawn(wave.rear)
 	# The madam replaced the elite patrol. Keep its shield and defeat art under test.
 	_add_spawn(Station.new(10, 0)._spawn("patrol", 0, 0, true))
+	# The king still uses his original jelly poses while jumping and splitting.
+	_add_spawn(Station.new(19, 0)._spawn("jelly", 0, 0, true))
 	_keys = _cases.keys()
 	_keys.sort()
 	for key in STREET_HUMANS:
@@ -144,6 +146,9 @@ func _run() -> void:
 
 
 func _add_spawn(spawn: Array) -> void:
+	# District leaders have dedicated sheets and attack checks in district_guardian_visual_test.
+	if spawn.size() > 6 and spawn[6]:
+		return
 	# Named chapter-one enemies have dedicated rendering cases in old_city_visual_test.
 	if spawn.size() > 5 and (spawn[5] == "driver" or StationView.OldCityView.SHEETS.has(spawn[5])):
 		return

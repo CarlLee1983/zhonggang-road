@@ -500,13 +500,13 @@ func _check_midnight_hud() -> void:
 	game.started = true
 	game.stage = Station.SOGO_STOP
 	game._load_encounter()
-	game.station.cleared = 4
-	game.hero.pos = Vector2(2030, 600)
-	scene.camera_x = Station.camera_target(2030, game.station.world_right)
+	game.station.resume_segment(9, 0)
+	game.hero.pos = Vector2(game.station.waves[9].at, 600)
+	scene.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
 	for frame in 50:
 		game.step(1.0 / 60.0, Vector2.ZERO, false, false, false, scene.camera_x)
 	game.energy = Combat.TEAM_COST
-	if not game.enemies[0].mirror_active or not game.call_team():
+	if not game.station.midnight or game.enemies.is_empty() or not game.enemies[0].mirror_active or not game.call_team():
 		failures += 1
 		printerr("Expected team special during a mirror warning")
 		return

@@ -1,5 +1,6 @@
 extends SceneTree
 
+const DistrictSteps = preload("res://tests/district_test_steps.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const FRAME := 1.0 / 60.0
@@ -16,7 +17,7 @@ func _initialize() -> void:
 	game.hero.hp = 0
 	_tick(game, 1)
 	game.retry_checkpoint()
-	_expect(game.station.cleared == 0 and not game.station.midnight and game.enemies.is_empty(),
+	_expect(game.station.cleared == 9 and game.cash == 270 and not game.station.midnight and game.enemies.is_empty(),
 		"retry rewinds the clock and clears both arrivals")
 	_test_mirror()
 	_test_interrupt()
@@ -30,11 +31,12 @@ func _midnight() -> Combat:
 	var game := Combat.new()
 	game.stage = Station.SOGO_STOP
 	game.station = Station.new(game.stage, 0)
-	game.station.cleared = 4
-	game.hero.pos = Vector2(2010, 600)
+	_expect(DistrictSteps.advance(game, 9), "advance through wave 9")
+	_expect(game.cash == 270, "the fourth segment starts with the loader bounty banked")
+	game.hero.pos = Vector2(10430, 600)
 	_tick(game, 1, Vector2.RIGHT)
 	_expect(not game.station.midnight and game.enemies.is_empty(), "approaching the clock keeps the street quiet")
-	game.hero.pos.x = 2030
+	game.hero.pos.x = 10450
 	_tick(game, 1)
 	return game
 
@@ -125,9 +127,24 @@ func _test_grab_and_power() -> void:
 func _test_clear() -> void:
 	var game := _midnight()
 	_tick(game, 40)
+	if game.enemies.size() != 2:
+		_expect(false, "the queen and mannequin enter before the last reinforcement")
+		return
+	var queen := game.enemies[0]
+	var mannequin := game.enemies[1]
 	game.energy = Combat.TEAM_COST
-	_expect(game.call_team(), "team support can break the final cast")
+	_expect(game.call_team(), "team support can break the mirror cast")
 	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
-	_expect(game.state == "clear" and game.enemies.is_empty() and game.station.cleared == 5
-		and game.station.midnight and game.cash == 150,
-		"the last wave pays $30 and the $120 street bonus without another elite reward")
+	_expect(queen.hp == 0 and mannequin.hp == 0 and game.enemies.is_empty(),
+		"the first team attack defeats both the queen and the mannequin")
+	_expect(game.station.midnight and game.station.cleared == 9 and game.cash == 270,
+		"the clock waits for the last reinforcement")
+	_expect(DistrictSteps.advance(game, 10), "advance through wave 10")
+	_expect(game.state == "fight" and game.enemies.is_empty() and not game.station.midnight and game.cash == 290,
+		"midnight ends with $20 and no second elite bounty")
+	_expect(DistrictSteps.advance(game, 11), "advance through wave 11")
+	_expect(game.cash == 310, "the street bonus waits for the captain and support")
+	_expect(DistrictSteps.advance(game, 12), "advance through wave 12")
+	_expect(game.state == "clear" and game.cash == 455, "the last wave pays $25 and the $120 street bonus")
+	_tick(game, 120, Vector2.RIGHT)
+	_expect(game.stage == 8 and game.state == "rest" and game.cash == 455, "enter Dinghe with the full payout")

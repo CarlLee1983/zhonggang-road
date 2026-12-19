@@ -19,7 +19,7 @@ func _run() -> void:
 		failures += 1
 	for hz in [30, 60, 144]:
 		failures += int(not _mobile_camera(main, hz))
-		for stop in [0, 1, 4, 28]:
+		for stop in [0, 1, 4, 28] + Station.DISTRICT_STOPS:
 			failures += int(not _arena_camera(main, hz, stop))
 			failures += int(not _flank_camera(main, hz, stop))
 		failures += int(not _porter_focus(main, hz))
@@ -81,7 +81,12 @@ func _run() -> void:
 	failures += int(not _street_zoom(main, [-260, 260]))
 	failures += int(not _street_zoom(main, [100, 180, 260, 340, 420]))
 	failures += int(not _sogo_camera(main))
-	failures += int(not _long_street_camera(main))
+	failures += int(not _port_backtrack(main))
+	for hz in [30, 60, 144]:
+		for stop in [Station.SOGO_STOP, 25]:
+			failures += int(not _walk_out(main, hz, stop))
+			if Station.is_district(stop):
+				failures += int(not _guardian_exit(main, hz, stop))
 	failures += int(not await _segment_camera(main))
 
 	main.queue_free()
@@ -99,86 +104,103 @@ func _sogo_camera(main: Node) -> bool:
 	game.station = Station.new(game.stage, 0)
 	main.camera_x = 0.0
 
-	var ran_back := false
-	var peak_pan := 0.0
-	var min_speed := 345.0
-	var camera_at_clear := 0.0
-	var camera_after_clear := 0.0
-	var beyond_exit := false
-	var exit_frames := 0
-	var last_screen := 0.0
-	for tick in range(3600):
-		if not ran_back and game.station.cleared == 1 and game.hero.pos.x > 1300:
-			# The loader can fall past the next trigger. Reverse during the clear flash.
-			peak_pan = main.camera_x
-			Input.action_press("west")
+	for tick in 1200:
+		if game.station.cleared == 1 and game.hero.pos.x > 1300:
+			var peak_pan: float = main.camera_x
 			for reverse_frame in 240:
-				main._physics_process(FRAME)
+				_step_inputs(main, Vector2.LEFT, false)
 				peak_pan = maxf(peak_pan, main.camera_x)
-			Input.action_release("west")
-			ran_back = main.camera_x < 1.0 and game.station.cleared == 1 and game.enemies.is_empty()
-			if not ran_back:
-				break
+			print("SOGO 60Hz backtrack from ", peak_pan, " -> ", main.camera_x)
+			return peak_pan > 500.0 and main.camera_x < 1.0 and game.hero.pos.x == Station.START_X \
+				and game.station.cleared == 1 and game.enemies.is_empty()
 		var move := Vector2.RIGHT
 		for enemy in game.enemies:
 			var offset: Vector2 = enemy.pos - game.hero.pos
 			move.x = signf(offset.x) if absf(offset.x) > 110.0 or offset.x * game.hero.facing < -5.0 else 0.0
 			move.y = signf(offset.y) if absf(offset.y) > 18.0 else 0.0
 			break
-		var already_clear: bool = game.state == "clear"
-		_step_inputs(main, move, not already_clear)
-		if game.stage != Station.SOGO_STOP or game.state == "lost":
-			break
-		var screen: float = game.hero.pos.x - main.camera_x
-		if already_clear:
-			min_speed = minf(min_speed, (screen - last_screen) / FRAME)
-			camera_after_clear = main.camera_x
-			exit_frames += 1
-		elif game.state == "clear":
-			beyond_exit = game.hero.pos.x >= game.station.exit_x
-			camera_at_clear = main.camera_x
-		last_screen = screen
-	var camera_travel := camera_after_clear - camera_at_clear if exit_frames > 0 else 0.0
-	print("SOGO 60Hz backtrack from ", peak_pan, " camera travel after final hit=", camera_travel,
-		" min screen speed=", min_speed, " clear to exit=", (exit_frames + 1) * FRAME)
-	return ran_back and peak_pan > 500.0 and game.stage == 8 and ((exit_frames > 0 and camera_travel >= minf(24.0, 30.0 * exit_frames * FRAME)) or (beyond_exit and exit_frames == 0)) \
-		and min_speed >= 65.0 and (exit_frames + 1) * FRAME <= 2.0
+		_step_inputs(main, move, true)
+	return false
 
 
-func _long_street_camera(main: Node) -> bool:
+# Leave room to pan even if the actual guardian falls against the right wall.
+func _walk_out(main: Node, hz: int, stop: int) -> bool:
 	var game = main.game
-	var advanced := 0
-	for hz in [30, 60, 144]:
-		game.reset()
-		game.stage = 25
-		game.station = Station.new(game.stage, 0)
-		for wave in game.station.waves.size():
-			game.station.clear_wave()
-		game.state = "clear"
-		game.hero.pos.x = 2630.0
-		main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
-		var start_pan: float = main.camera_x
-		var previous: float = game.hero.pos.x - main.camera_x
-		var min_speed := 345.0
-		var furthest := 0.0
-		var frames := 0
-		Input.action_press("east")
-		for tick in range(2 * hz):
-			main._physics_process(1.0 / hz)
-			frames += 1
-			if game.stage == 26:
-				break
-			var screen: float = game.hero.pos.x - main.camera_x
-			min_speed = minf(min_speed, (screen - previous) * hz)
-			previous = screen
-			furthest = maxf(furthest, main.camera_x)
-		Input.action_release("east")
-		print("Port %d Hz: camera %0.0f -> %0.0f, min speed %0.2f px/s, exit %.3fs" % [
-			hz, start_pan, furthest, min_speed, float(frames) / hz,
-		])
-		if game.stage == 26 and furthest >= 2100.0 and min_speed >= 65.0:
-			advanced += 1
+	game.reset()
+	game.stage = stop
+	game.station = Station.new(stop)
+	for wave in game.station.waves.size():
+		game.station.clear_wave()
+	game.state = "clear"
+	game.hero.pos.x = game.station.exit_x - 550.0
+	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
+	var start_pan: float = main.camera_x
+	var limit: float = game.station.world_right - Station.VIEW_WIDTH
+	# The original port follows at 80.7%, reaching at least x=2100 of 2180.
+	var required_pan := limit - 1.0 if Station.is_district(stop) else 2100.0
+	var previous: float = game.hero.pos.x - main.camera_x
+	var travel := 0.0
+	var min_speed := 345.0
+	for tick in 2 * hz:
+		var before: float = game.hero.pos.x
+		_step_inputs(main, Vector2.RIGHT, false, 1.0 / hz)
+		if game.stage != stop:
+			print("Walk out %d at %d Hz: travel %.2f, min speed %.2f px/s, exit %.3fs" % [
+				stop, hz, travel, min_speed, float(tick + 1) / hz])
+			return game.stage == Station.Route.next_stage(stop) and tick > 0 and min_speed >= 65.0 \
+				and travel >= minf(24.0, 30.0 * tick / hz) and start_pan + travel >= required_pan
+		if game.hero.pos.x <= before:
+			return false
+		var screen: float = game.hero.pos.x - main.camera_x
+		min_speed = minf(min_speed, (screen - previous) * hz)
+		previous = screen
+		travel = main.camera_x - start_pan
+	return false
 
+
+# A KO at the exit can leave the hero pinned to the map edge until the fall ends.
+func _guardian_exit(main: Node, hz: int, stop: int) -> bool:
+	var game = main.game
+	game.reset()
+	game.stage = stop
+	game.station = Station.new(stop)
+	game.station.cleared = game.station.waves.size() - 1
+	game.hero.pos.x = game.station.waves.back().at - 100.0
+	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
+	var dt := 1.0 / hz
+	for tick in hz:
+		_step_inputs(main, Vector2.RIGHT, false, dt)
+		if game.station.active:
+			break
+	if not game.station.arena_locked or game.enemies.is_empty() or game.enemies[0].district != stop:
+		return false
+	var guardian = game.enemies[0]
+	guardian.hp = 1
+	game.hero.pos.x = game.station.exit_x
+	guardian.pos = game.hero.pos + Vector2(80, 0)
+	_step_inputs(main, Vector2.RIGHT, true, dt)
+	if guardian.pose != "defeated":
+		return false
+	# SOGO's reserve must arrive before settlement. Keep the original fall timer.
+	for tick in hz:
+		if game.state == "clear":
+			break
+		game.enemies.clear()
+		_step_inputs(main, Vector2.ZERO, false, dt)
+	if game.state != "clear" or game.hero.pos.x < game.station.exit_x or game.station.porter_fall <= 0:
+		return false
+	var remaining: float = game.station.porter_fall
+	for tick in 2 * hz:
+		_step_inputs(main, Vector2.RIGHT, false, dt)
+		if game.stage != stop:
+			var elapsed := (tick + 1) * dt
+			print("Guardian exit %d at %d Hz: remaining %.3fs, exit %.3fs" % [stop, hz, remaining, elapsed])
+			return game.stage == Station.Route.next_stage(stop) and absf(elapsed - remaining) <= dt
+	return false
+
+
+func _port_backtrack(main: Node) -> bool:
+	var game = main.game
 	game.reset()
 	game.stage = 25
 	game.station = Station.new(game.stage, 0)
@@ -190,7 +212,7 @@ func _long_street_camera(main: Node) -> bool:
 		main._physics_process(FRAME)
 	Input.action_release("west")
 	print("Port backtrack: camera %.2f, x %.0f, cleared %d" % [main.camera_x, game.hero.pos.x, game.station.cleared])
-	return advanced == 3 and main.camera_x < 1.0 and game.hero.pos.x == 300.0 \
+	return main.camera_x < 1.0 and game.hero.pos.x == 300.0 \
 		and game.station.cleared == 1 and game.enemies.is_empty()
 
 
@@ -244,8 +266,8 @@ func _arena_camera(main: Node, hz: int, stop: int) -> bool:
 	var game = main.game
 	game.stage = stop
 	game.station = Station.new(stop)
-	game.station.cleared = 10
-	game.hero.pos.x = game.station.waves[10].at - 350.0
+	game.station.cleared = game.station.waves.size() - 2
+	game.hero.pos.x = game.station.waves[game.station.cleared].at - 350.0
 	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
 	var dt := 1.0 / hz
 	var steady := true
