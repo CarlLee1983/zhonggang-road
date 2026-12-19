@@ -90,6 +90,8 @@ func _run() -> void:
 			for pose in [["warn", 0.75], ["active", 0.34], ["recover", 0.38]]:
 				_pose(pose[0], pose[1])
 				var frame := await _capture()
+				if stage == 3 and move == "tornado":
+					await _check_market_tornado(frame, pose[0])
 				var fingerprint := hash(frame.get_data())
 				_expect(fingerprint != last, "%s changes in %s" % [move, pose[0]])
 				last = fingerprint
@@ -159,6 +161,29 @@ func _check_floor(move: String) -> void:
 				_expect(front.has_area() and card.get_used_rect().size.x >= 20,
 					"card %d remains visible over its moving hit area" % (index + 1))
 	_chief.visible = true
+
+
+func _check_market_tornado(frame: Image, phase: String) -> void:
+	# Include the chief and effects. A floor-only capture misses rings drawn over the boots.
+	var feet := Vector2i(_boss.pos)
+	var pavement := Rect2i(feet + Vector2i(-140, 8), Vector2i(280, 36))
+	var tint := frame.get_pixel(0, 0).a
+	_expect(_mean_opacity(frame, pavement) < tint + 0.01,
+		"market tornado leaves pavement clear during " + phase)
+
+	# Isolate the wind from the fighter and screen tint. A charge spark alone is too narrow.
+	_floor.visible = false
+	_chief.visible = false
+	var effects := await _capture()
+	_floor.visible = true
+	_chief.visible = true
+	var torso := Rect2i(feet - Vector2i(180, 145), Vector2i(360, 115))
+	var width := effects.get_region(torso).get_used_rect().size.x
+	if phase == "recover":
+		_expect(width < 100, "market tornado wind clears on recovery")
+	else:
+		_expect(width > (110 if phase == "warn" else 200),
+			"market tornado wind wraps the fighter during " + phase)
 
 
 func _uniform_tint(frame: Image) -> bool:

@@ -172,10 +172,8 @@ static func _strike_ink(canvas: CanvasItem, battle: MarketBoss, feet: Vector2, t
 				var dust_frame := 12 + mini(1, floori(progress * 2.0))
 				BossVfx.draw(canvas, BossVfx.MARKET, feet + Vector2(-facing * 20.0, -8.0), dust_frame, facing)
 			"tornado":
-				var ring_dir := facing if int(battle.time * 8.0) % 2 == 0 else -facing
-				BossVfx.draw(canvas, BossVfx.MARKET_HEAVY, feet - Vector2(0, 8.0), 6, ring_dir,
-					0.0, Vector2.ONE, Color(1.0, 1.0, 1.0, 0.35 + 0.55 * progress))
-				BossVfx.draw(canvas, BossVfx.MARKET_HEAVY, feet - Vector2(0, 64.0), 7, -ring_dir,
+				var wind_dir := -facing if int(battle.time * 8.0) % 2 == 0 else facing
+				BossVfx.draw(canvas, BossVfx.MARKET_HEAVY, feet - Vector2(0, 64.0), 7, wind_dir,
 					0.0, Vector2(0.9, 0.9), Color(1.0, 1.0, 1.0, 0.30 + 0.55 * progress))
 		return
 	if battle.phase != "active":
@@ -215,10 +213,7 @@ static func _strike_ink(canvas: CanvasItem, battle: MarketBoss, feet: Vector2, t
 			BossVfx.draw(canvas, BossVfx.MARKET_HEAVY, shoe + Vector2(6.0 * facing, -4.0), cone_frame, facing)
 		"tornado":
 			var spin_phase := int(battle.time * 14.0)
-			var ground_dir := facing if spin_phase % 2 == 0 else -facing
 			var fade := 1.0 - smoothstep(0.88, 1.0, progress)
-			BossVfx.draw(canvas, BossVfx.MARKET_HEAVY, feet - Vector2(0, 6.0), 6, ground_dir,
-				0.0, Vector2(1.18 + 0.14 * sin(battle.time * 18.0), 1.05), Color(1.0, 1.0, 1.0, fade))
 			var frames := [7, 4, 5, 4]
 			for layer in 4:
 				var layer_dir := facing if (layer + spin_phase) % 2 == 0 else -facing
