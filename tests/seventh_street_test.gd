@@ -1,5 +1,6 @@
 extends SceneTree
 
+const DistrictSteps = preload("res://tests/district_test_steps.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const FRAME := 1.0 / 60.0
@@ -20,7 +21,8 @@ func _wave(number: int) -> Combat:
 	var game := Combat.new()
 	game.stage = 10
 	game.station = Station.new(10, 0)
-	game.station.cleared = number - 1
+	_expect(DistrictSteps.advance(game, number - 1), "advance through wave %d" % (number - 1))
+	_expect(game.cash == (145 if number == 5 else 245), "opening earnings before wave %d" % number)
 	game.hero.pos.x = game.station.waves[number - 1].at
 	_tick(game, 1, Vector2.RIGHT)
 	return game
@@ -53,7 +55,7 @@ func _test_pounce() -> void:
 
 func _test_handbag() -> void:
 	for offset: Vector2 in [Vector2(120, 0), Vector2(121, 0), Vector2(108, 43)]:
-		var game := _wave(6)
+		var game := _wave(9)
 		var madam := game.enemies[0]
 		for frame in 240:
 			if madam.pose == "warn":
@@ -73,7 +75,7 @@ func _test_handbag() -> void:
 
 
 func _test_guard() -> void:
-	var game := _wave(6)
+	var game := _wave(9)
 	_tick(game, 80)
 	var guard := game.enemies[1]
 	guard.pos = game.hero.pos + Vector2(80, 0)
@@ -90,7 +92,7 @@ func _test_guard() -> void:
 
 func _test_phone() -> void:
 	for ultimate in [false, true]:
-		var game := _wave(6)
+		var game := _wave(9)
 		_tick(game, 85)
 		var madam := game.enemies[0]
 		if ultimate:
@@ -103,7 +105,7 @@ func _test_phone() -> void:
 			madam.pos = game.hero.pos + Vector2(70, 0)
 			madam.hp = 1
 			game.step(FRAME, Vector2.ZERO, false, true, false)
-		_expect(madam.hp == 0 and game.cash == 50, "either defeat pays the elite bounty once")
+		_expect(madam.hp == 0 and game.cash == 295, "either defeat pays the elite bounty once")
 		_tick(game, 95)
 		_expect(game.station.phone_phase == "" and game.state == "fight",
 			"defeating the madam early preserves the next arrival")
@@ -115,20 +117,27 @@ func _test_phone() -> void:
 		_tick(game, 50, Vector2.RIGHT)
 		_expect(game.stage == 10 and game.station.phone_phase == "call", "she calls the port before departure")
 		_tick(game, 120)
-		_expect(game.state == "clear" and game.cash == 230 and game.station.phone_phase == "",
-			"the scene ends and pays the full $60 wave and $120 street rewards")
+		_expect(game.state == "fight" and game.station.cleared == 9 and game.cash == 320
+			and game.station.phone_phase == "" and game.station.phone_pos == Vector2.ZERO,
+			"the scene ends and pays $25 without closing the street")
+		_expect(DistrictSteps.advance(game, 12), "advance through wave 12")
+		_expect(game.cash == 395, "no street bonus before the boutique boss")
+		_expect(DistrictSteps.advance(game, 13), "advance through wave 13")
+		_expect(game.state == "clear" and game.cash == 533, "the finale pays $18 plus $120 once")
 		_tick(game, 160, Vector2.RIGHT)
-		_expect(game.stage == 11, "the route opens to Top City")
+		_expect(game.stage == 11 and game.state == "rest" and game.cash == 533, "the route opens to Top City")
 
 
 func _test_retry() -> void:
-	var game := _wave(6)
+	var game := _wave(9)
 	_tick(game, 85)
-	game.energy = Combat.TEAM_COST
-	game.call_team()
-	game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
+	for hit in 2:
+		game.energy = Combat.TEAM_COST
+		_expect(game.call_team(), "team attacks the madam")
+		game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false)
+	_expect(game.cash == 295 and game.station.phone_pos != Vector2.ZERO, "the bounty precedes the call")
 	game.hero.hp = 0
 	_tick(game, 1)
 	game.retry_checkpoint()
-	_expect(game.station.cleared == 0 and game.cash == 0 and game.station.phone_pos == Vector2.ZERO,
+	_expect(game.station.cleared == 6 and game.cash == 195 and game.station.phone_pos == Vector2.ZERO,
 		"a retry after the bounty clears the pending phone scene and rewinds the wallet")
