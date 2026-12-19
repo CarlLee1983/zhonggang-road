@@ -26,12 +26,12 @@ func _tick(game: Combat, frames: int, move := Vector2.ZERO) -> void:
 		game.step(FRAME, move, false, false, false)
 
 
-func _last_wave(stage: int) -> Combat:
+func _wave(stage: int, number: int) -> Combat:
 	var game := Combat.new()
 	game.stage = stage
 	game.station = Station.new(stage)
-	game.station.cleared = game.station.waves.size() - 1
-	game.hero.pos.x = game.station.waves.back().at
+	game.station.cleared = number - 1
+	game.hero.pos.x = game.station.waves[number - 1].at
 	_tick(game, 1, Vector2.RIGHT)
 	return game
 
@@ -43,7 +43,7 @@ func _team(game: Combat) -> void:
 
 
 func _test_ticket() -> bool:
-	var game := _last_wave(13)
+	var game := _wave(13, 10)
 	_tick(game, 75)
 	_team(game)
 	_tick(game, 150)
@@ -53,7 +53,7 @@ func _test_ticket() -> bool:
 	_tick(game, 70)
 	_expect(game.station.ticket_time > 0 and not game.has_ticket, "the handoff must finish first")
 	_tick(game, 120)
-	_expect(game.state == "clear" and game.has_ticket, "clearing platform zero awards the ticket")
+	_expect(game.state == "fight" and game.station.cleared == 10 and game.has_ticket, "the ticket arrives before the conductor")
 	game.reset()
 	_expect(not game.has_ticket, "new run starts without the ticket")
 	return true
@@ -66,7 +66,7 @@ func _test_hospital() -> bool:
 		for wave in waves:
 			count += wave.foes.size() + int(wave.has("rear"))
 		_expect(waves.size() == 6 and count == 14, "hospital keeps six waves and fourteen arrivals")
-	var game := _last_wave(16)
+	var game := _wave(16, 6)
 	_expect(game.enemies[0].elite and game.enemies[0].kind == Station.KIOSK_KIND, "the kiosk replaces the last elite")
 	return true
 
@@ -79,7 +79,7 @@ func _test_attacks() -> bool:
 
 
 func _check_moves(stage: int, moves: Array, dodge: bool) -> void:
-	var game := _last_wave(stage)
+	var game := _wave(stage, 1 if stage == Route.BRIDGE_STAGE else 6)
 	var foe := game.enemies[0]
 	for move in moves:
 		for frame in 300:
@@ -96,7 +96,7 @@ func _check_moves(stage: int, moves: Array, dodge: bool) -> void:
 
 
 func _test_bridge() -> bool:
-	var game := _last_wave(Route.BRIDGE_STAGE)
+	var game := _wave(Route.BRIDGE_STAGE, 1)
 	_expect(Station.is_street(game.stage) and game.station.waves.size() == 1 and game.enemies.size() == 1,
 		"bridge is a solo encounter")
 	_expect(game.enemies[0].kind == Station.GHOST_KIND, "the student waits at the bridge")
@@ -105,7 +105,7 @@ func _test_bridge() -> bool:
 
 func _test_ceasefire() -> bool:
 	for attack in ["kick", "power", "team", "ultimate"]:
-		var game := _last_wave(Route.BRIDGE_STAGE)
+		var game := _wave(Route.BRIDGE_STAGE, 1)
 		var ghost := game.enemies[0]
 		ghost.pos = game.hero.pos + Vector2(65, 0)
 		var controls := Combat.Controls.new()
@@ -142,7 +142,7 @@ func _test_ceasefire() -> bool:
 func _test_answers() -> bool:
 	for ticket in [true, false]:
 		for ask in [true, false]:
-			var game := _last_wave(Route.BRIDGE_STAGE)
+			var game := _wave(Route.BRIDGE_STAGE, 1)
 			game.has_ticket = ticket
 			game.answer_ghost(true)
 			_expect(game.state == "fight" and not game.has_photo, "cannot skip the fight")

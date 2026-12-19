@@ -130,6 +130,14 @@ func _check_hud(stage: int) -> void:
 		_expect(survivor.get_data() == plain.get_data(), "a lone reserve does not inherit the leader's title")
 	if stage in [10, 22]:
 		await _check_contact(foe, "cone" if stage == 10 else "bin")
+	if stage == Station.CHAOMA_STOP:
+		game.enemies.clear()
+		street.ticket_time = 1.55
+		_expect(scene._old_city_notice().contains("單程車票"), "show the ticket during the driver's handoff")
+		street.ticket_time = 0.0
+		game.has_ticket = true
+		game.state = "clear"
+		_expect(scene._old_city_notice().is_empty(), "do not repeat the handoff when the conductor falls")
 
 
 func _check_contact(foe: Combat.Fighter, fixture: String) -> void:

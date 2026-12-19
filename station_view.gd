@@ -792,6 +792,15 @@ func draw_port(canvas: CanvasItem, progress: Station, left: float) -> void:
 			PortView.draw(canvas, PortView.EXTRAS, clue, feet, 1)
 
 
+# Screen coordinates. Keep the original side even if the hero crosses the coach.
+func ticket_driver_x(coach_x: float, hero_x: float) -> float:
+	if _ticket_side == 0:
+		_ticket_side = 1 if hero_x < coach_x else -1
+	var anchor := maxf(coach_x, hero_x) if _ticket_side > 0 else minf(coach_x, hero_x)
+	# Leave room for the outstretched ticket (123 px) and the street zoom.
+	return clampf(anchor + 185.0 * _ticket_side, 150.0, Station.VIEW_WIDTH - 150.0)
+
+
 func draw_coach(canvas: CanvasItem, progress: Station, left: float, hero_x: float) -> void:
 	if progress.coach_time < 0.0:
 		return
@@ -805,9 +814,7 @@ func draw_coach(canvas: CanvasItem, progress: Station, left: float, hero_x: floa
 	OldCityView.ChaomaView.draw(canvas, feet, 1, 1, frame)
 	# Let the knockdown finish before the driver reappears by the door.
 	if progress.ticket_time >= OldCityView.DEFEAT_TIME and progress.active:
-		if _ticket_side == 0:
-			_ticket_side = 1 if hero_x < stop_x else -1
-		var driver := feet + Vector2(185 * _ticket_side, 45)
+		var driver := Vector2(ticket_driver_x(feet.x, hero_x - left), feet.y + 45)
 		var facing := -_ticket_side
 		var pose := 3 if progress.ticket_time < 1.55 else 5
 		OldCityView.ChaomaView.draw(canvas, driver, facing, 0, pose)

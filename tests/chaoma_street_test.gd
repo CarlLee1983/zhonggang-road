@@ -1,8 +1,10 @@
 extends SceneTree
 
+const DistrictSteps = preload("res://tests/district_test_steps.gd")
 const Combat = preload("res://combat.gd")
 const OldCityView = preload("res://old_city_view.gd")
 const Station = preload("res://station.gd")
+const StationView = preload("res://station_view.gd")
 const FRAME := 1.0 / 60.0
 var failures := 0
 
@@ -23,10 +25,12 @@ func _expect(condition: bool, message: String) -> void:
 
 func _test_platform() -> bool:
 	for roll in 8:
-		var wave: Dictionary = Station.new(13, roll).waves.back()
+		var waves := Station.new(13, roll).waves
+		var wave: Dictionary = waves[9]
 		var driver: Array = wave.foes.back()
-		_expect(wave.landmark == "第零月台" and driver.size() > 5 and driver[5] == "ghost_driver"
-			and driver[4], "the last arrival is the elite ghost driver at platform zero")
+		_expect(wave.landmark == "聯排月台" and wave.coach and wave.foes.size() == 3 and driver.size() > 5 and driver[5] == "ghost_driver"
+			and driver[4], "the third arrival at the coach is the elite ghost driver")
+		_expect(waves.back().landmark == "第零月台" and waves.back().guardian, "the conductor guards platform zero")
 	return true
 
 
@@ -39,8 +43,9 @@ func _platform() -> Combat:
 	var game := Combat.new()
 	game.stage = 13
 	game.station = Station.new(13)
-	game.station.cleared = 5
-	game.hero.pos.x = game.station.waves.back().at
+	_expect(DistrictSteps.advance(game, 9), "advance through wave 9")
+	_expect(game.cash == 249, "nine waves precede the coach")
+	game.hero.pos.x = game.station.waves[9].at
 	_tick(game, 1, Vector2.RIGHT)
 	_tick(game, 75)
 	return game
@@ -69,16 +74,22 @@ func _test_handoff() -> bool:
 	_tick(game, 150)
 	var driver := game.enemies[0]
 	_team_attack(game)
-	_expect(driver.hp == 38 and game.cash == 0 and game.station.ticket_time == 0.0,
+	_expect(driver.hp == 38 and game.cash == 249 and game.station.ticket_time == 0.0,
 		"the driver survives one team attack without paying the bounty or handing over the ticket")
 	_team_attack(game)
 	_tick(game, 70, Vector2.RIGHT)
-	_expect(game.stage == 13 and game.station.ticket_time > 1.0 and game.cash == 50,
+	_expect(game.stage == 13 and game.station.ticket_time > 1.0 and game.cash == 299,
 		"the ticket stays visible before departure, including after a finishing special")
 	_tick(game, 120)
-	_expect(game.state == "clear" and game.cash == 230, "wave, elite and street each pay once")
+	_expect(game.state == "fight" and game.station.cleared == 10 and game.cash == 322 and game.has_ticket
+		and game.station.ticket_time == 0.0 and game.station.coach_x == 0.0,
+		"the ticket and $23 settle before the coach leaves")
+	_expect(DistrictSteps.advance(game, 13), "advance through wave 13")
+	_expect(game.cash == 391 and game.has_ticket, "the ticket survives to platform zero without another bounty")
+	_expect(DistrictSteps.advance(game, 14), "advance through wave 14")
+	_expect(game.state == "clear" and game.cash == 533, "the conductor pays $22 and $120 once")
 	_tick(game, 180, Vector2.RIGHT)
-	_expect(game.stage == 14, "the route continues to the interchange")
+	_expect(game.stage == 14 and game.state == "rest" and game.cash == 533 and game.has_ticket, "the route continues to the interchange")
 	return true
 
 
@@ -117,13 +128,13 @@ func _test_early_defeat() -> bool:
 		driver.pos = game.hero.pos + Vector2(70, 0)
 		game.step(FRAME, Vector2.RIGHT, false, true, false)
 		_tick(game, 10)
-		_expect(driver.hp == 0 and game.cash == 50 and game.station.ticket_time == 0.0,
+		_expect(driver.hp == 0 and game.cash == 299 and game.station.ticket_time == 0.0,
 			"the driver bounty pays immediately but the ticket waits for the other foe")
 		if retry:
 			game.hero.hp = 0
 			_tick(game, 1)
 			game.retry_checkpoint()
-			_expect(game.station.cleared == 0 and game.station.coach_time < 0 and game.cash == 0,
+			_expect(game.station.cleared == 7 and game.station.coach_time < 0 and game.cash == 203 and not game.has_ticket,
 				"retry removes the coach and rolls back the bounty")
 		else:
 			_team_attack(game)
@@ -133,15 +144,33 @@ func _test_early_defeat() -> bool:
 
 
 func _test_parking() -> bool:
-	for left in [1600.0, 1864.0, 2180.0]:
+	var view := StationView.new()
+	for side: int in [1, -1]:
+		view.reset()
+		var previous := view.ticket_driver_x(640.0 + 185.0 * side, 640.0)
+		_expect(previous == 640.0 + 370.0 * side, "the driver starts beside the parked coach")
+		for step in range(-180, 1901, 5):
+			var coach_x: float = 640.0 - step * side
+			var driver := view.ticket_driver_x(coach_x, 640.0)
+			_expect(driver >= 150.0 and driver <= Station.VIEW_WIDTH - 150.0
+				and (driver - 640.0) * side >= 185.0 and absf(driver - previous) <= 5.0,
+				"the driver stays visible on the same side when crossing the coach at %s" % coach_x)
+			previous = driver
+		_expect(view.ticket_driver_x(640.0 + 1900.0 * side, 640.0) == (1130.0 if side > 0 else 150.0),
+			"the driver can hand over the ticket far from the coach")
+	for offset in [1200.0, 936.0, 620.0]:
 		var station := Station.new(13)
-		station.cleared = 5
-		station.arrive(2800, left)
+		station.cleared = 9
+		var trigger: float = station.waves[9].at
+		var left: float = trigger - offset
+		_expect(station.arrive(trigger, left), "the coach arrives at its platform")
 		var parked := station.coach_x
 		_expect(parked - left >= 260 and parked - left <= 1020,
 			"the whole coach fits inside the captured arena at %s" % left)
+		station.tick(FRAME, trigger, trigger + 100.0)
+		_expect(not station.arena_locked and station.coach_x == parked, "the coach stays parked as the camera tracks")
 		station.clear_wave()
-		_expect(station.coach_x == parked, "the coach stays parked when camera tracking resumes")
+		_expect(station.coach_x == 0.0, "the parked coach leaves before the next wave")
 	return true
 
 

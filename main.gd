@@ -2715,7 +2715,7 @@ func _old_city_notice() -> String:
 		"badge": return "少爺掉了倉庫識別證！"
 		"flee": return "少爺：爸！等等我！"
 		"pickup": return Route.STOPS[game.stage].clear_line
-	if game.stage == Station.CHAOMA_STOP and (game.state == "clear" or game.station.ticket_time > 0.0):
+	if game.stage == Station.CHAOMA_STOP and game.station.ticket_time > 0.0:
 		return Route.STOPS[Station.CHAOMA_STOP].clear_line
 	if game.station.phone_phase == "call":
 		return "喂？港口那批貨，今晚就走。"
