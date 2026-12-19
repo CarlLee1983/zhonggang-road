@@ -35,6 +35,7 @@ func _run() -> void:
 	root.add_child(_viewport)
 	_viewport.add_child(_canvas)
 	_canvas.draw.connect(_draw_scenery)
+	await _check_sidewalks()
 	await _check_station_route()
 	await _check_segmented_route(1)
 	await _check_segmented_route(4)
@@ -183,12 +184,12 @@ func _street_frame(scene: Node) -> Image:
 
 
 # Opaque samples from approved 1x cels relative to the feet on the sidewalk.
-func _walker_x(image: Image, samples: Array, direction: int) -> int:
+func _walker_x(image: Image, samples: Array, direction: int, feet := 431) -> int:
 	for x in range(30, VIEW.x - 30):
 		var matches := true
 		for sample in samples:
 			var dx: int = sample[0] if direction > 0 else -1 - sample[0]
-			var pixel := image.get_pixel(x + dx, 431 + sample[1])
+			var pixel := image.get_pixel(x + dx, feet + sample[1])
 			var expected := Color(sample[2])
 			if abs(pixel.r8 - expected.r8) + abs(pixel.g8 - expected.g8) + abs(pixel.b8 - expected.b8) > 22:
 				matches = false
@@ -196,6 +197,48 @@ func _walker_x(image: Image, samples: Array, direction: int) -> int:
 		if matches:
 			return x
 	return -1
+
+
+func _check_sidewalks() -> void:
+	var game := Combat.new()
+	for stop in [0, 1, 4, 28]:
+		_stage = stop
+		_street.reset()
+		game.stage = stop
+		game._load_encounter()
+		var feet: int = {0: 431, 1: 445, 4: 431, 28: 510}[stop]
+		var phone := [[2, -92, "5e3e49"], [0, -70, "e2a82a"],
+				[-5, -14, "424974"], [-4, -4, "e7d2b9"]]
+		_sidewalk_ticks(game, 85)
+		_expect(_walker_x(await _image(), phone, 1, feet) > 600, "%d commuter checks her phone" % stop)
+		game.station.active = true
+		_sidewalk_ticks(game, 240)
+		var empty := await _image()
+		_sidewalk_ticks(game, 120)
+		_expect(empty.get_data() == (await _image()).get_data(), "%d waits out reinforcements" % stop)
+		game.station.active = false
+		game.station.cleared = 1
+		_sidewalk_ticks(game, 105)
+		var returned := await _image()
+		_expect(_walker_x(returned, phone, -1, feet) > 1230, "%d commuter returns after clear" % stop)
+		# Keep the panorama clock fixed and sample the lane ahead of the commuter.
+		var lane := Rect2i(940, feet - 45, 260, 54)
+		var background := empty.get_region(lane).get_data()
+		var stride := returned.get_region(lane).get_data()
+		_sidewalk_ticks(game, 6)
+		var next := (await _image()).get_region(lane).get_data()
+		_expect(stride != background and next != background and stride != next,
+				"%d a running animal crosses after the first wave" % stop)
+		game.station.active = true
+		_sidewalk_ticks(game, 1)
+		_expect((await _image()).get_region(lane).get_data() == background,
+				"%d the animal takes cover at the next encounter" % stop)
+	_street.reset()
+
+
+func _sidewalk_ticks(game: Combat, ticks: int) -> void:
+	for tick in ticks:
+		_street.update_station(game, _left, 1.0 / 60.0)
 
 
 func _check_station_route() -> void:

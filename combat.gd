@@ -2337,7 +2337,7 @@ func _try_arrival(spawn: Array, anchor: Vector2, rear: bool) -> bool:
 	if rear:
 		side = -1 if station.rear_from_left(hero.pos.x) else 1
 	var ranged: bool = spawn.size() > 3 and spawn[3] in ["loader", "pearl"]
-	var minimum := station.rear_clearance() if rear else (600.0 if ranged else FRONT_CLEARANCE)
+	var minimum := Station.REAR_CLEARANCE if rear else (600.0 if ranged else FRONT_CLEARANCE)
 	var preferred := 550.0 if rear else absf(anchor.x - hero.pos.x)
 	# If only the other side supports a ranged opening, take it first.
 	if ranged and not _wall_active and (station.enemy_right - hero.pos.x if side > 0 else hero.pos.x - station.enemy_left) < minimum:

@@ -64,6 +64,7 @@ const BOX_INTERVAL := 0.23
 const ELITE_ENTRY := 0.7
 const ENEMY_LIMIT := 2
 const REAR_NOTICE := 1.0
+const REAR_CLEARANCE := 450.0
 const PULSE_RADII := Vector2(188.0, 90.0)
 const STALL_REACH := 120.0
 const STALL_LANE := 45.0
@@ -80,7 +81,7 @@ const MELEE_WARN := 0.4
 
 # A wave owns one landmark and its front arrivals.
 const WAVES := [
-	{"at": 760.0, "landmark": "舊站出口", "foes": [
+	{"at": 760.0, "surface": "tile", "landmark": "舊站出口", "foes": [
 		[Vector2(1080, 580), 58, 1],
 	]},
 	{"at": 1700.0, "landmark": "站前廣場", "intro": "暴走行李車", "foes": [
@@ -91,29 +92,29 @@ const WAVES := [
 		[Vector2(3100, 640), 68, 2], [Vector2(3100, 575), 56, 1, "melee", false, "tourist"],
 		[Vector2(3310, 605), 48, 1],
 	]},
-	{"at": 3850.0, "landmark": "站前路口", "foes": [
+	{"at": 3850.0, "surface": "asphalt", "landmark": "站前路口", "foes": [
 		[Vector2(4200, 600), 66, 1, "dash", false, "commuter"],
 		[Vector2(4410, 660), 56, 1], [Vector2(4410, 540), 62, 1, "dash", false, "commuter"],
 	]},
 	{"at": 4950.0, "landmark": "接送區", "foes": [
 		[Vector2(5300, 571), 62, 1, "dash", false, "commuter"], [Vector2(5300, 642), 68, 2],
 	], "rear": [[Vector2(0, 560), 50, 1], [Vector2(0, 640), 50, 1]]},
-	{"at": 6050.0, "landmark": "商店騎樓", "foes": [
+	{"at": 6050.0, "surface": "tile", "landmark": "商店騎樓", "foes": [
 		[Vector2(6400, 565), 70, 2, "heavy", false, "shield"], [Vector2(6400, 635), 70, 2, "heavy", false, "shield"],
 		[Vector2(6700, 600), 76, LOADER_KIND, "loader"],
 	]},
-	{"at": 7150.0, "landmark": "公車站", "foes": [
+	{"at": 7150.0, "surface": "asphalt", "landmark": "公車站", "foes": [
 		[Vector2(7500, 640), 62, 1], [Vector2(7500, 577), 66, 1, "dash", false, "commuter"],
 		[Vector2(7700, 600), 68, 2],
 	], "rear": [[Vector2(0, 560), 52, 1], [Vector2(0, 640), 52, 1]]},
-	{"at": 8250.0, "landmark": "地下道", "foes": [
+	{"at": 8250.0, "surface": "tunnel", "landmark": "地下道", "foes": [
 		[Vector2(8600, 580), 68, 2, "heavy"], [Vector2(8800, 620), 54, 1],
 	], "rear": [[Vector2(0, 580), 56, 1, "dash"], [Vector2(0, 620), 56, 1, "dash"]]},
-	{"at": 9350.0, "landmark": "候車亭", "foes": [
+	{"at": 9350.0, "surface": "asphalt", "landmark": "候車亭", "foes": [
 		[Vector2(9700, 650), 108, 1, "dash", true, "driver"], [Vector2(9700, 600), 96, CART_KIND],
 		[Vector2(9910, 560), 58, 2],
 	]},
-	{"at": 10450.0, "landmark": "行李寄放區", "cargo": "box", "foes": [
+	{"at": 10450.0, "surface": "tile", "landmark": "行李寄放區", "cargo": "box", "foes": [
 		[Vector2(10800, 600), 82, 2, "heavy"], [Vector2(11000, 565), 74, 2, "heavy"],
 		[Vector2(11000, 635), 56, 1],
 	]},
@@ -134,7 +135,7 @@ const SEGMENT_NAMES := {
 }
 
 const PLAZA_WAVES := [
-	{"at": 760.0, "landmark": "商場騎樓", "intro": "霓虹音箱機", "foes": [
+	{"at": 760.0, "surface": "tile", "landmark": "商場騎樓", "intro": "霓虹音箱機", "foes": [
 		[Vector2(1110, 600), 140, SPEAKER_KIND, "pulse"],
 	]},
 	{"at": 1700.0, "landmark": "電玩入口", "cargo": "box", "foes": [
@@ -146,7 +147,7 @@ const PLAZA_WAVES := [
 		[Vector2(3100, 565), 85, 2, "dash"], [Vector2(3100, 635), 74, 2, "heavy"],
 		[Vector2(3300, 600), 58, 1, "melee"],
 	]},
-	{"at": 3850.0, "landmark": "商場側門", "roll_bit": 2, "foes": [
+	{"at": 3850.0, "surface": "asphalt", "landmark": "商場側門", "roll_bit": 2, "foes": [
 		[Vector2(4200, 565), 74, 2, "heavy"], [Vector2(4200, 635), 67, 2, "melee"],
 	], "alternates": [
 		[Vector2(4410, 600), 58, 1, "melee"], [Vector2(4410, 600), 62, 1, "dash"],
@@ -159,7 +160,7 @@ const PLAZA_WAVES := [
 		[Vector2(6400, 565), 58, 1, "melee"], [Vector2(6400, 635), 62, 1, "dash"],
 		[Vector2(6600, 600), 58, 1, "melee"],
 	]},
-	{"at": 7150.0, "landmark": "騎樓", "foes": [
+	{"at": 7150.0, "surface": "tile", "landmark": "騎樓", "foes": [
 		[Vector2(7500, 600), 62, 1, "dash"], [Vector2(7500, 535), 85, 2, "dash"],
 		[Vector2(7700, 665), 58, 1, "melee"],
 	]},
@@ -167,12 +168,12 @@ const PLAZA_WAVES := [
 		[Vector2(8600, 565), 74, 2, "heavy"], [Vector2(8600, 635), 67, 2, "melee"],
 		[Vector2(8800, 600), 58, 1, "melee"], [Vector2(8900, 535), 62, 1, "dash"],
 	]},
-	{"at": 9350.0, "landmark": "天橋下", "roll_bit": 0, "foes": [
+	{"at": 9350.0, "surface": "tunnel", "landmark": "天橋下", "roll_bit": 0, "foes": [
 		[Vector2(9700, 600), 88, SPEAKER_KIND, "pulse"], [Vector2(9700, 535), 58, 1, "melee"],
 	], "rear": [
 		[Vector2(0, 565), 62, 1, "dash"], [Vector2(0, 635), 58, 1, "melee"],
 	]},
-	{"at": 10450.0, "landmark": "橋頭", "foes": [
+	{"at": 10450.0, "surface": "tile", "landmark": "橋頭", "foes": [
 		[Vector2(10800, 565), 58, 1, "melee"], [Vector2(10800, 635), 74, 2, "heavy"],
 		[Vector2(11000, 600), 58, 1, "melee"],
 	]},
@@ -188,7 +189,7 @@ const PLAZA_WAVES := [
 ]
 
 const NIGHT_WAVES := [
-	{"at": 760.0, "landmark": "夜市招牌", "intro": "末班蚵仔煎", "foes": [
+	{"at": 760.0, "surface": "asphalt", "landmark": "夜市招牌", "intro": "末班蚵仔煎", "foes": [
 		[Vector2(1110, 600), 140, STALL_KIND, "stall"],
 	]},
 	{"at": 1700.0, "landmark": "燈籠巷", "foes": [
@@ -196,11 +197,11 @@ const NIGHT_WAVES := [
 	], "rear": [
 		[Vector2(0, 565), 81, 1, "dash"], [Vector2(0, 635), 87, 2, "melee"],
 	]},
-	{"at": 2750.0, "landmark": "燈籠廣場", "foes": [
+	{"at": 2750.0, "surface": "tile", "landmark": "燈籠廣場", "foes": [
 		[Vector2(3100, 565), 82, 2, "heavy", false, "chef"], [Vector2(3100, 635), 72, 1, "mummy", false, "ghost"],
 		[Vector2(3300, 600), 58, 1, "melee"],
 	]},
-	{"at": 3850.0, "landmark": "叫號攤區", "roll_bit": 2, "foes": [
+	{"at": 3850.0, "surface": "asphalt", "landmark": "叫號攤區", "roll_bit": 2, "foes": [
 		[Vector2(4200, 565), 58, 1, "melee"], [Vector2(4200, 635), 58, 1, "melee"],
 	], "alternates": [
 		[Vector2(4410, 600), 67, 2, "melee"], [Vector2(4410, 600), 62, 1, "dash"],
@@ -213,17 +214,17 @@ const NIGHT_WAVES := [
 		[Vector2(6400, 565), 58, 1, "melee"], [Vector2(6400, 635), 62, 1, "dash"],
 		[Vector2(6600, 600), 67, 2, "melee"],
 	]},
-	{"at": 7150.0, "landmark": "開闊走道", "cargo": "empty_cart", "foes": [
+	{"at": 7150.0, "surface": "tile", "landmark": "開闊走道", "cargo": "empty_cart", "foes": [
 		[Vector2(7500, 600), 58, 1, "melee"], [Vector2(7500, 535), 74, 2, "heavy"],
 		[Vector2(7700, 665), 62, 1, "dash"],
 	]},
-	{"at": 8250.0, "landmark": "窄巷", "roll_bit": 0, "foes": [
+	{"at": 8250.0, "surface": "tunnel", "landmark": "窄巷", "roll_bit": 0, "foes": [
 		[Vector2(8600, 565), 108, STALL_KIND, "stall"], [Vector2(8600, 635), 58, 1, "melee"],
 		[Vector2(8800, 600), 67, 2, "melee"],
 	], "rear": [
 		[Vector2(0, 565), 62, 1, "dash"], [Vector2(0, 635), 58, 1, "melee"],
 	]},
-	{"at": 9350.0, "landmark": "攤巷交錯", "cargo": "empty_cart", "foes": [
+	{"at": 9350.0, "surface": "asphalt", "landmark": "攤巷交錯", "cargo": "empty_cart", "foes": [
 		[Vector2(9700, 600), 67, 2, "melee"], [Vector2(9700, 535), 58, 1, "melee"],
 		[Vector2(9900, 665), 74, 2, "heavy"], [Vector2(10000, 600), 62, 1, "dash"],
 	]},
@@ -237,7 +238,7 @@ const NIGHT_WAVES := [
 	], "rear": [
 		[Vector2(0, 565), 58, 1, "melee"], [Vector2(0, 635), 62, 1, "dash"],
 	]},
-	{"at": 12650.0, "landmark": "銀幕前", "guardian": true, "intro": "夜市攤王", "foes": [
+	{"at": 12650.0, "surface": "tile", "landmark": "銀幕前", "guardian": true, "intro": "夜市攤王", "foes": [
 		[Vector2(13000, 600), 320, STALL_KIND, "stall", false],
 	]},
 ]
@@ -266,7 +267,7 @@ const SOGO_WAVES := [
 ]
 
 const MUSEUM_PLAZA_WAVES := [
-	{"at": 760.0, "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
+	{"at": 760.0, "surface": "tile", "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
 		[Vector2(1110, 600), 48, 1, "mummy"],
 	]},
 	{"at": 1700.0, "landmark": "廣場步道", "foes": [
@@ -274,11 +275,11 @@ const MUSEUM_PLAZA_WAVES := [
 	], "alternates": [
 		[Vector2(2260, 600), 58, 1, "melee"], [Vector2(2260, 600), 62, 1, "dash"],
 	]},
-	{"at": 2750.0, "landmark": "廣場側門", "foes": [
+	{"at": 2750.0, "surface": "asphalt", "landmark": "廣場側門", "foes": [
 		[Vector2(3100, 600), 48, 1, "mummy"], [Vector2(3100, 535), 58, 1, "melee"],
 		[Vector2(3300, 665), 62, 1, "dash"],
 	]},
-	{"at": 3850.0, "landmark": "博館走道", "roll_bit": 2, "foes": [
+	{"at": 3850.0, "surface": "tile", "landmark": "博館走道", "roll_bit": 2, "foes": [
 		[Vector2(4200, 565), 48, 1, "mummy"], [Vector2(4200, 635), 67, 2, "melee"],
 	], "alternates": [
 		[Vector2(4410, 600), 58, 1, "melee"], [Vector2(4410, 600), 67, 2, "melee"],
@@ -291,7 +292,7 @@ const MUSEUM_PLAZA_WAVES := [
 		[Vector2(6400, 565), 58, 1, "melee"], [Vector2(6400, 635), 62, 1, "dash"],
 		[Vector2(6600, 600), 58, 1, "melee"],
 	]},
-	{"at": 7150.0, "landmark": "戶外展示區", "foes": [
+	{"at": 7150.0, "surface": "asphalt", "landmark": "戶外展示區", "foes": [
 		[Vector2(7500, 600), 58, 1, "melee"], [Vector2(7500, 535), 67, 2, "melee"],
 		[Vector2(7700, 665), 62, 1, "dash"],
 	]},
@@ -303,7 +304,7 @@ const MUSEUM_PLAZA_WAVES := [
 		[Vector2(9700, 600), 48, 1, "mummy"], [Vector2(9700, 535), 58, 1, "melee"],
 		[Vector2(9900, 665), 67, 2, "melee"],
 	]},
-	{"at": 10450.0, "landmark": "入口步道", "foes": [
+	{"at": 10450.0, "surface": "tile", "landmark": "入口步道", "foes": [
 		[Vector2(10800, 565), 48, 1, "mummy"], [Vector2(10800, 635), 58, 1, "melee"],
 		[Vector2(11000, 600), 62, 1, "dash"],
 	]},
@@ -411,7 +412,7 @@ var world_right := WORLD_RIGHT
 var arena_left := 0.0
 var arena_locked: bool:
 	get:
-		return active and (not has_segments(stage) or cleared >= 10)
+		return active and (not has_segments(stage) or cleared >= waves.size() - 2)
 var enemy_left: float:
 	get:
 		return hero_left() if active else (EDGE_MARGIN if world_right == LONG_WORLD_RIGHT else START_X)
@@ -558,13 +559,17 @@ func keep_hero_visible(view_x: float, hero_x: float) -> float:
 	return clampf(view_x, left, right)
 
 
-func rear_clearance() -> float:
-	# The forward camera lead leaves only 300 px behind a stationary hero at the lock.
-	return 280.0 if arena_locked and stage in [1, 4, MUSEUM_PLAZA_STOP] else 450.0
+# Ease the camera to a stop before the melee so the rear fighter can enter
+# at full clearance. A dash can also carry the hero past the trigger.
+func reserve_rear_space(left: float, hero_x: float) -> float:
+	if not has_segments(stage) or cleared != waves.size() - 2 or not waves[cleared].has("rear"):
+		return left
+	var at := maxf(hero_x, waves[cleared].at)
+	return minf(left, at - EDGE_MARGIN - REAR_CLEARANCE)
 
 
 func rear_from_left(hero_x: float) -> bool:
-	return hero_x - enemy_left >= rear_clearance()
+	return hero_x - enemy_left >= REAR_CLEARANCE
 
 
 func taxi_x() -> float:
@@ -613,6 +618,7 @@ func arrive(hero_x: float, visible_left := -1.0) -> bool:
 		return false
 	# Capture the actual view before smoothing; keep shake out of collision coordinates.
 	arena_left = camera_target(hero_x, world_right) if visible_left < 0.0 else keep_hero_visible(visible_left, hero_x)
+	arena_left = reserve_rear_space(arena_left, hero_x)
 	# Park inside the captured view and keep the world position when the camera unlocks.
 	if stage == CHAOMA_STOP and cleared == waves.size() - 1:
 		coach_x = arena_left + 840.0

@@ -3,6 +3,7 @@ extends RefCounted
 const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
+const StationSidewalk := preload("res://station_sidewalk.gd")
 const Station := preload("res://station.gd")
 const Route := preload("res://route.gd")
 const SOGO := preload("res://assets/sogo-night.png")
@@ -88,7 +89,7 @@ static func city_block(canvas: CanvasItem, art: Texture2D, left: float, source: 
 			source.grow_individual(-edge * art.get_width(), 0, 0, 0))
 
 
-static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: float) -> void:
+static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: float, sidewalk: StationSidewalk = null) -> void:
 	var offset := roundf(left)
 	if stage == Route.BRIDGE_STAGE:
 		TunghaiView.draw_bridge(canvas, offset)
@@ -146,11 +147,14 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 				Vector2(2589, 133), Vector2(2851, 328), Vector2(3131, 328)]:
 				_lamp(canvas, point, Color("ffcd7d"), elapsed + point.x * 0.002, 1.1)
 	canvas.draw_set_transform(Vector2.ZERO)
-	for i in 4:
-		var x := roundf(fposmod(428.0 + i * 870.0 + elapsed * 29.0, 3560.0) - 40 - offset)
-		if stage == Station.MUSEUM_PLAZA_STOP:
-			x = fposmod(x + 40, 3560) - 40
-		_walker(canvas, Vector2(x, 467 + i % 2 * 6), elapsed + i, i % 2)
+	if sidewalk != null:
+		sidewalk.draw(canvas, offset, 510 if stage == Station.MUSEUM_PLAZA_STOP else 467)
+	else:
+		for i in 4:
+			var x := roundf(fposmod(428.0 + i * 870.0 + elapsed * 29.0, 3560.0) - 40 - offset)
+			if stage == Station.MUSEUM_PLAZA_STOP:
+				x = fposmod(x + 40, 3560) - 40
+			_walker(canvas, Vector2(x, 467 + i % 2 * 6), elapsed + i, i % 2)
 	if stage in [10, 13]:
 		var x := roundf(3620.0 - fposmod(3000 + elapsed * 153.0, 3780.0) - offset)
 		draw_taxi(canvas, Vector2(x, 514), Color("cec0cb"))

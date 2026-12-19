@@ -60,6 +60,6 @@ func update(dt: float, skyline: float, active: bool, hero_x: float) -> void:
 				_change(WALK)
 
 
-func draw(canvas: CanvasItem, skyline: float) -> void:
+func draw(canvas: CanvasItem, skyline: float, feet: float) -> void:
 	if _state != HIDDEN:
-		Cels.walker(canvas, Vector2(_x - skyline, 431), _frame, _direction)
+		Cels.walker(canvas, Vector2(_x - skyline, feet), _frame, _direction)

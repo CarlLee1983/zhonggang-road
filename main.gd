@@ -415,7 +415,7 @@ func _reset_camera() -> void:
 	transform = Transform2D.IDENTITY
 	if game.station != null and game.station.segment_wave > 0:
 		camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
-		if game.stage == 0:
+		if Station.has_segments(game.stage):
 			station_view.update_station(game, roundf(camera_x), 0.0)
 
 
@@ -498,7 +498,7 @@ func _physics_process(dt: float) -> void:
 		return
 	var before := elapsed
 	_play_frame(dt)
-	if elapsed > before and game.stage == 0 and game.station != null:
+	if elapsed > before and game.station != null and Station.has_segments(game.stage):
 		station_view.update_station(game, roundf(camera_x) - _shake(), dt)
 	_update_street_zoom(dt)
 	_focus.visible = finish != null and finish.kind == BossFinish.Kind.HUMAN and finish.time < BossFinish.LAND and not paused
@@ -946,7 +946,7 @@ func _play_frame(dt: float) -> void:
 			if game.hero.pose == "walk" and game.hero.height == 0.0 and game.hero.hp > 0:
 				# The run atlas has one contact per half cycle. Only actual ground travel advances it.
 				if (walk_phase < PI) != (game.hero.walk_phase < PI):
-					var surface := _station_surface(game.hero.pos.x) if stage == 0 else ("tile" if stage == 1 else "asphalt")
+					var surface := _station_surface(game.hero.pos.x)
 					sound.cue("station_" + surface + ("_2" if game.hero.walk_phase < PI else "_1"))
 			for arrival: Combat.Fighter in game.enemies:
 				if arrival not in targets:
@@ -1136,20 +1136,23 @@ func _play_frame(dt: float) -> void:
 	_teammates.clear()
 	if game.super_time >= 0.0:
 		return
+	var pan_step := 620.0 * dt
 	if game.station != null and game.station.arena_locked:
-		camera_x = game.station.arena_left
+		var lock_pan := move_toward(camera_x, game.station.arena_left, pan_step)
+		camera_x = game.station.keep_hero_visible(lock_pan, game.hero.pos.x)
 		return
 	var target_x := Station.camera_target(game.hero.pos.x, game.station.world_right) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
 	if game.station != null and game.stage != Route.BRIDGE_STAGE and game.state != "clear" and move.x > 0.0:
 		# Ease the lead out near the exit so the final walk still pans forward.
 		var lead := minf(120.0, maxf(0.0, game.station.exit_x - game.hero.pos.x) * 0.25)
 		target_x = Station.camera_target(game.hero.pos.x + lead, game.station.world_right)
+	if game.station != null:
+		target_x = game.station.reserve_rear_space(target_x, game.hero.pos.x)
 	var follow := lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
 	# The player can clear a wave from either edge. Ease back without a one-frame jump.
 	if game.station == null:
 		camera_x = follow
 		return
-	var pan_step := 620.0 * dt
 	if game.state == "clear" and game.hero.pos.x > previous_x:
 		# Let a held direction carry the hero toward the exit even during attack recovery.
 		pan_step = maxf(0.0, game.hero.pos.x - previous_x - 66.0 * dt)
@@ -1160,11 +1163,12 @@ func _play_frame(dt: float) -> void:
 # Follow the landmarks in world space, including when retracing a cleared wave.
 func _station_surface(x: float) -> String:
 	var waves := game.station.waves
-	if x >= waves[7].at and x < waves[8].at:
-		return "tunnel"
-	if (x >= waves[3].at and x < waves[5].at) or (x >= waves[6].at and x < waves[9].at):
-		return "asphalt"
-	return "tile"
+	var surface: String = waves[0].get("surface", "tile")
+	for wave: Dictionary in waves:
+		if x < wave.at:
+			break
+		surface = wave.get("surface", surface)
+	return surface
 
 
 func _update_street_zoom(dt: float) -> void:

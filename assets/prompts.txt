@@ -200,3 +200,6 @@ Silver-haired clockmaker with brass gear gauntlets and a large winding key. Comp
 
 props/clockwork.png / props/exhibit.png
 Brass automaton with red cap and hammer. 4×2 battle poses in 192×152 cells, crouch, stand, march, raise hammer, swing, stagger, broken with detached key. 2×2 ornate display case in 232×216 cells, idle, raise hammer, strike bell, bow.
+
+characters/sidewalk.png
+Original 16-bit street animals on a transparent 4×4 sheet. Eight right-facing frames of an orange tabby, then eight frames of a black dog with a red scarf. Keep a complete animal in each 64×48 cell, paws near (32, 46), with consistent markings and a grounded running stride.

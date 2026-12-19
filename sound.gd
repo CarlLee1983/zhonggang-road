@@ -18,6 +18,13 @@ const WEST_STOPS := {
 	8: {"outlet": "outlet", "fight": "port_gate", "rest": "warehouse", "boss": "crane"},
 }
 const BOSS_STOPS := ["market", "museum", "executive", "skater", "mechanic", "boxer", "wind_spirit", "captain", "crane"]
+const FINALE_PARTS := ["lead", "bass", "drums", "guitar", "reinforcement", "pulse"]
+# Match the five regular stems to the station mix, before adding the low-health pulse.
+const FINALE_TRIM_DB := {
+	"station": 0.0, "plaza": -1.5, "night_market": 0.5, "museum_plaza": 0.8,
+	"sogo": -5.5, "mitsukoshi": -6.5, "chaoma": -8.6, "chengching": -6.3,
+	"tunghai_market": -8.1, "providence": -5.2, "outlet": -6.3, "port_gate": -6.2,
+}
 # Zero-based 4/4 bars in the exported loops.
 const SCORES := {
 	"battle_fun": {"bpm": 148.0, "trim_db": -6.0, "bars": {
@@ -103,7 +110,7 @@ const FINALE_LEAD: Array[int] = [0, 2, 4, 7, 12, -1, 9, 7, 9, 12, 16, 12, 12, -1
 var _pa_played: AudioStream
 var _pa_wait := PA_DELAY
 var _pa_duck_db := 0.0
-var _station_finale: AudioStreamPlayer
+var _finale: AudioStreamPlayer
 var _finale_blend := 0.0
 var _egg_score := AudioStreamSynchronized.new()
 var _city: Dictionary[String, Dictionary] = {}
@@ -152,13 +159,9 @@ func _ready() -> void:
 	_egg_score.set_sync_stream(0, preload("res://assets/audio/fengchia/lanterns.ogg"))
 	_egg_score.set_sync_stream(1, preload("res://assets/audio/fengchia/festival.ogg"))
 	_prepare_city_scores()
-	var finale := AudioStreamSynchronized.new()
-	var parts := ["lead", "bass", "drums", "guitar", "reinforcement", "pulse"]
-	finale.stream_count = parts.size()
-	for i in parts.size():
-		finale.set_sync_stream(i, _city_audio("station", parts[i]))
-	_register_player("station_finale", finale, &"Music")
-	_station_finale = _players["station_finale"]
+	for id in ["station_finale", "district_finale"]:
+		_register_player(id, null, &"Music")
+		_players[id].max_polyphony = 1
 	_register_player("crane_reprise", _score_audio("crane_reprise"), &"Music")
 	_reprise = _players["crane_reprise"]
 	_reprise.max_polyphony = 1
@@ -455,13 +458,17 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_pa_played = null
 		_pa_wait = PA_DELAY
 		_pa_duck_db = 0.0
-	if _city_stop in ["station", "plaza", "night_market", "museum_plaza"]:
+	if _city_stop in FINALE_TRIM_DB:
 		for clip: String in STATION_FOLEY_DB:
 			_players["station_" + clip].stop()
 		for id in ["order_ready", "station_enter_left", "station_enter_right"]:
 			_players[id].stop()
-	_station_finale.stop()
-	_finale_blend = 0.0
+	if _finale != null:
+		_finale.stop()
+		_finale_blend = 0.0
+		if key != _scene_key:
+			_finale.stream = null
+			_finale = null
 	_music.pitch_scale = 1.0
 	_scene_key = key
 	_city_stop = stop if city else ""
@@ -537,7 +544,7 @@ func _stop_music() -> void:
 
 
 func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float, elite_active: bool = false, wave_count: int = 3) -> void:
-	if _city_stop.is_empty() or _city_stop in BOSS_STOPS or not _music.stream is AudioStreamSynchronized:
+	if _paused or _city_stop.is_empty() or _city_stop in BOSS_STOPS or not _music.stream is AudioStreamSynchronized:
 		return
 	var accent_db := SILENT_DB
 	if active:
@@ -545,20 +552,29 @@ func set_street_mix(active: bool, cleared: int, health_ratio: float, dt: float, 
 			accent_db = 0.0
 		else:
 			accent_db = -8.0 if cleared > 0 else FIRST_ACCENT_DB
-	var guardian := active and cleared == 11 and wave_count == 12 and _city_stop in ["plaza", "night_market", "museum_plaza"]
-	_mix_score(0.0 if active else WALK_TRIM_DB, accent_db, health_ratio, dt, guardian)
-	if _city_stop == "station":
-		if wave_count == 12:
-			_update_announcement(active, cleared, dt)
-		var finale := active and wave_count == 12 and cleared == 11
-		if finale or _finale_blend > 0.0:
-			_mix_station_finale(finale, dt)
+	var expanded := wave_count >= 12 and _city_stop in FINALE_TRIM_DB
+	var finale := expanded and active and cleared == wave_count - 1
+	_mix_score(0.0 if active else WALK_TRIM_DB, accent_db, health_ratio, dt, finale and _city_stop != "station")
+	if expanded and _city_stop == "station":
+		_update_announcement(active, cleared, dt)
+	if expanded and _finale == null:
+		_prepare_finale()
+	if finale or _finale_blend > 0.0:
+		_mix_finale(finale, dt)
+
+
+# Prepare only this street's stems during the approach, before its last wave.
+func _prepare_finale() -> void:
+	_finale = _players["station_finale" if _city_stop == "station" else "district_finale"]
+	var score := AudioStreamSynchronized.new()
+	score.stream_count = FINALE_PARTS.size()
+	for i in FINALE_PARTS.size():
+		score.set_sync_stream(i, _city_audio(_city_stop, FINALE_PARTS[i]))
+	_finale.stream = score
 
 
 # The title shares the station score. Only gameplay advances the street mix.
 func _update_announcement(active: bool, cleared: int, dt: float) -> void:
-	if _paused:
-		return
 	var pa := _players["station_pa"]
 	var announcement: AudioStream
 	if cleared < 3:
@@ -582,16 +598,15 @@ func _update_announcement(active: bool, cleared: int, dt: float) -> void:
 		_apply_music_volume()
 
 
-func _mix_station_finale(active: bool, dt: float) -> void:
-	var score := _station_finale.stream as AudioStreamSynchronized
+func _mix_finale(active: bool, dt: float) -> void:
+	var score := _finale.stream as AudioStreamSynchronized
 	score.set_sync_stream_volume(score.stream_count - 1, 0.0 if _low_health else SILENT_DB)
 	if active and _finale_blend == 0.0:
-		_station_finale.volume_db = SILENT_DB
-		_station_finale.play()
-		_station_finale.stream_paused = _paused
+		_finale.volume_db = SILENT_DB
+		_finale.play()
 	_finale_blend = move_toward(_finale_blend, 1.0 if active else 0.0, dt / 0.4)
 	if _finale_blend == 0.0:
-		_station_finale.stop()
+		_finale.stop()
 	_apply_music_volume()
 
 
@@ -740,7 +755,7 @@ func _apply_music_volume() -> void:
 	if _fade > 0.0:
 		base += linear_to_db(maxf(0.0001, 1.0 - _fade / TRANSITION_SECONDS))
 	if _finale_blend > 0.0:
-		_station_finale.volume_db = base + duck + linear_to_db(_finale_blend)
+		_finale.volume_db = base + FINALE_TRIM_DB[_city_stop] + duck + linear_to_db(_finale_blend)
 		base += linear_to_db(maxf(0.0001, 1.0 - _finale_blend))
 	_music.volume_db = base + minf(duck, _pa_duck_db)
 

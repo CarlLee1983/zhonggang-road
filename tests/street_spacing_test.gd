@@ -142,37 +142,47 @@ func _test_rear_clear() -> void:
 
 
 func _test_old_city_arenas() -> void:
-	for stop in [1, 4, 28]:
-		var game := Combat.new()
-		game.stage = stop
-		game.station = Station.new(stop)
-		game.station.resume_segment(9, 50)
-		game.station.cleared = 10
-		game.hero.invuln = 20.0
-		game.hero.pos.x = game.station.waves[10].at
-		var left := Station.camera_target(game.hero.pos.x, game.station.world_right) + 120.0
-		var flanked := false
-		for tick in 420:
-			game.step(FRAME, Vector2.RIGHT if tick == 0 else Vector2.ZERO, false, false, false, left)
-			if game.enemies.size() >= 2 and game.enemies.back().pos.x < game.hero.pos.x:
-				flanked = true
-			if game.enemies.size() == 5:
-				break
-		_expect(flanked, "the rear attacker enters behind the stationary hero at %d" % stop)
-		_expect(game.enemies.size() == 5, "five enemies can join the last melee at %d" % stop)
-		game.hero.pos.x = game.station.forward_limit()
-		game.enemies.clear()
-		for tick in 120:
-			game.step(FRAME, Vector2.ZERO, false, false, false, left)
-		_expect(game.station.cleared == 11 and not game.station.active and game.enemies.is_empty(),
-			"even at the right wall the guardian waits for the player at %d" % stop)
-		for tick in 120:
-			game.step(FRAME, Vector2.RIGHT, false, false, false,
-				Station.camera_target(game.hero.pos.x, game.station.world_right))
-			if game.station.active:
-				break
-		_expect(game.station.arena_locked and game.enemies.size() == 1 and not game.enemies[0].elite,
-			"a single guardian locks the final arena at %d" % stop)
+	for stop in [0, 1, 4, 28]:
+		for roll in [0, 0xffff]:
+			_check_locked_arrivals(stop, roll)
+
+
+func _check_locked_arrivals(stop: int, roll: int) -> void:
+	var game := Combat.new()
+	game.stage = stop
+	game.station = Station.new(stop, roll)
+	game.station.resume_segment(9, 50)
+	game.station.cleared = 10
+	game.hero.invuln = 20.0
+	game.hero.pos.x = game.station.waves[10].at
+	var left := Station.camera_target(game.hero.pos.x, game.station.world_right) + 120.0
+	var flanked := false
+	for tick in 420:
+		var pending := game.station.rear_pending
+		game.step(FRAME, Vector2.RIGHT if tick == 0 else Vector2.ZERO, false, false, false, left)
+		if pending and not game.station.rear_pending and not game.enemies.is_empty():
+			var arrival: Combat.Fighter = game.enemies.back()
+			var distance := game.hero.pos.x - arrival.pos.x
+			flanked = arrival.facing == 1 and arrival.pos.x >= game.station.enemy_left
+			_expect(distance >= 450.0 and distance <= 700.0,
+				"rear arrival at %d roll %d leaves room to react (%.1f px)" % [stop, roll, distance])
+		if game.enemies.size() == 5:
+			break
+	_expect(flanked, "the rear attacker enters behind the stationary hero at %d" % stop)
+	_expect(game.enemies.size() == 5, "five enemies can join the last melee at %d" % stop)
+	game.hero.pos.x = game.station.forward_limit()
+	game.enemies.clear()
+	for tick in 120:
+		game.step(FRAME, Vector2.ZERO, false, false, false, left)
+	_expect(game.station.cleared == 11 and not game.station.active and game.enemies.is_empty(),
+		"even at the right wall the guardian waits for the player at %d" % stop)
+	for tick in 120:
+		game.step(FRAME, Vector2.RIGHT, false, false, false,
+			Station.camera_target(game.hero.pos.x, game.station.world_right))
+		if game.station.active:
+			break
+	_expect(game.station.arena_locked and game.enemies.size() == 1 and not game.enemies[0].elite,
+		"a single guardian locks the final arena at %d" % stop)
 
 
 func _test_market_alley() -> void:

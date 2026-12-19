@@ -389,6 +389,8 @@ godot --mute-audio --disable-vsync --script tests/baseball_visual_test.gd
 
 台中車站在舊站出口一帶播放歡迎廣播，在客運轉運區提醒旅客先下車再上車。兩段都等到交戰空檔才開始，每次進入該路段各播至多一次。按 P 暫停後可用「環境音效」調整廣播音量。阿豪跑過地磚、柏油路、地下道時腳步聲不同，木箱、包裹和推車也各有撞擊聲。這些聲音由「戰鬥音效」控制。[音檔來源與重製方式](assets/audio/station_foley/CREDITS.txt)
 
+第一章四場街戰以阿豪腳下的路面決定腳步聲。敵人出場時，聲音從實際進場的方向傳來。最後一波交戰時淡入本站專屬樂段，清場後淡回街道配樂。音量、低血量心跳和暫停設定沿用主線。
+
 拳、踢各有三種不連續重複的命中聲。命中時配樂短暫降低，上勾拳、迴旋踢和蓄力衝拳多一層低音，打中頭目會多一道回響。主線九場頭目戰依角色安排收尾。人型頭目中招時畫面短暫黑白定格，鏡頭推近，接著慢動作飛退，落地揚塵後才響起 K.O.。生物頭目重摔揚起碎石，風神化成旋風消散，機械頭目則在電弧與碎片中連環爆炸。落地和彩紙、獎勵提示音都跟著演出節奏播放。這些聲音由「戰鬥音效」控制。
 
 街戰、補給和頭目戰使用 PeriTune（Sei Mutsuki）的四首配樂。詳見[曲目、來源與改編說明](assets/audio/peritune/CREDITS.txt)及 [CC BY 4.0 授權](https://creativecommons.org/licenses/by/4.0/deed.zh-hant)。
@@ -422,8 +424,8 @@ touch build/web/.nojekyll
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
 ```
 
-載入畫面使用 `web_shell.html` 內嵌的「中港直直挵」向量字標，並附上配樂署名與授權連結；TDK、Open Graph 與 Twitter Card 中繼資料同樣維護於 `web_shell.html`，Favicon 與社群預覽圖資產位於 `web/`。Web 匯出會略過已由 PeriTune 配樂取代的舊合成分軌，原始音檔仍保留在專案中。
+載入畫面使用 `web_shell.html` 內嵌的「中港直直挵」向量字標，並附上配樂署名與授權連結；TDK、Open Graph 與 Twitter Card 中繼資料同樣維護於 `web_shell.html`，Favicon 與社群預覽圖資產位於 `web/`。Web 匯出保留一般街戰守關樂段的分軌，略過已由 PeriTune 配樂取代的其他舊分軌。
 
 在瀏覽器開啟 http://127.0.0.1:8080/，確認載入進度、繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。暫時阻擋 `index.js` 後重新整理，應顯示失敗提示。解除阻擋並重試應能進入遊戲。
 
-發布時以測過的 `build/web` 內容更新 `gh-pages`。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。
+發布版沿用 `gh-pages` 首頁的分片載入流程。將測過的 `index.pck` 依序切成每片小於 95,000,000 位元組的檔案，各片依 SHA-256 命名。在匯出首頁寫入新的分片順序和長度，保留分頁鎖及重試。先依清單串回並核對完整 PCK 雜湊，再測分片版網站。部署時保留舊版 `index.pck` 以支援快取中的舊首頁。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。

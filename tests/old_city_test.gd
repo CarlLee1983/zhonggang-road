@@ -212,10 +212,13 @@ func _test_station_bounds() -> void:
 		if i < 10:
 			_expect(station.hero_left() == station.segment_left and station.forward_limit() > at + 500,
 				"ordinary fights allow backtracking and forward movement")
+		elif i == 10:
+			_expect(station.hero_left() == at - 450.0 and station.forward_limit() == at + 690.0,
+				"the locked melee leaves room for the rear attacker and the ranged loader")
 		else:
 			_expect(station.hero_left() == camera + Station.EDGE_MARGIN and
 				station.forward_limit() == camera + Station.VIEW_WIDTH - Station.EDGE_MARGIN,
-				"the crowd and porter fights stay inside the view")
+				"the porter fight stays inside the view")
 		var previous := station.segment_left
 		station.clear_wave()
 		station.tick(0.5, at, at)

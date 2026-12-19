@@ -21,6 +21,7 @@ func _run() -> void:
 		failures += int(not _mobile_camera(main, hz))
 		for stop in [0, 1, 4, 28]:
 			failures += int(not _arena_camera(main, hz, stop))
+			failures += int(not _flank_camera(main, hz, stop))
 		failures += int(not _porter_focus(main, hz))
 	for hz in [30, 60, 144]:
 		main.game.reset()
@@ -247,13 +248,16 @@ func _arena_camera(main: Node, hz: int, stop: int) -> bool:
 	game.hero.pos.x = game.station.waves[10].at - 350.0
 	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
 	var dt := 1.0 / hz
+	var steady := true
 	Input.action_press("east")
 	for tick in 3 * hz:
+		var last: float = main.camera_x
 		main._physics_process(dt)
+		steady = steady and absf(main.camera_x - last) <= 620.0 * dt + 0.001
 		if game.station.active:
 			break
 	var locked: float = main.camera_x
-	var held: bool = locked > 0 and game.station.active
+	var held: bool = steady and locked > 0 and game.station.active and game.hero.pos.x - game.station.enemy_left >= 450.0
 	game.hero.invuln = 20.0
 	for direction in ["east", "west"]:
 		Input.action_press(direction)
@@ -275,6 +279,33 @@ func _arena_camera(main: Node, hz: int, stop: int) -> bool:
 			break
 	return held and not game.station.active and is_equal_approx(before_clear, game.hero.pos.x) \
 		and main.camera_x < locked and locked - main.camera_x <= 620.0 * dt + 0.001
+
+
+# A forward camera lead carried over from an earlier wave must not cause a snap.
+func _flank_camera(main: Node, hz: int, stop: int) -> bool:
+	var game = main.game
+	game.reset()
+	game.stage = stop
+	game.station = Station.new(stop)
+	game.station.cleared = game.station.waves.size() - 2
+	var start: float = game.station.waves[game.station.cleared].at
+	game.hero.pos.x = start
+	game.hero.invuln = 5.0
+	game.started = true
+	main.camera_x = Station.camera_target(start, game.station.world_right) + 120.0
+	var arena := -1.0
+	var dt := 1.0 / hz
+	for tick in hz:
+		var previous: float = main.camera_x
+		main._physics_process(dt)
+		if tick == 0:
+			arena = game.station.arena_left
+		if not game.station.arena_locked or not is_equal_approx(game.station.arena_left, arena) \
+				or absf(main.camera_x - previous) > 620.0 * dt + 0.001 or game.hero.pos.x != start:
+			return false
+		if tick >= hz / 2.0 and not is_equal_approx(main.camera_x, arena):
+			return false
+	return start - game.station.enemy_left >= 450.0
 
 
 func _porter_focus(main: Node, hz: int) -> bool:

@@ -23,7 +23,7 @@ const PlazaHeavyView = preload("res://plaza_heavy_view.gd")
 const PlazaSpeakerView = preload("res://plaza_speaker_view.gd")
 const PlazaNightView = preload("res://plaza_night_view.gd")
 const StationHumansView = preload("res://station_humans_view.gd")
-const StationWalker = preload("res://station_walker.gd")
+const StationSidewalk = preload("res://station_sidewalk.gd")
 const StationLuggageView = preload("res://station_luggage_view.gd")
 const Station = preload("res://station.gd")
 const Route = preload("res://route.gd")
@@ -80,7 +80,7 @@ const LOADER_FALL_FRAMES := [
 ]
 static var _loader_fall: Array[ImageTexture] = []
 static var _foliage: Array[ImageTexture] = []
-var _walker := StationWalker.new()
+var _sidewalk := StationSidewalk.new()
 var _luggage := StationLuggageView.new()
 var bursts: Array[Dictionary] = []
 var _phone_feet := Vector2.ZERO
@@ -95,7 +95,7 @@ var _evade_direction := 1
 
 func reset() -> void:
 	_luggage = StationLuggageView.new()
-	_walker = StationWalker.new()
+	_sidewalk = StationSidewalk.new()
 	bursts.clear()
 	_phone_feet = Vector2.ZERO
 	_ticket_side = 0
@@ -217,10 +217,17 @@ func _skyline(offset: float) -> float:
 	return roundf(100.0 + (offset - 100.0) * 0.7)
 
 
+func _sidewalk_left(stop: int, left: float) -> float:
+	return _skyline(left) if stop in [0, 1, 4, Station.MUSEUM_PLAZA_STOP] else roundf(left)
+
+
 func update_station(game: Combat, left: float, dt: float) -> void:
-	var skyline := _skyline(left)
-	_luggage.update(game, skyline, dt)
-	_walker.update(dt, skyline, game.station.active, game.hero.pos.x - left)
+	if game.station == null or not Station.has_segments(game.stage):
+		return
+	var skyline := _sidewalk_left(game.stage, left)
+	if game.stage == 0:
+		_luggage.update(game, skyline, dt)
+	_sidewalk.update(dt, skyline, game.station, game.hero.pos.x - left)
 
 
 func draw_pickup(canvas: CanvasItem, left: float, hero_x: float) -> void:
@@ -228,26 +235,24 @@ func draw_pickup(canvas: CanvasItem, left: float, hero_x: float) -> void:
 
 
 func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := false, reveal := 0.0, movie_age := -1.0) -> void:
+	var skyline := _sidewalk_left(stop, offset)
+	var reactive := not title and Station.has_segments(stop)
 	if stop == Route.BRIDGE_STAGE or DistrictView.PANORAMAS.has(stop):
-		var left := _skyline(offset) if stop == Station.MUSEUM_PLAZA_STOP else offset
-		DistrictView.draw_street(canvas, stop, left, time)
+		DistrictView.draw_street(canvas, stop, skyline, time, _sidewalk if reactive else null)
 		if stop == Route.PROVIDENCE:
 			# The bracket attaches to the palm, library column and broadcast mast.
 			var frame := broadcast_frame(time)
 			for mount: Vector2 in [Vector2(288, 264), Vector2(1448, 260), Vector2(2757, 326)]:
 				CoastView.draw(canvas, CoastView.EXTRAS, frame, mount - Vector2(offset, 0), -1)
 		return
-	var skyline := offset
 	if stop == 0:
 		# Anchor the original title framing at x=100. Each three-wave stretch
 		# advances one panorama, with the next tree masking the previous edge.
-		skyline = _skyline(offset)
 		for i in STATION_BLOCKS.size():
 			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
 			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
 				_station_block(canvas, STATION_BLOCKS[i], x, i > 0)
 	elif stop in [1, 4]:
-		skyline = _skyline(offset)
 		var blocks := PLAZA_BLOCKS if stop == 1 else NIGHT_BLOCKS
 		for i in blocks.size():
 			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
@@ -277,7 +282,8 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 		_station_wind(canvas, offset, time)
 		_station_lights(canvas, skyline, time)
 		_luggage.draw_sidewalk(canvas, skyline, time)
-		_walker.draw(canvas, skyline)
+	if reactive:
+		_sidewalk.draw(canvas, skyline, 445 if stop == 1 else 431)
 	else:
 		var step := absf(roundf(sin(time * 13) * 2.0))
 		var passerby := Vector2(_traffic_x(650 + time * 44, skyline, 80, Station.WORLD_RIGHT + 160), 431).round()

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Combat = preload("res://combat.gd")
+const Station = preload("res://station.gd")
 const Main = preload("res://main.gd")
 const TestGame = preload("res://tests/test_game.gd")
 const FRAME := 1.0 / 60.0
@@ -61,6 +62,9 @@ func _initialize() -> void:
 	for material: String in ["crate", "parcel", "cart"]:
 		_expect(_test_collision(main, material), material + " simulation")
 	_expect(_test_announcement(main), "complete PA simulation")
+	_test_old_city_surfaces(main)
+	_test_rear_audio(main)
+	_test_crowded_arrival(main)
 	for stop: String in ["plaza", "night_market", "museum_plaza"]:
 		sound.set_scene(1, stop, true)
 		var score := street.stream as AudioStreamSynchronized
@@ -70,12 +74,87 @@ func _initialize() -> void:
 		_expect(score.get_sync_stream_volume(Sound.SCORE_PULSE) > -15, stop + " guardian rhythm")
 		sound.set_street_mix(false, 12, 1.0, 1.0, false, 12)
 		_expect(score.get_sync_stream_volume(Sound.SCORE_PULSE) < -40, stop + " cleared")
+	_test_finales(sound, street)
 	main.queue_free()
 	await process_frame
 	OS.delay_msec(120)
 	await process_frame
 	print("Station audio: %d failures" % failures)
 	quit(int(failures > 0))
+
+
+func _test_finales(sound: Sound, street: AudioStreamPlayer) -> void:
+	var station := sound.get_node("station_finale") as AudioStreamPlayer
+	var district := sound.get_node("district_finale") as AudioStreamPlayer
+	# Simulate each planned layout as well as the route's current wave count.
+	for layout in [[0, "station", 12], [1, "plaza", 12], [4, "night_market", 12],
+			[28, "museum_plaza", 12], [7, "sogo", 12], [10, "mitsukoshi", 13],
+			[13, "chaoma", 14], [16, "chengching", 14], [19, "tunghai_market", 15],
+			[22, "providence", 15], [29, "outlet", 15], [25, "port_gate", 15]]:
+		var stage: int = layout[0]
+		var stop: String = layout[1]
+		var waves: int = layout[2]
+		var scene: Dictionary = Combat.Route.STOPS[stage]
+		var mode: String = scene.get("music", scene.type)
+		sound.set_scene(scene.chapter, mode)
+		_expect(not station.playing and not district.playing, stop + " stops the previous finale")
+		var finale := station if stage == 0 else district
+		var current := Station.new(stage).waves.size()
+		sound.set_street_mix(true, current - 1, 1.0, 0.5, false, current)
+		_expect(finale.playing == Station.has_segments(stage), stop + " current route finale")
+		sound.set_scene(scene.chapter, mode, true)
+		var transport := street.get_stream_playback()
+		var walk_db := street.volume_db
+		sound.set_street_mix(true, waves - 2, 1.0, 0.5, true, waves)
+		_expect(not finale.playing and street.volume_db == walk_db, stop + " elite keeps the street score")
+		sound.set_street_mix(false, waves - 1, 1.0, 0.5, false, waves)
+		_expect(not finale.playing, stop + " quiet before guardian")
+		sound.set_street_mix(true, waves - 1, 0.25, 0.2, false, waves)
+		var score := finale.stream as AudioStreamSynchronized
+		_expect(finale.playing and finale.bus == &"Music" and score != null and score.stream_count == 6,
+			stop + " introduces a six-part finale")
+		if score == null or score.stream_count != 6:
+			continue
+		var parts := ["lead", "bass", "drums", "guitar", "reinforcement", "pulse"]
+		for i in parts.size():
+			var stem := score.get_sync_stream(i) as AudioStreamOggVorbis
+			_expect(stem != null and stem.loop and is_equal_approx(stem.get_length(), score.get_length())
+				and stem.resource_path == "res://assets/audio/%s_%s.ogg" % [stop, parts[i]],
+				"%s matched %s loop" % [stop, parts[i]])
+		_expect(is_equal_approx(street.volume_db, walk_db + linear_to_db(0.5))
+			and score.get_sync_stream_volume(5) == -80.0, stop + " halfway crossfade without pulse at 25%")
+		var playback := finale.get_stream_playback()
+		sound.set_street_mix(true, waves - 1, 0.24, 0.2, true, waves)
+		_expect(street.volume_db < walk_db - 30.0 and score.get_sync_stream_volume(5) == 0.0,
+			stop + " completes fade with pulse below 25%")
+		var full_db := finale.volume_db
+		sound.set_paused(true)
+		sound.set_street_mix(false, waves, 1.0, 0.5, false, waves)
+		_expect(finale.stream_paused and finale.get_stream_playback() == playback
+			and finale.volume_db == full_db, stop + " pause holds the finale")
+		sound.set_paused(false)
+		sound.set_quiet(true)
+		sound.set_street_mix(true, waves - 1, 0.30, 0.5, false, waves)
+		_expect(score.get_sync_stream_volume(5) == 0.0 and finale.get_stream_playback() == playback,
+			stop + " keeps pulse and position while muted at 30%")
+		sound.set_quiet(false)
+		sound.set_street_mix(true, waves - 1, 0.35, 0.5, false, waves)
+		_expect(score.get_sync_stream_volume(5) == -80.0, stop + " releases pulse at 35%")
+		sound.cue("station_enter_right")
+		_expect(is_equal_approx(full_db - finale.volume_db, 3.0), stop + " arrival ducks the finale")
+		sound.set_street_mix(false, waves, 1.0, 0.1, false, waves)
+		_expect(finale.playing and street.volume_db > walk_db - 30.0, stop + " gradual return")
+		sound.set_street_mix(false, waves, 1.0, 0.4, false, waves)
+		_expect(not finale.playing and street.get_stream_playback() == transport
+			and is_equal_approx(street.volume_db, walk_db - 3.0), stop + " returns to the same street playback")
+		sound.set_street_mix(true, waves - 1, 1.0, 0.5, false, waves)
+		sound.set_scene(scene.chapter, mode, true)
+		_expect(not finale.playing and street.volume_db == walk_db, stop + " retry restores normal gain")
+		sound.set_street_mix(true, waves - 1, 1.0, 0.5, false, waves)
+	for scene in [[5, "bridge"], [1, "river"], [1, "market"], [1, "title"]]:
+		sound.set_scene(scene[0], scene[1], true)
+		sound.set_street_mix(true, 11, 1.0, 0.5, false, 12)
+		_expect(not station.playing and not district.playing, scene[1] + " never uses a street finale")
 
 
 func _expect(condition: bool, message: String) -> void:
@@ -230,3 +309,106 @@ func _test_announcement(main: Main) -> bool:
 	sound.set_street_mix(false, 0, 1.0, 50.0, false, 12)
 	_expect(not pa.playing, "leaving the station stops announcements")
 	return true
+
+
+func _test_old_city_surfaces(main: Main) -> void:
+	var game := main.game
+	for place in [[1, 4, "tile", "asphalt"], [1, 9, "tile", "tunnel"],
+			[4, 3, "asphalt", "tile"], [4, 8, "tile", "tunnel"],
+			[28, 3, "tile", "asphalt"], [28, 4, "asphalt", "tile"]]:
+		game.reset()
+		game.stage = place[0]
+		game._load_encounter()
+		game.started = true
+		var street := game.station
+		street.cleared = place[1]
+		var boundary: float = street.waves[street.cleared - 1].at
+		_expect(main._station_surface(boundary - 1.0) == place[2] and main._station_surface(boundary) == place[3],
+			"step boundary at %s" % street.waves[street.cleared - 1].landmark)
+		for direction in [1, -1]:
+			main.sound.set_scene(1, Combat.Route.STOPS[game.stage].music, true)
+			game.hero.pos.x = boundary - direction * 30.0
+			game.hero.walk_phase = 0.0
+			_walk(main, "east" if direction > 0 else "west", 16)
+			var expected: String = place[3] if direction > 0 else place[2]
+			_expect(_playing(main.sound, expected + "_1"),
+				"step on %s after crossing %d in direction %d" % [expected, boundary, direction])
+	game.reset()
+
+
+func _test_rear_audio(main: Main) -> void:
+	var left := main.sound.get_node("station_enter_left") as AudioStreamPlayer
+	var right := main.sound.get_node("station_enter_right") as AudioStreamPlayer
+	var game := main.game
+	for stop in [0, 1, 4, 28]:
+		for blocked in [false, true]:
+			game.reset()
+			game.stage = stop
+			game._load_encounter()
+			main._set_scene_music(true)
+			game.started = true
+			var street := game.station
+			street.cleared = street.waves.size() - 2
+			game.hero.pos.x = street.waves[street.cleared].at
+			main.camera_x = Station.camera_target(game.hero.pos.x, street.world_right)
+			main._physics_process(FRAME)
+			_expect(street.rear_pending, "rear notice before arrival")
+			if blocked:
+				game.hero.pos.x = street.hero_left()
+			for tick in 180:
+				left.stop()
+				right.stop()
+				var before := game.enemies.size()
+				main._physics_process(FRAME)
+				if not street.rear_pending:
+					_expect(game.enemies.size() == before + 1, "queued enemy appears")
+					if game.enemies.size() > before:
+						var dx: float = game.enemies.back().pos.x - game.hero.pos.x
+						_expect((dx > 0.0) == blocked and absf(dx) >= 450.0 and absf(dx) <= 700.0,
+							"rear arrival keeps its distance even when the left edge is blocked")
+						_expect(left.playing == (dx < 0.0) and right.playing == (dx > 0.0),
+							"footsteps match actual arrival side at %d" % stop)
+					break
+				if before == game.enemies.size():
+					_expect(not left.playing and not right.playing, "no steps before an arrival")
+			_expect(not street.rear_pending, "delayed arrival eventually joins at %d" % stop)
+	game.reset()
+
+
+func _test_crowded_arrival(main: Main) -> void:
+	var game := main.game
+	var left := main.sound.get_node("station_enter_left") as AudioStreamPlayer
+	var right := main.sound.get_node("station_enter_right") as AudioStreamPlayer
+	game.reset()
+	game.started = true
+	main._set_scene_music(true)
+	var street := game.station
+	street.cleared = street.waves.size() - 2
+	var anchor: float = street.waves[street.cleared].at
+	game.hero.pos.x = anchor
+	main.camera_x = anchor - 520.0
+	main._physics_process(FRAME)
+	game.enemies.clear()
+	# Stand in all candidate lanes on both sides, below the five-enemy cap.
+	for x in [anchor - 450.0, anchor + 570.0]:
+		for y in [550.0, 650.0]:
+			var blocker := Combat.Fighter.new(Vector2(x, y), 60, 1, 1)
+			blocker.pose = "hurt"
+			blocker._pose_time = 1.0
+			game.enemies.append(blocker)
+	left.stop()
+	right.stop()
+	game._arrival_delay = 0.0
+	street.rear_notice = 0.0
+	for tick in 6:
+		main._physics_process(FRAME)
+		_expect(street.rear_from_left(anchor) and street.rear_pending and game.enemies.size() == 4
+			and not left.playing and not right.playing, "no room on either side keeps the reinforcement queued and silent")
+	game.enemies.resize(2)
+	main._physics_process(FRAME)
+	_expect(game.hero.pos.x == anchor and not street.rear_pending and game.enemies.size() == 3
+		and right.playing and not left.playing, "blocked left lanes redirect only the arrival and sound to the right")
+	if game.enemies.size() == 3:
+		var dx: float = game.enemies.back().pos.x - anchor
+		_expect(dx >= 450.0 and dx <= 700.0, "collision fallback maintains clearance")
+	game.reset()

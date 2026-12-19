@@ -93,3 +93,11 @@ static func walker(canvas: CanvasItem, feet: Vector2, frame: int, direction: int
 	var pivot := Vector2(roundf(HIPS[frame] * ratio), size.y + lift)
 	canvas.draw_texture_rect(texture, Rect2(-pivot, size), false)
 	canvas.draw_set_transform(Vector2.ZERO)
+
+
+static func pet(canvas: CanvasItem, feet: Vector2, frame: int, direction: int) -> void:
+	var source := Rect2((frame % 4) * 64, (frame / 4) * 48, 64, 48)
+	shadow(canvas, feet, 16, 0.22)
+	canvas.draw_set_transform(feet.round(), 0, Vector2(direction, 1))
+	canvas.draw_texture_rect_region(preload("res://assets/characters/sidewalk.png"), Rect2(-32, -46, 64, 48), source)
+	canvas.draw_set_transform(Vector2.ZERO)

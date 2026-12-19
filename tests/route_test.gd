@@ -161,6 +161,8 @@ func _test_street_boundaries(station: Station, name: String, exit: float) -> voi
 		_expect(not station.arrive(wave.at - 1.0) and station.arrive(wave.at),
 			"%s starts its encounter on reaching %s" % [name, wave.landmark])
 		var left := Station.camera_target(wave.at, station.world_right)
+		if Station.has_segments(station.stage) and station.cleared == station.waves.size() - 2 and wave.has("rear"):
+			left = wave.at - 450.0 - Station.EDGE_MARGIN
 		if Route.STOPS[station.stage].chapter == 1 and station.cleared < 10:
 			_expect(station.hero_left() == Station.START_X and station.forward_limit() > wave.at,
 				"the station allows free movement before the finale")
