@@ -25,7 +25,7 @@ const STREET_RESULTS := {
 	Route.BRIDGE_STAGE: {"waves": 1, "foes": 0, "cash": 0},
 	19: {"waves": 15, "foes": 63, "cash": 611},
 	22: {"waves": 15, "foes": 63, "cash": 611},
-	OUTLET: {"waves": 8, "foes": 20, "cash": 420},
+	OUTLET: {"waves": 15, "foes": 61, "cash": 546},
 	25: {"waves": 8, "foes": 21, "cash": 470},
 }
 const RETRY_STREETS := [MUSEUM_PLAZA, MITSUKOSHI, OUTLET]
@@ -40,7 +40,7 @@ const LOCAL_ENEMIES := {
 	Route.BRIDGE_STAGE: ["float_dash"],
 	19: ["courier", "pearl", "jelly"],
 	22: ["broadcast", "chief"],
-	OUTLET: ["shopper", "skater", "dive"],
+	OUTLET: ["shopper", "skater", "dive", "shopper_king"],
 	25: ["container", "flying_kick"],
 }
 const STOP_AUDIO_KEYS := {
@@ -463,7 +463,7 @@ func _retry_later_street(game: RefCounted) -> bool:
 	var attack_scale: float = game.supply_attack_scale
 	var damage_scale: float = game.supply_damage_scale
 	await _fight(game, false, 1)
-	var first_reward := 70 if stage == MITSUKOSHI else 60
+	var first_reward := 60 if stage == MUSEUM_PLAZA else 70
 	if not _expect(street.cleared == 1 and game.cash == cash + first_reward and game.enemies_defeated == defeated + 1,
 			"%s defeats the first opponent and earns $%d before the failed attempt" % [label, first_reward]):
 		return false
