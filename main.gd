@@ -2782,7 +2782,7 @@ func _old_city_notice() -> String:
 		return "喂？港口那批貨，今晚就走。"
 	if game.state == "clear":
 		match game.stage:
-			16, 25: return Route.STOPS[game.stage].clear_line
+			16: return Route.STOPS[game.stage].clear_line
 			Route.BRIDGE_STAGE:
 				return "收到學姊的泛黃照片。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
 			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？" if game.has_plaza_shadow else "E  回看玻璃上的倒影"

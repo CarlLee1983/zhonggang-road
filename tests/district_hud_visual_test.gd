@@ -144,12 +144,14 @@ func _check_hud(stage: int) -> void:
 		var note: String = scene._old_city_notice()
 		_expect(note.contains("掛號單") and note.contains("女鬼橋") and not note.contains("掛號機"),
 			"the hospital exit shows the bridge clue on the slip after the kiosk is gone")
-	if stage == Station.OUTLET_STOP:
+	if stage in [Station.OUTLET_STOP, 25]:
 		game.enemies.clear()
 		street.port_phase = "pickup"
-		_expect(scene._old_city_notice().contains("乘客名冊"), "show the clue while picking it up")
+		var clue := "乘客名冊" if stage == Station.OUTLET_STOP else "倉庫識別證"
+		_expect(scene._old_city_notice().contains(clue), "show the clue while picking it up")
 		street.port_phase = ""
 		game.has_manifest = true
+		game.has_warehouse_badge = stage == 25
 		game.state = "clear"
 		_expect(scene._old_city_notice().is_empty(), "do not repeat a port pickup after the guardian falls")
 

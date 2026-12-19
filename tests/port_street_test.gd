@@ -14,13 +14,11 @@ func _initialize() -> void:
 	for stage in [29, 25]:
 		for roll in [0, 15]:
 			var waves := Station.new(stage, roll).waves
-			_expect(waves.size() == (15 if Station.is_district(stage) else 8) and waves[0].foes[0][3] == ("shopper" if stage == 29 else "container"),
-				"original first wave and expected encounter count")
-			var lead: Array = waves[10 if Station.is_district(stage) else 7].foes[0]
+			_expect(waves.size() == 15 and waves[0].foes[0][3] == ("shopper" if stage == 29 else "container"),
+				"original first wave and fifteen encounters")
+			var lead: Array = waves[10].foes[0]
 			_expect(lead[4] and lead[3] == ("dive" if stage == 29 else "flying_kick"),
-				"port elite leads the clue wave")
-			if not Station.is_district(stage):
-				continue
+				"port elite leads wave 11")
 			var boss: Array = waves.back().foes[0]
 			_expect(boss[6] and boss[3] == ("shopper_king" if stage == 29 else "foreman")
 				and boss[1] == (370 if stage == 29 else 380), "district guardian leads the finale")
@@ -50,12 +48,11 @@ func _elite(stage: int) -> Combat:
 		game.hero.pos.x = Combat.EXIT_X
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 	_expect(game.stage == stage, "arrive with a shop checkpoint")
-	var wave := 10 if Station.is_district(stage) else 7
-	if not DistrictSteps.advance(game, wave):
-		_expect(false, "reach the elite wave")
+	if not DistrictSteps.advance(game, 10):
+		_expect(false, "reach the elite after ten waves")
 		return game
-	game.station.waves[wave].foes.resize(1)
-	game.hero.pos.x = game.station.waves[wave].at
+	game.station.waves[10].foes.resize(1)
+	game.hero.pos.x = game.station.waves[10].at
 	game.step(FRAME, Vector2.RIGHT, false, false, false)
 	if stage == 29:
 		_expect(game.enemies.is_empty(), "carriage opens before passenger becomes targetable")
@@ -99,42 +96,40 @@ func _clue(stage: int) -> bool:
 	game.step(FRAME, Vector2.ZERO, true, false, false)
 	_expect(game.state == "fight" and game.enemies.is_empty(), "defeat waits for the clue sequence")
 	var phases := []
-	var cleared := 11 if Station.is_district(stage) else 8
 	for frame in 300:
-		if game.station.cleared == cleared:
+		if game.station.cleared == 11:
 			break
 		_expect(not game.has_manifest and not game.has_warehouse_badge, "clue pending until clear")
 		if not phases.has(game.station.port_phase):
 			phases.append(game.station.port_phase)
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 	var expected := ["case", "manifest", "farewell", "pickup"] if stage == 29 else ["badge", "flee", "pickup"]
-	_expect(phases == expected and game.station.cleared == cleared and game.state == ("fight" if Station.is_district(stage) else "clear"), "full sequence plays once")
+	_expect(phases == expected and game.station.cleared == 11 and game.state == "fight", "full sequence plays once")
 	_expect(game.has_manifest == (stage == 29) and game.has_warehouse_badge == (stage == 25), "station grants its own clue")
 	_expect(game.can_board() == (stage == 29), "only the manifest completes boarding requirements")
 	var cash := game.cash
 	for frame in 30:
 		game.step(FRAME, Vector2.ZERO, false, false, false)
 	_expect(game.cash == cash, "no duplicate settlement")
+	var prior := game.checkpoint_data()
+	_expect(prior.segment_wave == 8 and not prior.progress.has_manifest and not prior.progress.has_warehouse_badge,
+		"the clue is pending until wave 12")
+	if not DistrictSteps.advance(game, 12):
+		return false
+	_expect(game.station.port_phase.is_empty() and game.station.carriage == Vector2.ZERO,
+		"no repeat carriage or clue")
+	var resumed := Combat.new()
+	_expect(resumed.resume_checkpoint(game.checkpoint_data()) and resumed.stage == stage
+		and resumed.station.cleared == 12 and resumed.has_manifest == (stage == 29)
+		and resumed.has_warehouse_badge == (stage == 25), "wave 12 banks the clue")
+	if not DistrictSteps.advance(game, 15):
+		return false
+	_expect(game.cash == (546 if stage == 29 else 611), "elite and guardian rewards settle once")
 	var next := 25 if stage == 29 else 26
-	if Station.is_district(stage):
-		var prior := game.checkpoint_data()
-		_expect(prior.segment_wave == 8 and not prior.progress.has_manifest and not prior.progress.has_warehouse_badge,
-			"the clue is pending until wave 12")
-		if not DistrictSteps.advance(game, 12):
-			return false
-		_expect(game.station.port_phase.is_empty() and game.station.carriage == Vector2.ZERO,
-			"no repeat carriage or clue")
-		var resumed := Combat.new()
-		_expect(resumed.resume_checkpoint(game.checkpoint_data()) and resumed.stage == stage
-			and resumed.station.cleared == 12 and resumed.has_manifest == (stage == 29)
-			and resumed.has_warehouse_badge == (stage == 25), "wave 12 banks the clue")
-		if not DistrictSteps.advance(game, 15):
-			return false
-		_expect(game.cash == (546 if stage == 29 else 611), "elite and guardian rewards settle once")
-		var saved := Combat.new()
-		_expect(game.state == "clear" and saved.resume_checkpoint(game.checkpoint_data()) and saved.stage == next
-			and saved.has_manifest == (stage == 29) and saved.has_warehouse_badge == (stage == 25),
-			"clearing the street saves the clue at the next stop")
+	var saved := Combat.new()
+	_expect(game.state == "clear" and saved.resume_checkpoint(game.checkpoint_data()) and saved.stage == next
+		and saved.has_manifest == (stage == 29) and saved.has_warehouse_badge == (stage == 25),
+		"clearing the street saves the clue at the next stop")
 	game.hero.pos.x = game.station.exit_x
 	for frame in 120:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)

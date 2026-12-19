@@ -26,7 +26,7 @@ const STREET_RESULTS := {
 	19: {"waves": 15, "foes": 63, "cash": 611},
 	22: {"waves": 15, "foes": 63, "cash": 611},
 	OUTLET: {"waves": 15, "foes": 61, "cash": 546},
-	25: {"waves": 8, "foes": 21, "cash": 470},
+	25: {"waves": 15, "foes": 61, "cash": 611},
 }
 const RETRY_STREETS := [MUSEUM_PLAZA, MITSUKOSHI, OUTLET]
 const LOCAL_ENEMIES := {
@@ -41,7 +41,7 @@ const LOCAL_ENEMIES := {
 	19: ["courier", "pearl", "jelly"],
 	22: ["broadcast", "chief"],
 	OUTLET: ["shopper", "skater", "dive", "shopper_king"],
-	25: ["container", "flying_kick"],
+	25: ["container", "flying_kick", "foreman"],
 }
 const STOP_AUDIO_KEYS := {
 	0: "station", 1: "plaza", 2: "river", 3: "market", 4: "night_market", 5: "park",
