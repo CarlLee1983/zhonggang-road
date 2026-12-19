@@ -1,5 +1,6 @@
 extends SceneTree
 
+const DistrictSteps = preload("res://tests/district_test_steps.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const Route = preload("res://route.gd")
@@ -65,9 +66,9 @@ func _test_hospital() -> bool:
 		var count := 0
 		for wave in waves:
 			count += wave.foes.size() + int(wave.has("rear"))
-		_expect(waves.size() == 6 and count == 14, "hospital keeps six waves and fourteen arrivals")
-	var game := _wave(16, 6)
-	_expect(game.enemies[0].elite and game.enemies[0].kind == Station.KIOSK_KIND, "the kiosk replaces the last elite")
+		_expect(waves.size() == 14 and count == 56, "the hospital has fourteen waves and fifty-six arrivals")
+	var game := _wave(16, 10)
+	_expect(game.enemies[0].elite and game.enemies[0].kind == Station.KIOSK_KIND, "the elite kiosk guards the clinic")
 	return true
 
 
@@ -79,7 +80,7 @@ func _test_attacks() -> bool:
 
 
 func _check_moves(stage: int, moves: Array, dodge: bool) -> void:
-	var game := _wave(stage, 1 if stage == Route.BRIDGE_STAGE else 6)
+	var game := _wave(stage, 1 if stage == Route.BRIDGE_STAGE else 10)
 	var foe := game.enemies[0]
 	for move in moves:
 		for frame in 300:
@@ -163,12 +164,12 @@ func _test_retry() -> bool:
 	var game := Combat.new()
 	game.stage = 16
 	game.station = Station.new(16)
-	game.state = "clear"
 	game.has_ticket = true
-	game.cash = 500
+	_expect(DistrictSteps.advance(game, 14), "advance through wave 14")
+	_expect(game.state == "clear" and game.cash == 533 and game.has_ticket, "the nurse and support guard the hospital exit")
 	game.hero.pos.x = game.station.exit_x
 	_tick(game, 1, Vector2.RIGHT)
-	_expect(game.stage == 17 and game.buy(3).begins_with("已購買") and game.buy(4).begins_with("已購買"), "stock up at the hospital")
+	_expect(game.stage == 17 and game.cash == 533 and game.buy(3).begins_with("已購買") and game.buy(4).begins_with("已購買"), "stock up at the hospital")
 	game.hero.pos.x = Combat.EXIT_X
 	_tick(game, 1, Vector2.RIGHT)
 	for attempt in 3:
@@ -178,7 +179,7 @@ func _test_retry() -> bool:
 		_tick(game, 1)
 		_expect(game.can_accept_street_assistance() == (attempt == 2), "third bridge loss offers assistance")
 		game.retry_checkpoint(attempt == 2)
-		_expect(game.stage == Route.BRIDGE_STAGE and game.has_ticket and not game.has_photo and game.cash == 170,
+		_expect(game.stage == Route.BRIDGE_STAGE and game.has_ticket and not game.has_photo and game.cash == 203,
 			"retry restores the bridge entrance")
 	_expect(game.is_assisted(), "bridge assistance accepted")
 	game.hero.pos.x = 760
@@ -193,7 +194,7 @@ func _test_retry() -> bool:
 		and game.supply_attack_scale == 1.2, "boss retry retains photo and purchases")
 	game.state = "lost"
 	game.retry_checkpoint()
-	_expect(game.stage == 17 and game.has_ticket and not game.has_photo and game.cash == 500
+	_expect(game.stage == 17 and game.has_ticket and not game.has_photo and game.cash == 533
 		and game.supply_damage_scale == 1.0 and game.supply_attack_scale == 1.0, "B restores pre-shop progress")
 	game.hero.pos.x = Combat.EXIT_X
 	_tick(game, 1, Vector2.RIGHT)

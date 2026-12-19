@@ -138,6 +138,12 @@ func _check_hud(stage: int) -> void:
 		game.has_ticket = true
 		game.state = "clear"
 		_expect(scene._old_city_notice().is_empty(), "do not repeat the handoff when the conductor falls")
+	if stage == 16:
+		game.enemies.clear()
+		game.state = "clear"
+		var note: String = scene._old_city_notice()
+		_expect(note.contains("掛號單") and note.contains("女鬼橋") and not note.contains("掛號機"),
+			"the hospital exit shows the bridge clue on the slip after the kiosk is gone")
 
 
 func _check_contact(foe: Combat.Fighter, fixture: String) -> void:

@@ -47,7 +47,7 @@ const STOPS := [
 	{"name": "朝馬路口", "chapter": 4, "number": 2, "type": "rest", "boss": "", "line": "阿豪：車票背面畫著交流道，是阿凱的筆跡！"},
 	{"name": "台中交流道", "chapter": 4, "number": 3, "type": "boss", "boss": "中港路大塞獸", "line": "阿豪：這些車怎麼全往我這邊衝？"},
 
-	{"name": "澄清醫院", "chapter": 5, "number": 1, "type": "fight", "boss": "", "line": "午夜廣播：請零號病人到零號診間。", "clear_line": "掛號機吐出一張紙，背面寫著女鬼橋。"},
+	{"name": "澄清醫院", "chapter": 5, "number": 1, "type": "fight", "boss": "", "line": "午夜廣播：請零號病人到零號診間。", "clear_line": "阿豪翻過掛號單，背面寫著「女鬼橋」。"},
 	{"name": "台中榮總", "chapter": 5, "number": 2, "type": "rest", "boss": "", "line": "阿凱傳來語音：我在車上，要往海邊了。"},
 	{"name": "東海大學", "chapter": 5, "number": 4, "type": "boss", "boss": "東海乳牛學長", "line": "學長：那台貨車剛轉進東海商圈！"},
 
