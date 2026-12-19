@@ -203,3 +203,71 @@ Brass automaton with red cap and hammer. 4×2 battle poses in 192×152 cells, cr
 
 characters/sidewalk.png
 Original 16-bit street animals on a transparent 4×4 sheet. Eight right-facing frames of an orange tabby, then eight frames of a black dog with a red scarf. Keep a complete animal in each 64×48 cell, paws near (32, 46), with consistent markings and a grounded running stride.
+
+Western districts (ImageGen, prompt summaries)
+Create side-on Taiwanese arcade pixel art with bold dark outlines, vivid clustered colors and clear silhouettes. Keep each panorama continuous, with a level curb at y=450 and open walkable ground below on a 2172 by 724 canvas.
+
+Street panoramas
+streets/stage-7-2.png / streets/stage-7-3.png / streets/stage-7-4.png
+Show in order neon record shop and arcade, underground lockers, music clock and organ plaza.
+streets/stage-10-2.png / streets/stage-10-3.png / streets/stage-10-4.png
+Show in order construction crane and loading doors, jewelry windows, rain-washed fashion plaza.
+streets/stage-13-2.png / streets/stage-13-3.png / streets/stage-13-4.png
+Show in order coach repair depot, last bus ticket hall, blue platform zero.
+streets/stage-16-2.png / streets/stage-16-3.png / streets/stage-16-4.png
+Show in order pharmacy and family clinic, moonlit ambulance garage, misty emergency entrance.
+streets/stage-19-2.png / streets/stage-19-3.png / streets/stage-19-4.png
+Show in order chilled chicken feet (雞腳凍) stalls and steamers, windy breakfast street, sunrise tea house.
+streets/stage-22-2.png / streets/stage-22-3.png / streets/stage-22-4.png
+Show in order coastal club street, rain-soaked sports field and gym, library after rain.
+streets/stage-29-2.png / streets/stage-29-3.png / streets/stage-29-4.png
+Show in order shopping street, harbor promenade and anchor, Ferris wheel pier.
+streets/stage-25-2.png / streets/stage-25-3.png / streets/stage-25-4.png
+Show in order customs checkpoint, container yard, stormy crane dock.
+
+Guardian sheets
+Each transparent right-facing guardian sheet has 4 by 4 cells, with 2 entrance, 2 idle, 4 movement, 2 first windup, 2 first attack, 2 second windup, 1 second attack and 1 hurt pose. The companion 2 by 2 sheet shows recoil, flight, landing and defeat. Cells measure 352 by 240 with feet at (176, 232).
+characters/guardian_7.png / characters/guardian_7_fall.png
+White-capped security captain crosses his guard into punches, then calls support on a radio, ending seated in salute.
+characters/guardian_10.png / characters/guardian_10_fall.png
+Platinum-haired boutique king in pink tailcoat delivers knee kicks and dodges behind a gold mirror, then discovers it cracked.
+characters/guardian_13.png / characters/guardian_13_fall.png
+Green-uniformed bus conductor charges low and smashes a suitcase overhead, ending seated on it.
+characters/guardian_16.png / characters/guardian_16_fall.png
+Mint-uniformed head nurse flexes after medicine and blows a whistle while waving, then checks her pulse.
+characters/guardian_19.png / characters/guardian_19_fall.png
+Amber chilled chicken feet jelly king with ice crown blows frost and slides low, melting into a puddle.
+characters/guardian_22.png / characters/guardian_22_fall.png
+Club coordinator with yellow headband points commands and leads a low run, then wears the megaphone over her head.
+characters/guardian_29.png / characters/guardian_29_fall.png
+Purple-haired shopper in leopard print and green scarf rams with a cart and throws a pink gift, falling headfirst into the cart.
+characters/guardian_25.png / characters/guardian_25_fall.png
+Dock foreman in a hard hat smashes a crate and swings a steel hook, becoming stuck in broken wood.
+
+Return events
+Each transparent four-cell row shows the isolated lost object, waiting recipient, receiving and happy return. Each cell is 288 by 212 with anchor (144, 204).
+props/errand_7.png
+Return the claim tag to a concierge at her desk.
+props/errand_10.png
+Return the quilted handbag to a lady in lilac.
+props/errand_13.png
+Return the bus ticket to an elderly passenger beside a stop pole.
+props/errand_16.png
+Return the red handset to a mint hospital payphone.
+props/errand_19.png
+Return the fried chicken order slip to the vendor at his cart.
+props/errand_22.png
+Return the blue cassette to a student DJ at her booth.
+props/errand_29.png
+Return the yellow suitcase to a mother in a sunhat.
+props/errand_25.png
+Return the work ID to a dockworker.
+
+props/district_cargo.png
+Arrange eight isolated projectiles in two rows of 144 by 144 cells, left to right. Radio, gold mirror, suitcase, heart medicine bottle, ice jelly, megaphone, gift boxes and hooked cargo crate.
+
+props/district_fixtures.png
+Arrange five rows of four transparent 224 by 224 cells with anchor (112, 216). Vending machine rocks and dispenses a can, scooter tips and smokes, hydrant jolts and sprays twice, restaurant sign sways and shatters, recycling bin rolls and spills.
+
+streets/streetscape.png
+Place four transparent seam covers in one row, camphor tree, bridge column, palm and harbor crane pillar. Each 464 by 520 cell anchors at (232, 510).
