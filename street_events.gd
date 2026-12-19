@@ -2,6 +2,19 @@ extends RefCounted
 
 const Station = preload("res://station.gd")
 
+const ERRANDS := {
+	7: ["寄物牌", "寄物牌的主人"],
+	10: ["精品提袋", "雨中的提袋"],
+	13: ["乘客的車票", "回家的月台"],
+	16: ["電話聽筒", "報平安"],
+	19: ["點餐單", "加辣的那份"],
+	22: ["廣播錄音帶", "海風裡的點歌"],
+	29: ["旅客行李", "遠行的箱子"],
+	25: ["工作證", "趕上交班"],
+}
+
+var rewarded := false
+var recipient_frame := 1
 var pickup := Vector2.ZERO
 var destination := Vector2.ZERO
 var discovery := ""
@@ -31,18 +44,23 @@ var _bandages_out := false
 
 
 func begin_frame() -> void:
+	rewarded = false
 	puppet_hit = false
 	puppet_broken = false
 	puppet_stop_pos = Vector2.ZERO
 
 
-func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> void:
+func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2, available := true) -> void:
+	rewarded = false
 	puppet_hurt = maxf(0.0, puppet_hurt - dt)
 	call_number = false
 	calling = false
 	bell = false
 	hint = ""
 	destination = Vector2.ZERO
+	if Station.is_district(street.stage):
+		_errand(dt, street, hero, available)
+		return
 	if street.stage == Station.MUSEUM_PLAZA_STOP:
 		if street.active:
 			performance = 0
@@ -110,6 +128,55 @@ func tick(dt: float, street: Station, hero, enemies: Array, cargo: Vector2) -> v
 			if _call_delay <= 0.0:
 				call_number = true
 				_call_delay = 4.0
+
+
+func _errand(dt: float, street: Station, hero, available: bool) -> void:
+	pickup = Vector2.ZERO
+	var starts := Station.segment_starts(street.stage)
+	var first: int = starts[1]
+	var last: int = starts[2] - 1
+	if street.active or street.cleared <= first or street.cleared > last:
+		return
+	var landmark: float = street.waves[first].at
+	if street.cleared == last:
+		destination = Vector2(landmark, 540)
+	if discovery != "":
+		_notice_time = maxf(0.0, _notice_time - dt)
+		if _notice_time <= 0.0:
+			destination = Vector2.ZERO
+		else:
+			recipient_frame = 2 if _notice_time > 2.4 else 3
+			hint = _notice
+		return
+	var errand: Array = ERRANDS[street.stage]
+	var item: String = errand[0]
+	var ready: bool = available and hero.pose in ["idle", "walk"]
+	if not _carrying:
+		pickup = Vector2(landmark + 300, 660)
+		if not ready or not _near(hero, pickup):
+			hint = "%s撿%s" % [_direction(hero.pos, pickup), item]
+			if street.cleared == last:
+				hint += "，開戰前歸還"
+			return
+		_carrying = true
+		pickup = Vector2.ZERO
+	if street.cleared < last:
+		hint = "已撿%s，往右再戰%d波" % [item, last - street.cleared]
+	elif ready and _near(hero, destination):
+		_finish(errand[1], "已歸還%s　+$30" % item, true)
+		rewarded = true
+		recipient_frame = 2
+	else:
+		hint = "帶著%s，%s歸還" % [item, _direction(hero.pos, destination)]
+
+
+func _direction(feet: Vector2, point: Vector2) -> String:
+	var move := ""
+	if absf(point.x - feet.x) > 32:
+		move += "左" if point.x < feet.x else "右"
+	if absf(point.y - feet.y) > 32:
+		move += "上" if point.y < feet.y else "下"
+	return "往" + move if move != "" else "站穩後"
 
 
 func _show(dt: float, street: Station, hero) -> void:

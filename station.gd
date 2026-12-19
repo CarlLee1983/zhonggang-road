@@ -1,6 +1,9 @@
 extends RefCounted
 
 const Route = preload("res://route.gd")
+const District = preload("res://district_streets.gd")
+const DISTRICT_STOPS := []
+const CITY_STARTS := [0, 3, 6, 9]
 
 const START_X := 300.0
 const EXIT_X := START_X + 1920.0
@@ -132,6 +135,14 @@ const SEGMENT_NAMES := {
 	1: ["商場騎樓", "霓虹街", "天橋下", "玻璃舞台"],
 	4: ["燈籠巷", "叫號攤區", "攤巷交錯", "市場尾"],
 	MUSEUM_PLAZA_STOP: ["博館廣場", "博館走道", "戶外展示區", "科博館入口"],
+	7: ["百貨廣場", "霓虹唱片行", "地下街", "管風琴廣場"],
+	10: ["玻璃入口", "進貨工地", "珠寶櫥窗", "時尚廣場"],
+	13: ["客運大廳", "客運維修廠", "售票大廳", "第零月台"],
+	16: ["醫院門口", "藥局街", "救護車庫", "急診入口"],
+	19: ["夜間食街", "雞腳凍攤", "早餐街", "日出茶樓"],
+	22: ["大學校門", "社團街", "體育館", "蓋夏圖書館"],
+	29: ["商場入口", "購物街", "海港步道", "遊樂碼頭"],
+	25: ["通行閘", "海關檢查哨", "貨櫃堆場", "吊鉤碼頭"],
 }
 
 const PLAZA_WAVES := [
@@ -322,6 +333,8 @@ const MUSEUM_PLAZA_WAVES := [
 # Each later street opens with a solo introduction. Roll bits keep split
 # reinforcements and rear arrivals tied to their original choices.
 const LOCAL_UNITS := {
+	"mall_loader": [114, LOADER_KIND, "loader"], "elite_loader": [91, ELITE_KIND, "loader"],
+	"queen": [100, 1, "mirror"], "mannequin": [67, 1, "dash"],
 	"kiosk": [108, KIOSK_KIND, "paper"],
 	"ghost_driver": [99, 2, "dash"],
 	"pom": [54, 1, "pounce"], "guard": [82, 2, "shoulder"], "madam": [106, 2, "handbag"],
@@ -422,7 +435,7 @@ var enemy_right: float:
 			return arena_left + VIEW_WIDTH - EDGE_MARGIN
 		if active:
 			# Leave space for reinforcements while keeping the next encounter ahead.
-			return waves[cleared].at + (600.0 if cleared % 3 == 2 else 900.0)
+			return waves[cleared].at + (600.0 if is_segment_start(stage, cleared + 1) else 900.0)
 		return world_right - EDGE_MARGIN
 var attack_limit := ATTACK_LIMIT
 var enemy_limit := ENEMY_LIMIT
@@ -454,6 +467,8 @@ var segment_left := START_X
 var active := false
 var midnight: bool:
 	get:
+		if is_district(stage):
+			return stage == SOGO_STOP and active and waves[cleared].get("midnight", false)
 		return stage == SOGO_STOP and (cleared == waves.size() or (active and cleared == waves.size() - 1))
 var flash := 0.0
 var porter_fall := 0.0
@@ -475,6 +490,13 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 		waves = [{"at": 760.0, "landmark": "女鬼橋", "intro": "女鬼學姊", "foes": [
 			[Vector2(1060, 600), 175, GHOST_KIND, "float_dash"],
 		]}]
+		return
+	if is_district(stop):
+		var street: Dictionary = District.STREETS[stop]
+		waves = _district_waves(street, roll)
+		exit_x = START_X + 12800.0 + 1100.0 * (waves.size() - 12)
+		world_right = exit_x + 300.0
+		enemy_limit = street.limit
 		return
 	if LONG_LAYOUTS.has(stop):
 		exit_x = LONG_EXIT_X
@@ -502,7 +524,35 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 
 
 static func is_street(stop: int) -> bool:
-	return stop in [0, 1, 4, SOGO_STOP, MUSEUM_PLAZA_STOP, Route.BRIDGE_STAGE] or LONG_LAYOUTS.has(stop)
+	return has_segments(stop) or stop in [SOGO_STOP, Route.BRIDGE_STAGE] or LONG_LAYOUTS.has(stop)
+
+
+func _district_waves(layout: Dictionary, roll: int) -> Array:
+	var result: Array = layout.waves.duplicate(true)
+	var lanes := [600.0, 535.0, 665.0]
+	for i in result.size():
+		var wave: Dictionary = result[i]
+		var at: float = WAVES[i].at if i < WAVES.size() else WAVES.back().at + (i + 1 - WAVES.size()) * 1100.0
+		wave.at = at
+		if i in [1, 7]:
+			wave.fixture = layout.fixture
+		var pick := (roll >> (i % 4)) & 1
+		if wave.has("alternates"):
+			wave.foes.append(wave.alternates[pick])
+		if wave.has("rear"):
+			wave.rear = _spawn(wave.rear[pick], 0.0, 565.0 if pick == 0 else 635.0)
+		for j in wave.foes.size():
+			var code: String = wave.foes[j]
+			var elite: bool = wave.get("elite", "") == code
+			if j == 0 and wave.get("guardian", false):
+				var kind := JELLY_KIND if code == "jelly" else 2
+				wave.foes[j] = [Vector2(at + 410.0, 600), wave.hp, kind, code, elite, "", true]
+				continue
+			var offset := 350.0 if j < 3 else 560.0
+			if LOCAL_UNITS[code][2] in ["loader", "pearl"]:
+				offset = 600.0
+			wave.foes[j] = _spawn(code, at + offset, lanes[j % 3], elite)
+	return result
 
 
 func _long_waves(layout: Dictionary, roll: int) -> Array:
@@ -535,7 +585,7 @@ func _long_waves(layout: Dictionary, roll: int) -> Array:
 func _spawn(code: String, x: float, y: float, elite := false) -> Array:
 	var unit: Array = LOCAL_UNITS[code]
 	var spawn := [Vector2(x, y), unit[0] + (84 if elite else 0) + (12 if stage >= 19 else 5), unit[1], unit[2], elite]
-	if code in ["pom", "guard", "madam", "ghost_driver"]:
+	if code in ["pom", "guard", "madam", "ghost_driver", "queen", "mannequin"]:
 		spawn.append(code)
 	return spawn
 
@@ -620,7 +670,7 @@ func arrive(hero_x: float, visible_left := -1.0) -> bool:
 	arena_left = camera_target(hero_x, world_right) if visible_left < 0.0 else keep_hero_visible(visible_left, hero_x)
 	arena_left = reserve_rear_space(arena_left, hero_x)
 	# Park inside the captured view and keep the world position when the camera unlocks.
-	if stage == CHAOMA_STOP and cleared == waves.size() - 1:
+	if waves[cleared].get("coach", false) or (stage == CHAOMA_STOP and not is_district(stage) and cleared == waves.size() - 1):
 		coach_x = arena_left + 840.0
 	if segment_wave > 0 and cleared == segment_wave:
 		segment_left = waves[cleared - 1].at
@@ -674,9 +724,26 @@ func play_ticket(dt: float) -> bool:
 	return ticket_time < 2.8
 
 
-func clear_wave() -> void:
+func _reset_events() -> void:
+	coach_time = -1.0
+	coach_x = 0.0
+	ticket_time = 0.0
 	port_phase = ""
+	port_time = 0.0
+	port_pos = Vector2.ZERO
 	carriage = Vector2.ZERO
+	phone_pos = Vector2.ZERO
+	phone_facing = 1
+	phone_phase = ""
+	_phone_elapsed = 0.0
+
+
+func clear_wave() -> void:
+	if is_district(stage):
+		_reset_events()
+	else:
+		port_phase = ""
+		carriage = Vector2.ZERO
 	projectiles.clear()
 	active = false
 	arena_left = 0.0
@@ -686,11 +753,66 @@ func clear_wave() -> void:
 
 
 static func has_segments(stop: int) -> bool:
-	return SEGMENT_NAMES.has(stop)
+	return stop in [0, 1, 4, MUSEUM_PLAZA_STOP] or is_district(stop)
+
+
+static func is_district(stop: int) -> bool:
+	return stop in DISTRICT_STOPS
+
+
+static func segment_starts(stop: int) -> Array:
+	if is_district(stop):
+		return District.STREETS[stop].starts
+	return CITY_STARTS if has_segments(stop) else []
 
 
 static func is_segment_start(stop: int, wave: int) -> bool:
-	return has_segments(stop) and wave > 0 and wave < WAVES.size() and wave % 3 == 0
+	return wave > 0 and wave in segment_starts(stop)
+
+
+static func segment_index(stop: int, cleared: int) -> int:
+	var index := 0
+	for start: int in segment_starts(stop):
+		if start > cleared:
+			break
+		if start > 0:
+			index += 1
+	return index
+
+
+static func layout_id(stop: int) -> String:
+	if is_district(stop):
+		return "district-%d-%d" % [stop, District.STREETS[stop].waves.size()]
+	return "old-city-12"
+
+
+static func known_layout(value: String) -> bool:
+	if value in ["taichung-12", "old-city-12"]:
+		return true
+	for stop: int in DISTRICT_STOPS:
+		if value == layout_id(stop):
+			return true
+	return false
+
+
+static func segment_advance_at(stop: int, cleared: int) -> int:
+	if stop == 0:
+		return 50 if cleared >= 9 else 0
+	if stop in [1, 4, MUSEUM_PLAZA_STOP]:
+		return 50 if cleared >= 6 else 0
+	return 50 if stop == OUTLET_STOP and is_district(stop) and cleared >= 12 else 0
+
+
+# Base payment for the wave just cleared, before the elite and street bonuses.
+static func wave_cash(stop: int, cleared: int) -> int:
+	if is_district(stop):
+		var street: Dictionary = District.STREETS[stop]
+		return street.cash[0 if cleared == 1 else (2 if cleared == street.waves.size() else 1)]
+	if has_segments(stop):
+		return 60 if cleared == 1 else (10 if cleared == WAVES.size() else 20)
+	if LONG_LAYOUTS.has(stop) and cleared == LONG_LAYOUTS[stop].groups.size() + 1:
+		return 60
+	return 60 if cleared == 1 else 30
 
 
 func resume_segment(wave: int, advance: int) -> void:
@@ -705,20 +827,10 @@ func resume_segment(wave: int, advance: int) -> void:
 func restart() -> void:
 	_record("retry")
 	noise = 0
-	projectiles.clear()
-	coach_time = -1.0
-	coach_x = 0.0
-	ticket_time = 0.0
 	jelly_box = Vector2.ZERO
 	jelly_age = 0.0
-	port_phase = ""
-	port_time = 0.0
-	port_pos = Vector2.ZERO
-	carriage = Vector2.ZERO
-	phone_pos = Vector2.ZERO
-	phone_facing = 1
-	phone_phase = ""
-	_phone_elapsed = 0.0
+	projectiles.clear()
+	_reset_events()
 	active = false
 	arena_left = 0.0
 	rear_notice = 0.0

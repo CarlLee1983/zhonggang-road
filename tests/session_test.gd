@@ -261,6 +261,11 @@ func _run() -> void:
 	_expect(reopened.saved_location(1) == "第一廣場" and reopened.resume_run(main, 1)
 		and main.game.stage == 1 and main.game.cash == 450, "save passage and one bonus before walking out")
 	main.free()
+	await _unreadable_slot()
+	_layout_recovery()
+	for stage in [7, 19, 29]:
+		if Session.Combat.Station.is_district(stage):
+			_district_exit(stage)
 	if not _street_exits():
 		failed += 1
 	await process_frame
@@ -351,3 +356,139 @@ func _street_exits() -> bool:
 				"%s path saves the correct clue and rest stop at %s" % [path, title])
 	main.free()
 	return true
+
+
+func _unreadable_slot() -> void:
+	temp = DirAccess.create_temp("unreadable-slot")
+	var path := temp.get_current_dir().path_join("slot1.1.sav")
+	_expect(DirAccess.make_dir_absolute(path) == OK, "unreadable save path")
+	var main := _open()
+	await process_frame
+	_expect(main.session.statuses[0] == "unreadable" and "無法讀取" in main.session.warning,
+		"report inaccessible file instead of recovering or offering deletion")
+	for press in 2:
+		for down in [true, false]:
+			var event := InputEventKey.new()
+			event.physical_keycode = KEY_J
+			event.pressed = down
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+			await process_frame
+	_expect(main.menu.page == "slots" and main.session.active == 0,
+		"unreadable slot does not open the restart or delete menu")
+	_expect(not main.session.start(main, 1) and not main.session.erase(1),
+		"unreadable slot cannot restart or erase")
+	DirAccess.remove_absolute(path)
+	main.session = Session.new(temp.get_current_dir())
+	_expect(main.session.start(main, 1), "slot usable after repair and reload")
+	main.free()
+
+
+func _layout_recovery() -> void:
+	temp = DirAccess.create_temp("layout-recovery")
+	var directory := temp.get_current_dir()
+	var main := _open()
+	_expect(main.session.start(main, 1), "layout fixture")
+	var original: Dictionary = main.session.slots[0].duplicate(true)
+	var later := original.duplicate(true)
+	later.checkpoint.street_layout = "district-7-99"
+	var store := preload("res://save_store.gd").new(directory)
+	_expect(store.write("slot1", later) and store.write("slot2", later) and store.write("slot2", original),
+		"unknown layout in main and in backup")
+	var mismatch := original.duplicate(true)
+	mismatch.checkpoint.merge({"street_layout": "taichung-12", "stage": 1, "segment_wave": 3}, true)
+	_expect(store.write("slot3", mismatch), "known layout attached to the wrong street")
+	var session := Session.new(directory)
+	_expect(session.statuses == ["future", "future", "corrupt"] and "需要較新版本" in session.warning,
+		"unknown layouts take precedence over recovery, mismatched known segments are corrupt")
+	_expect(session.latest() == 0 and not session.start(main, 2) and not session.erase(1),
+		"future main and backup cannot be resumed, restarted or erased")
+	_expect(session.erase(3), "explicit deletion allowed for a known malformed checkpoint")
+	var path := directory.path_join("slot1.1.sav")
+	_expect(FileAccess.file_exists(path), "future main preserved")
+	if FileAccess.file_exists(path):
+		var bytes := FileAccess.get_file_as_bytes(path)
+		bytes[4] ^= 1
+		FileAccess.open(path, FileAccess.WRITE).store_buffer(bytes)
+		session = Session.new(directory)
+		_expect(session.statuses[0] == "recovered" and session.slots[0] == original,
+			"a bad digest makes even an unknown layout recoverable")
+	main.free()
+
+
+func _district_exit(stage: int) -> void:
+	temp = DirAccess.create_temp("district-exit")
+	var main := _open()
+	main.set_physics_process(false)
+	_expect(main.session.start(main, 1), "start district %d" % stage)
+	var game = main.game
+	game.station = null
+	game.cash = 500
+	# Take the previous shop snapshot, then cross the chapter boss exit.
+	for previous in {7: [4, 6], 19: [16, 18], 29: [22, 24]}[stage]:
+		game.stage = previous
+		game.state = "clear"
+		game.hero.pos.x = game.EXIT_X
+		game.step(DT, Vector2.RIGHT, false, false, false)
+	_expect(game.stage == stage, "enter district %d" % stage)
+	game.hero.hp = 61 if stage == 19 else 22
+	game.cash = 735
+	game.has_manifest = stage == 29
+	if stage == 7:
+		game.street_events.discovery = "寄物牌的主人"
+	main.session.observe(main)
+	var title: String = {7: "百貨保全隊長", 19: "雞腳凍大王", 29: "失控購物狂"}[stage]
+	_expect(title not in main.session.records.get("journal", []), "no guardian entry before clear")
+	game.station.resume_segment(9 if stage == 7 else 12, 50 if stage == 29 else 0)
+	game.station.cleared = game.station.waves.size()
+	game.state = "clear"
+	main.run_time = 64.0
+	main.session.observe(main)
+	main.session.observe(main)
+	if stage == 19:
+		_expect(main.session.slots[0].checkpoint.progress.hp == 70, "initial projected rest floor")
+		var before_pickup := _open()
+		before_pickup.set_physics_process(false)
+		_expect(before_pickup.session.saved_location(1) == Route.STOPS[20].name
+			and before_pickup.session.slots[0].checkpoint.progress.hp == 70,
+			"the rest floor is on disk before the pickup")
+		before_pickup.free()
+		game.hero.pos = Vector2(game.station.exit_x - 90.0, 600)
+		game.station.jelly_box = game.hero.pos
+		for frame in 60:
+			game.step(DT, Vector2.ZERO, false, false, false)
+			if game.station.jelly_box == Vector2.ZERO:
+				break
+		_expect(game.hero.hp == 81, "collect jelly after clear")
+		main.session.observe(main)
+		var lock := temp.get_current_dir().path_join(".slot1.lock")
+		_expect(DirAccess.make_dir_absolute(lock) == OK, "block redundant writes")
+		for frame in 3:
+			main.session.observe(main)
+		_expect(not main.session.failed, "lingering at the exit does not autosave every frame")
+		DirAccess.remove_absolute(lock)
+	var next: int = {7: 8, 19: 20, 29: 25}[stage]
+	var reopened := _open()
+	reopened.set_physics_process(false)
+	_expect(not main.session.failed and reopened.session.saved_location(1) == Route.STOPS[next].name
+		and reopened.session.resume_run(reopened, 1) and reopened.game.stage == next and reopened.run_time == 64.0,
+		"reopen before walking to exit %d" % stage)
+	var journal: Array = reopened.session.records.get("journal", [])
+	_expect(journal.count(title) == 1 and (stage != 7 or journal.count("寄物牌的主人") == 1)
+		and reopened.session.records.get("total") == 0 and reopened.session.slots[0].clues == int(stage == 29),
+		"guardian, discovery, settlement and clues stay independent at %d" % stage)
+	var data: Dictionary = reopened.game.checkpoint_data()
+	if stage in [7, 19]:
+		_expect(data.progress.hp == (81 if stage == 19 else 70) and data.checkpoint_stage == next and data.checkpoint == data.progress,
+			"rest arrival refreshes the pre-purchase fallback and heals")
+	else:
+		_expect(data.progress.hp == 22 and data.checkpoint_stage == 23 and data.checkpoint.get("cash") == 500
+			and data.progress.has_manifest and data.street_attempt == 1 and data.segment_wave == 0,
+			"port arrival keeps the manifest and earlier shop, resets street state")
+	game.hero.pos.x = game.station.exit_x
+	game.step(DT, Vector2.RIGHT, false, false, false)
+	_expect(game.stage == next and game.checkpoint_data() == data, "live crossing matches reopened save %d" % stage)
+	_expect(reopened.session.start(reopened, 2) and title in reopened.session.records.get("journal", [])
+		and not reopened.game.has_manifest, "another slot shares the guardian only")
+	reopened.free()
+	main.free()

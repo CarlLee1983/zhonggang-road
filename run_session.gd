@@ -5,6 +5,7 @@ const EggRecords = preload("res://egg_records.gd")
 const Store = preload("res://save_store.gd")
 const Combat = preload("res://combat.gd")
 const Route = preload("res://route.gd")
+const DistrictGuardians = preload("res://district_guardians.gd")
 
 var slots := [{}, {}, {}]
 var statuses := []
@@ -23,7 +24,7 @@ var _rating: RefCounted
 
 
 func _init(directory: String) -> void:
-	_store = Store.new(directory, _valid_save)
+	_store = Store.new(directory, _valid_save, _future_layout)
 	var notices := PackedStringArray()
 	for i in slots.size():
 		var key := "slot%d" % (i + 1)
@@ -41,6 +42,8 @@ func _init(directory: String) -> void:
 	var collection := _store.snapshot("records")
 	_notice(notices, "設定", preferences.status)
 	_notice(notices, "破關紀錄", collection.status)
+	if "unreadable" in statuses or "unreadable" in [preferences.status, collection.status]:
+		notices.append("請檢查存檔權限後重開遊戲")
 	settings = preferences.get("data", {})
 	records = collection.get("data", {})
 	# An invalid optional collection must not invalidate the main endings and unlocks.
@@ -65,6 +68,14 @@ func _notice(notices: PackedStringArray, label: String, status: String) -> void:
 		"recovered": notices.append(label + "已回復至上次存檔")
 		"corrupt": notices.append(label + "存檔異常，無法復原")
 		"future": notices.append(label + "需要較新版本")
+		"unreadable": notices.append(label + "無法讀取")
+
+
+static func _future_layout(key: String, data: Dictionary) -> bool:
+	if not key.begins_with("slot") or not data.get("checkpoint") is Dictionary:
+		return false
+	var layout: Variant = data.checkpoint.get("street_layout")
+	return layout is String and not Combat.Station.known_layout(layout)
 
 
 static func _valid_save(key: String, data: Dictionary) -> bool:
@@ -183,7 +194,7 @@ func latest() -> int:
 
 
 func start(main: Node, slot: int) -> bool:
-	if statuses[slot - 1] in ["corrupt", "future"] or not _can_discard(slot):
+	if statuses[slot - 1] in ["corrupt", "future", "unreadable"] or not _can_discard(slot):
 		return false
 	var checkpoint := Combat.new().checkpoint_data()
 	var run := {
@@ -233,7 +244,7 @@ func resume_run(main: Node, slot: int) -> bool:
 
 
 func erase(slot: int) -> bool:
-	if not _can_discard(slot):
+	if statuses[slot - 1] in ["future", "unreadable"] or not _can_discard(slot):
 		return false
 	var key := "slot%d" % slot
 	if not _store.erase(key):
@@ -250,9 +261,10 @@ func erase(slot: int) -> bool:
 
 
 func _events(game: Combat) -> Array:
+	var cleared := Combat.Station.has_segments(game.stage) and game.state == "clear"
 	return [game.stage, game.station.segment_wave if game.station != null else 0,
 		game.luggage_count() if game.stage == 0 and game.station != null and game.station.segment_wave == 3 else 0,
-		Combat.Station.has_segments(game.stage) and game.state == "clear",
+		cleared, game.hero.hp if cleared and game.stage == Combat.Station.DADU_STOP else 0,
 		game.ghost_room, game.traffic != null, game.state == "won", game.state == "lost",
 		game.deaths, game.enemies_defeated, game.is_assisted(), game.cash if game.state == "rest" else 0,
 		game.has_ticket, game.has_photo, game.has_manifest, game.has_movie, game.has_plaza_shadow,
@@ -266,9 +278,12 @@ func _discover(game: Combat, run: Dictionary) -> bool:
 	var count := entries.size()
 	if game.stage != 0:
 		var title := game.street_events.discovery
-		if title.is_empty() or title in entries:
-			return false
-		entries.append(title)
+		if not title.is_empty() and title not in entries:
+			entries.append(title)
+		if game.state == "clear" and Combat.Station.is_district(game.stage):
+			var guardian := DistrictGuardians.title(game.stage)
+			if guardian not in entries:
+				entries.append(guardian)
 	else:
 		if game.noodle_time > 0 and "巷口炒麵" not in entries:
 			entries.append("巷口炒麵")

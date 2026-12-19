@@ -324,8 +324,13 @@ func _legacy_street() -> bool:
 	data.luggage = 8
 	_expect(not Combat.valid_checkpoint(data), "invalid bag mask")
 	data.luggage = 0
-	data.street_layout = "unknown"
-	_expect(not Combat.valid_checkpoint(data), "unknown layouts cannot resume current segments")
+	for layout in ["unknown", null, 1, [], {}]:
+		data.street_layout = layout
+		_expect(not Combat.valid_checkpoint(data), "unknown or malformed layout cannot resume a segment")
+	for stop: int in Combat.Station.DISTRICT_STOPS:
+		data = game.checkpoint_data()
+		data.street_layout = Combat.Station.layout_id(stop)
+		_expect(not Combat.valid_checkpoint(data), "district layout cannot load at the station")
 	data = game.checkpoint_data()
 	data.street_layout = "taichung-12"
 	data.erase("street_cleared")

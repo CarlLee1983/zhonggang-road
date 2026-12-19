@@ -75,7 +75,6 @@ const WALK_BLEND_SPEED := 9.0
 const ARRIVAL_SPACING := 1.2
 const BOUNCER_ENTRY := 0.25
 const FRONT_CLEARANCE := 350.0
-const WAVE_CASH := 60
 const ELITE_CASH := 50
 const WAVE_HEAL := 5
 const STREET_CLEAR_CASH := 120
@@ -559,7 +558,9 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		var fighting := station.active
 		var hp_before := hero.hp
 		_step_station(dt, visible_left)
-		street_events.tick(dt, station, hero, enemies, cargo_pos)
+		street_events.tick(dt, station, hero, enemies, cargo_pos, can_attack() and not carrying_parcel)
+		if street_events.rewarded:
+			cash += 30
 		_collect_luggage()
 		_collect_noodles()
 		if station.jelly_box != Vector2.ZERO and hero.hp > 0:
@@ -595,7 +596,7 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 			if Route.STOPS[stage].type == "boss":
 				_boss_entry = _progress_snapshot()
 			if state == "rest":
-				hero.hp = maxi(hero.hp, ceili(hero.max_hp * 0.7))
+				hero.hp = _recovery_hp(hero.hp, hero.max_hp)
 				checkpoint_stage = stage
 				_checkpoint = _progress_snapshot()
 		return
@@ -822,22 +823,33 @@ func _collect_luggage() -> void:
 				_station_entry.cash += LUGGAGE_BONUS
 
 
+static func _recovery_hp(hp: int, max_hp: int) -> int:
+	return maxi(hp, ceili(max_hp * 0.7))
+
+
 func checkpoint_data() -> Dictionary:
 	var progress := _progress_snapshot()
 	# The walk to the exit remains playable after the next stop is committed.
 	var settled := state == "clear" and station != null and Station.has_segments(stage) and station.cleared == station.waves.size()
 	# Stay on streets with an optional clue until the player walks out.
-	var passed := settled and stage in [0, Station.MUSEUM_PLAZA_STOP]
+	var passed := settled and stage not in [1, 4]
+	var saved_stage := Route.next_stage(stage) if passed else stage
 	var street := station if not passed else null
 	var entry := _station_entry if station != null else _boss_entry
 	if not settled and state not in ["rest", "won"] and not entry.is_empty():
 		for key: String in entry:
-			if not key.begins_with("has_"):
+			# District story items settle with the wave rewards at the next boundary.
+			if Station.is_district(stage) or not key.begins_with("has_"):
 				progress[key] = entry[key]
 		progress.rating = entry.rating.duplicate()
 		if is_assisted() and not Station.has_segments(stage):
 			progress.hp = progress.max_hp
+	var fallback_stage := checkpoint_stage
 	var fallback := _checkpoint.duplicate(true)
+	if passed and Route.STOPS[saved_stage].type == "rest":
+		progress.hp = _recovery_hp(progress.hp, progress.max_hp)
+		fallback_stage = saved_stage
+		fallback = progress.duplicate(true)
 	if not fallback.is_empty():
 		fallback.rating.hits = 0
 		fallback.rating.remaining = 0.0
@@ -845,17 +857,17 @@ func checkpoint_data() -> Dictionary:
 	progress.rating.remaining = 0.0
 	return {
 		"deaths": deaths, "enemies_defeated": enemies_defeated, "used_assistance": used_assistance,
-		"street_layout": STREET_LAYOUT, "street_cleared": settled and not passed,
+		"street_layout": Station.layout_id(saved_stage), "street_cleared": settled and not passed,
 		"luggage": _luggage if street != null and street.segment_wave > 0 else 0,
 		"segment_wave": street.segment_wave if street != null else 0,
 		"segment_advance": street.segment_advance if street != null else 0,
-		"street_attempt": street.attempt + int(state == "lost") if street != null else int(passed and stage == 0),
+		"street_attempt": street.attempt + int(state == "lost") if street != null else int(Station.is_street(saved_stage)),
 		"ghost_room": ghost_room, "won": state == "won",
 		"traffic": traffic != null, "traffic_failures": _traffic_failures, "traffic_assisted": _traffic_assisted,
 		"boss_failures": _boss_failures, "boss_assisted": boss_assisted,
 		"street_assisted": street != null and street.assisted,
-		"checkpoint_stage": checkpoint_stage, "checkpoint": fallback,
-		"stage": Route.next_stage(stage) if passed else stage, "street_roll": str(_street_roll), "progress": progress,
+		"checkpoint_stage": fallback_stage, "checkpoint": fallback,
+		"stage": saved_stage, "street_roll": str(_street_roll), "progress": progress,
 	}
 
 
@@ -900,17 +912,27 @@ static func valid_checkpoint(data: Dictionary) -> bool:
 		return false
 	var stop := int(data.stage)
 	var wave = data.get("segment_wave", 0)
-	# The seven-wave pilot used the same wave numbers for different encounters.
-	if data.has("street_layout"):
-		if data.street_layout not in [STREET_LAYOUT, PILOT_LAYOUT]:
-			return false
-	elif wave not in [0, 3, 6]:
-		return false
+	var advance = data.get("segment_advance", 0)
 	if not _whole(wave) or (wave != 0 and not Station.is_segment_start(stop, int(wave))) \
-			or not _whole(data.get("segment_advance", 0), 0, STREET_CLEAR_CASH if wave > 0 else 0):
+			or not _whole(advance, 0, STREET_CLEAR_CASH if wave > 0 else 0):
 		return false
-	if stop != 0 and wave > 0:
-		if data.get("street_layout") != STREET_LAYOUT or data.get("segment_advance", 0) != (ELITE_CASH if wave >= 6 else 0):
+	if not data.has("street_layout"):
+		# Only the original seven-wave station saved unversioned segments.
+		if wave != 0 and (stop != 0 or wave not in [3, 6]):
+			return false
+	elif not data.street_layout is String:
+		return false
+	elif data.street_layout != Station.layout_id(stop):
+		# Older layouts share street entrances and the station's twelve-wave route.
+		if data.street_layout not in [PILOT_LAYOUT, STREET_LAYOUT] or (wave > 0 and stop != 0):
+			return false
+	if stop != 0 and advance != Station.segment_advance_at(stop, int(wave)):
+		return false
+	# These encounters cannot be replayed once their third segment is saved.
+	if Station.is_district(stop) and Station.segment_index(stop, int(wave)) == 3:
+		if (stop == Station.CHAOMA_STOP and not data.progress.has_ticket) \
+				or (stop == Station.OUTLET_STOP and not data.progress.has_manifest) \
+				or (stop == 25 and not data.progress.has_warehouse_badge):
 			return false
 	if not data.get("street_cleared", false) is bool:
 		return false
@@ -1017,7 +1039,7 @@ func retry_checkpoint(with_assistance := false) -> void:
 		used_assistance = used_assistance or with_assistance
 		station.assisted = station.assisted or with_assistance
 		_restore_progress(_station_entry)
-		hero.hp = hero.max_hp if station.assisted else maxi(hero.hp, ceili(hero.max_hp * 0.7))
+		hero.hp = hero.max_hp if station.assisted else _recovery_hp(hero.hp, hero.max_hp)
 		# A segment save retains settled HP even after an assisted retry.
 		if not Station.has_segments(stage):
 			_station_entry.hp = hero.hp
@@ -2224,26 +2246,19 @@ func _step_station(dt: float, visible_left: float) -> void:
 				has_warehouse_badge = true
 		if station.phone_pos != Vector2.ZERO and station.play_phone_call(dt):
 			return
-		if station.coach_time >= 0.0 and station.play_ticket(dt):
-			return
+		if station.coach_time >= 0.0:
+			if station.play_ticket(dt):
+				return
+			has_ticket = true
 		station.clear_wave()
 		var last_wave := station.cleared == station.waves.size()
-		# Keep the opening streets at three full payouts across seven waves.
-		var wave_cash := WAVE_CASH
 		var wave_heal := WAVE_HEAL
 		if Station.has_segments(stage):
-			# $270 across twelve waves plus the $120 clear (including the elite advance).
-			wave_cash = 60 if station.cleared == 1 else (10 if last_wave else 20)
 			wave_heal = WAVE_HEAL if Station.is_segment_start(stage, station.cleared) else 0
-		elif station.cleared > 1 and station.waves.size() == 7:
-			wave_cash = roundi(WAVE_CASH / 3.0)
-			var share := roundi(WAVE_HEAL / 3.0)
-			wave_heal = WAVE_HEAL - 2 * share if station.cleared % 3 == 0 else share
 		elif station.cleared > 1 and (not last_wave or station.cleared % 2 == 1):
-			wave_cash = roundi(WAVE_CASH * 0.5)
 			var first_share := floori(WAVE_HEAL * 0.5)
 			wave_heal = first_share if station.cleared % 2 == 0 else WAVE_HEAL - first_share
-		cash += wave_cash
+		cash += Station.wave_cash(stage, station.cleared)
 		hero.hp = mini(hero.max_hp, hero.hp + wave_heal)
 		if Station.is_segment_start(stage, station.cleared):
 			station.segment_wave = station.cleared
@@ -2254,8 +2269,6 @@ func _step_station(dt: float, visible_left: float) -> void:
 			# within the two-second walk-out without moving the hero or camera.
 			if stage != Route.BRIDGE_STAGE:
 				station.exit_x = minf(station.exit_x, hero.pos.x + Station.VIEW_WIDTH * 0.5)
-			if stage == Station.CHAOMA_STOP:
-				has_ticket = true
 			cash += STREET_CLEAR_CASH - station.clear_advance
 			hero.hp = mini(hero.max_hp, hero.hp + STREET_CLEAR_HEAL)
 			station.assisted = false
@@ -2304,7 +2317,7 @@ func _step_station(dt: float, visible_left: float) -> void:
 		if not _spawn_front(front):
 			return
 		_next_front_foe += 1
-		if stage == Station.CHAOMA_STOP and station.cleared == station.waves.size() - 1 and _next_front_foe == 2:
+		if stage == Station.CHAOMA_STOP and _next_front_foe == 2 and station.coach_x > 0.0:
 			station.coach_time = 0.0
 			_arrival_delay = Station.COACH_ENTRY
 

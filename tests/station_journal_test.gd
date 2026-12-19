@@ -19,6 +19,7 @@ func _open(slot: int) -> Node:
 
 
 func _run() -> void:
+	await _journal_pages()
 	for slot in [1, 2, 3]:
 		var main := _open(slot)
 		var game = main.game
@@ -84,3 +85,33 @@ func _street_discoveries() -> bool:
 		_expect(main.session.slots[slot - 1].clues == 1, "movie remains local to the current run")
 		main.free()
 	return true
+
+
+func _journal_pages() -> void:
+	var main := Main.instantiate()
+	main.save_directory = temp.get_current_dir()
+	root.add_child(main)
+	await process_frame
+	await _keys([KEY_DOWN, KEY_J, KEY_RIGHT])
+	_expect(main.menu.page == "records" and main.menu.journal_open, "right opens journal")
+	_expect(main.menu.get("journal_page") == 0, "old city is first")
+	await _keys([KEY_UP])
+	_expect(main.menu.get("journal_page") == 2, "up wraps to guardians")
+	await _keys([KEY_DOWN, KEY_DOWN])
+	_expect(main.menu.get("journal_page") == 1, "down wraps to city then errands")
+	await _keys([KEY_LEFT, KEY_UP])
+	_expect(not main.menu.journal_open and main.menu.get("journal_page") == 1, "records ignore page keys")
+	await _keys([KEY_RIGHT, KEY_ESCAPE, KEY_J, KEY_LEFT])
+	_expect(main.menu.journal_open and main.menu.get("journal_page") == 0, "reopening resets the page")
+	main.free()
+
+
+func _keys(codes: Array) -> void:
+	for code in codes:
+		for down in [true, false]:
+			var event := InputEventKey.new()
+			event.physical_keycode = code
+			event.pressed = down
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+			await physics_frame

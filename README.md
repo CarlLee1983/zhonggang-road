@@ -14,7 +14,13 @@
 
 要從頭玩或刪掉一欄，請在「開始遊戲」選取該欄，再選「重新開始」或「刪除存檔」。兩者都預設取消。破關紀錄與設定由三欄共用。設定可調整音量、靜音、畫面震動與支援平台的全螢幕模式。
 
+在「破關紀錄」按左右鍵切換到「中港路見聞錄」。上下鍵可翻閱「舊城風雲」、「街頭拾遺」與「小頭目圖鑑」，按 J 或 Esc 返回。三欄共用 24 篇收藏。見聞不計入真結局的八條線索。
+
+**從舊版繼續玩**　第一次寫入時會升級該欄或共用紀錄。選「繼續遊戲」會更新遊玩時間，也算一次寫入。舊版讀不到新進度，仍可能刪掉它。若要保留回退選項，請在升級前關閉遊戲，另存整份存檔資料夾。備份會在後續存檔時輪替。若看到「需要較新版本」，請改用支援該存檔的版本。
+
 資料存在本機 `user://saves`，各欄與破關紀錄都有獨立備份。若存檔失敗，按 F 重試。無法復原的欄位會顯示「存檔異常」，其他欄仍可使用。網頁版清除瀏覽器資料可能遺失存檔。請只開一個遊戲分頁。若瀏覽器無法保存進度，遊戲會顯示警告，離開頁面後就會失去本次進度。
+
+若顯示「無法讀取」，遊戲會暫停使用該欄。請先關閉遊戲、備份整個資料夾，再檢查讀寫權限及還原的檔名是否維持原本小寫，例如 `slot1.1.sav` 和 `slot1.1.bak`。若同時有大小寫不同的同名檔，請分開保留兩份再核對內容。
 
 桌面版會防止其他視窗覆寫已更新的存檔。若遊戲在寫入時異常結束，重開仍無法寫入，請先關閉所有遊戲視窗並備份存檔資料夾。只移除 `user://saves` 內殘留的空鎖定目錄（`.slot1.lock`、`.slot2.lock`、`.slot3.lock`、`.records.lock` 或 `.settings.lock`），保留所有存檔與備份檔。
 
@@ -291,7 +297,10 @@ godot --headless --fixed-fps 60 --script tests/egg_cabinet_test.gd
 godot --headless --fixed-fps 60 --script tests/egg_flow_test.gd
 godot --headless --script tests/save_store_test.gd
 godot --headless --script tests/checkpoint_test.gd
+godot --headless --script tests/district_routes_test.gd
+godot --headless --script tests/district_progress_test.gd
 godot --headless --script tests/guardian_test.gd
+godot --headless --script tests/district_guardians_test.gd
 godot --headless --script tests/street_events_test.gd
 godot --headless --fixed-fps 60 --script tests/session_test.gd
 godot --headless --fixed-fps 60 --script tests/menu_test.gd
@@ -310,6 +319,7 @@ godot --headless --script tests/station_loader_fall_test.gd
 godot --headless --script tests/porter_test.gd
 godot --headless --script tests/audio_station_test.gd
 godot --headless --script tests/station_journal_test.gd
+godot --headless --script tests/district_journal_test.gd
 godot --headless --script tests/old_city_test.gd
 godot --headless --script tests/sogo_midnight_test.gd
 godot --headless --script tests/seventh_street_test.gd

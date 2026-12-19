@@ -4,6 +4,8 @@ const Records = preload("res://run_records.gd")
 const Rating = preload("res://battle_rating.gd")
 const Ending = preload("res://ending_view.gd")
 const GhostEnding = preload("res://ghost_ending.gd")
+const JOURNAL_PAGES := ["舊城風雲", "街頭拾遺", "小頭目圖鑑"]
+const JOURNAL_ROWS := 8
 const STAMP := 2.6
 const REVEAL := 3.3
 const Ghost = preload("res://ghost_view.gd")
@@ -23,6 +25,7 @@ var stamped := false
 var released := {"台中彩蛋": _open_egg}
 var page := "title"
 var journal_open := false
+var journal_page := 0
 var cursor := 0
 var slot := 1
 var clock := 0.0
@@ -84,6 +87,9 @@ func step(main, dt: float) -> bool:
 	if page == "records" and dx:
 		journal_open = not journal_open
 		main.sound.cue("menu_move")
+	elif page == "records" and journal_open and dy:
+		journal_page = posmod(journal_page + dy, JOURNAL_PAGES.size())
+		main.sound.cue("menu_move")
 	elif page == "slots" and dx:
 		slot = 1 + posmod(slot - 1 + dx, 3)
 		main.sound.cue("menu_move")
@@ -139,7 +145,7 @@ func _back(m) -> void:
 func _accept(m) -> void:
 	if page == "slots":
 		match m.session.statuses[slot - 1]:
-			"future": return
+			"future", "unreadable": return
 			"empty": m.begin_slot(slot, false)
 			_:
 				page = "file"
@@ -162,6 +168,7 @@ func _accept(m) -> void:
 		"繼續遊戲": m.begin_slot(m.session.latest() if page == "title" else slot, true)
 		"破關紀錄":
 			journal_open = false
+			journal_page = 0
 			page = "records"
 		"設定":
 			page = "settings"
@@ -245,7 +252,10 @@ func draw(main) -> void:
 
 func _footer(m, hint: String) -> void:
 	m.draw_rect(Rect2(0, 650, 1280, 70), INK)
-	_text(m, hint + "      J  確認" + ("      Esc  返回" if page != "title" else ""), 65, 694, 22, AQUA)
+	var action_hint := "      J / Esc  返回" if page == "records" else "      J  確認"
+	if page not in ["title", "records"]:
+		action_hint += "      Esc  返回"
+	_text(m, hint + action_hint, 65, 694, 22, AQUA)
 	if OS.has_feature("web"):
 		_text(m, "清除瀏覽器資料可能遺失存檔", 888, 694, 20, MUTED)
 
@@ -279,7 +289,7 @@ func _draw_slots(m) -> void:
 		var run: Dictionary = m.session.slots[i]
 		var status: String = m.session.statuses[i]
 		if run.is_empty():
-			var label: String = {"empty": "開始新遊戲", "future": "需要較新版本"}.get(status, "存檔異常")
+			var label: String = {"empty": "開始新遊戲", "future": "需要較新版本", "unreadable": "無法讀取"}.get(status, "存檔異常")
 			_text(m, label, x + 102, y + 240, 28, edge if status == "empty" else CORAL)
 			continue
 		m.draw_texture_rect_region(m.SHEET, Rect2(x + 25, y + 85, 82, 82), Rect2(87, 7, 181, 181))
@@ -369,18 +379,21 @@ func _draw_records(m) -> void:
 	if journal_open:
 		var found: Array = book.get("journal", [])
 		_text(m, "中港路見聞錄", 68, 79, 42, GOLD)
-		_text(m, "舊城風雲    %d / %d" % [found.size(), Records.JOURNAL.size()], 960, 75, 26, AQUA)
+		_text(m, "%s　%d / %d 頁" % [JOURNAL_PAGES[journal_page], journal_page + 1, JOURNAL_PAGES.size()],
+			507, 75, 26, PAPER)
+		_text(m, "已收錄　%d / %d" % [found.size(), Records.JOURNAL.size()], 960, 75, 26, AQUA)
 		var y := 111
-		for entry: String in Records.JOURNAL:
+		var first := journal_page * JOURNAL_ROWS
+		for entry: String in Records.JOURNAL.keys().slice(first, first + JOURNAL_ROWS):
 			var info: Array = Records.JOURNAL[entry]
 			var known := entry in found
 			_box(m, 64, y, 1152, 58, AQUA if known else MUTED)
 			_text(m, info[0], 88, y + 36, 20, AQUA if known else MUTED)
-			_text(m, entry if known else "？？？", 271, y + 38, 24, GOLD if known else MUTED)
+			_text(m, entry if known else "尚未收錄", 271, y + 38, 24, GOLD if known else MUTED)
 			if known:
-				_text(m, info[1], 489, y + 36, 20)
+				_text(m, info[1], 489, y + 36, 20, PAPER, 704)
 			y += 65
-		_footer(m, "← →  破關紀錄")
+		_footer(m, "← →  破關紀錄      ↑ ↓  換頁")
 		return
 	_text(m, "破關紀錄", 68, 79, 42, GOLD)
 	_text(m, "累計通關  %d  次" % book.get("total", 0), 962, 75, 26, AQUA)
