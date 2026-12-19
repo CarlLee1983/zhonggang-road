@@ -5,6 +5,7 @@ const Station = preload("res://station.gd")
 # Full V1 cels. Each column has its own distance from the front edge to the wheels.
 const EDGES := [0, 440, 865, 1310, 1774]
 const FRONT := [91, 72, 76, 94]
+const RECOIL := 8  # First cel of the fall sheet.
 const FALL := [
 	Rect2(161, 82, 438, 366), Rect2(816, 80, 581, 368),
 	Rect2(39, 572, 626, 345), Rect2(751, 717, 763, 235),
@@ -32,13 +33,14 @@ static func prepare() -> void:
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
-	if poses == null:
-		return
+	draw_frame(canvas, feet, foe.facing, body_frame(foe, time))
+
+
+static func body_frame(foe: Combat.Fighter, time: float) -> int:
 	var frame := 0
 	match foe.pose:
 		"hurt":
-			fall(canvas, feet, -foe.facing, 0.0)
-			return
+			return RECOIL
 		"walk":
 			frame = 2 + int(time * 6.0) % 2
 		"warn":
@@ -52,10 +54,19 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 				frame = 4 if foe._pose_time > 0.11 else (5 if foe._pose_time > 0.055 else 6)
 		"charge":
 			frame = 2 + int((Station.CART_CHARGE_TIME - foe._pose_time) * 12.0) % 2
+	return frame
+
+
+static func draw_frame(canvas: CanvasItem, feet: Vector2, facing: int, frame: int) -> void:
+	if poses == null:
+		return
+	if frame == RECOIL:
+		fall(canvas, feet, -facing, 0.0)
+		return
 	var col := frame % 4
 	var crop := Rect2(EDGES[col], 444 if frame >= 4 else 0, EDGES[col + 1] - EDGES[col], 400 if frame >= 4 else 402)
 	var size := crop.size * 0.58
-	canvas.draw_set_transform(feet, 0, Vector2(foe.facing, 1))
+	canvas.draw_set_transform(feet, 0, Vector2(facing, 1))
 	canvas.draw_texture_rect_region(poses, Rect2(Vector2(FRONT[col], 0) - size, size), crop)
 	canvas.draw_set_transform(Vector2.ZERO)
 

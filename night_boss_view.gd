@@ -23,6 +23,10 @@ static func draw_counter(canvas: CanvasItem, feet: Vector2, time: float, calling
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+	draw_frame(canvas, feet, foe.facing, body_frame(foe, time))
+
+
+static func body_frame(foe: Combat.Fighter, time: float) -> int:
 	var frame := 0
 	match foe.pose:
 		"walk":
@@ -38,7 +42,11 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			frame = 6
 		"hurt":
 			frame = 7
-	_cel(canvas, feet, foe.facing, SHEET, 4, frame)
+	return frame
+
+
+static func draw_frame(canvas: CanvasItem, feet: Vector2, facing: int, frame: int) -> void:
+	_cel(canvas, feet, facing, SHEET, 4, frame)
 
 
 static func knockdown(canvas: CanvasItem, feet: Vector2, facing: int, flight: float) -> void:

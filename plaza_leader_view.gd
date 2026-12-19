@@ -11,8 +11,10 @@ const FALL_TIME := preload("res://station.gd").PLAZA_LEADER_FALL_TIME
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
-	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
-	canvas.draw_circle(Vector2.ZERO, 55.0, Color("15112699"))
+	draw_frame(canvas, feet, foe.facing, body_frame(foe, time), foe._pose_time)
+
+
+static func body_frame(foe: Combat.Fighter, time: float) -> int:
 	var frame := 2 if floori(time * 4.5) % 2 == 0 else 3
 	match foe.pose:
 		"entry":
@@ -31,11 +33,18 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			frame = 10 if foe._pose_time > 0.08 else 11
 		"pulse":
 			frame = 14
-			preload("res://plaza_speaker_view.gd")._pulse(canvas, feet, clampf(1.0 - foe._pose_time / 0.38, 0.0, 1.0))
 		"hurt":
 			frame = 15
-	var tint := Color("ffb9a2") if foe.pose == "hurt" else Color.WHITE
-	_draw_cel(canvas, SHEET, 4, feet, foe.facing, frame, tint)
+	return frame
+
+
+static func draw_frame(canvas: CanvasItem, feet: Vector2, facing: int, frame: int, pulse_time := -1.0) -> void:
+	canvas.draw_set_transform(feet, 0.0, Vector2(1, 0.17))
+	canvas.draw_circle(Vector2.ZERO, 55.0, Color("15112699"))
+	if frame == 14 and pulse_time >= 0.0:
+		preload("res://plaza_speaker_view.gd")._pulse(canvas, feet, clampf(1.0 - pulse_time / 0.38, 0.0, 1.0))
+	var tint := Color("ffb9a2") if frame == 15 else Color.WHITE
+	_draw_cel(canvas, SHEET, 4, feet, facing, frame, tint)
 
 
 static func knockdown(canvas: CanvasItem, feet: Vector2, away: int, flight: float) -> void:

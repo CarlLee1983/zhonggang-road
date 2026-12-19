@@ -1227,9 +1227,10 @@ func _sweep_impact(origin: Vector2, damage: int) -> void:
 				rating.hit(move)
 			# Keep the boss visible until the cinematic finishes, even on a lethal hit.
 			continue
-		if enemy.elite or enemy.guardian or enemy.kind == Station.GHOST_KIND or enemy._style == "kingpin":
+		if enemy.elite or enemy.guardian or enemy.porter or enemy.kind == Station.GHOST_KIND or enemy._style == "kingpin":
 			var direction := 1 if enemy.pos.x >= origin.x else -1
 			_receive_hit(enemy, damage, 120.0, direction, 0.0)
+			enemy.facing = -direction
 			enemy.pose = "knocked_down"
 			enemy._pose_time = 0.75
 			enemy.rush_return = false

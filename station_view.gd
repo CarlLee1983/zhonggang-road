@@ -73,6 +73,7 @@ const GOLD := Color("ffda52")
 const MINT := Color("68ffe0")
 const SMOKE := Color("eee0be")
 const BURST_LENGTH := 0.46
+const GUARDIAN_DOWN := -2
 const LOADER_FALL_TIME := 0.86
 const LOADER_FALL_FRAMES := [
 	Rect2i(74, 160, 398, 290), Rect2i(536, 113, 415, 336), Rect2i(1068, 63, 416, 369),
@@ -113,24 +114,43 @@ func puppet_exit(feet: Vector2, broken: bool) -> void:
 	bursts.append({"clockwork": true, "feet": feet, "direction": 1, "broken": broken, "duration": 0.46, "age": 0.0})
 
 
+static func guardian_frame(foe: Combat.Fighter, time: float) -> int:
+	if foe.pose == "knocked_down":
+		return GUARDIAN_DOWN
+	if foe.porter:
+		return StationPorterView.body_frame(foe, time)
+	if foe.kind == Station.STALL_KIND:
+		return NightBossView.body_frame(foe, time)
+	if foe.old_city == "dancer":
+		return PlazaLeaderView.body_frame(foe, time)
+	if foe.old_city == "general":
+		return MuseumView.body_frame(foe, time)
+	return -1
+
+
 func defeat(feet: Vector2, kind: int, direction: int, style: String, elite: bool,
-		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false, facing := 0) -> void:
+		stop := -1, roll := 0, old_city := "", porter := false, contact_delay := 0.0, guardian := false,
+		facing := 0, before_contact := -1) -> void:
 	if guardian and old_city == "general":
 		bursts.append({"clockmaker": true, "feet": feet, "direction": direction,
 			"facing": facing if facing != 0 else -direction,
+			"before_contact": before_contact,
 			"duration": Station.GUARDIAN_FALL_TIME, "age": 0.0, "delay": contact_delay})
 		return
 	if guardian and kind == Station.STALL_KIND:
 		var driver_facing := facing if facing != 0 else -direction
 		bursts.append({"night_boss": true, "feet": feet, "direction": direction, "facing": driver_facing,
+			"before_contact": before_contact,
 			"duration": NightBossView.FALL_TIME, "age": 0.0, "delay": contact_delay})
 		return
 	if porter:
 		bursts.append({"porter": true, "feet": feet, "direction": direction,
-			"duration": Station.PORTER_FALL_TIME, "age": 0.0})
+			"facing": facing, "before_contact": before_contact,
+			"duration": Station.PORTER_FALL_TIME, "age": 0.0, "delay": contact_delay})
 		return
 	if guardian and old_city == "dancer":
 		bursts.append({"plaza_leader": true, "feet": feet, "direction": direction,
+			"facing": facing, "before_contact": before_contact,
 			"duration": PlazaLeaderView.FALL_TIME, "age": 0.0, "delay": contact_delay})
 		return
 	if OldCityView.SHEETS.has(old_city):
@@ -826,7 +846,39 @@ func _draw_loader_fall(canvas: CanvasItem, feet: Vector2, direction: int, age: f
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> void:
+static func _awaiting_contact(burst: Dictionary) -> bool:
+	return burst.get("before_contact", -1) != -1 and burst.age < burst.delay and not is_equal_approx(burst.age, burst.delay)
+
+
+func pending_guardian_contact() -> bool:
+	return bursts.any(_awaiting_contact)
+
+
+static func draw_before_contact(canvas: CanvasItem, feet: Vector2, burst: Dictionary) -> void:
+	var down: bool = burst.before_contact == GUARDIAN_DOWN
+	if burst.get("porter", false):
+		if down:
+			StationPorterView.fall(canvas, feet, -burst.facing, 0.54)
+		else:
+			StationPorterView.draw_frame(canvas, feet, burst.facing, burst.before_contact)
+	elif burst.get("clockmaker", false):
+		if down:
+			MuseumView.knockdown(canvas, feet, burst.facing, 1.0)
+		else:
+			MuseumView.draw_frame(canvas, feet, burst.facing, burst.before_contact)
+	elif burst.get("night_boss", false):
+		if down:
+			NightBossView.knockdown(canvas, feet, burst.facing, 1.0)
+		else:
+			NightBossView.draw_frame(canvas, feet, burst.facing, burst.before_contact)
+	elif burst.get("plaza_leader", false):
+		if down:
+			PlazaLeaderView.knockdown(canvas, feet, -burst.facing, 1.0)
+		else:
+			PlazaLeaderView.draw_frame(canvas, feet, burst.facing, burst.before_contact)
+
+
+func draw_effects(canvas: CanvasItem, left: float, phone_active := false, actors: Array = []) -> void:
 	if _evade_time > 0.0:
 		var center := _evade_feet - Vector2(left, 0)
 		for i in range(1, 4):
@@ -846,8 +898,12 @@ func draw_effects(canvas: CanvasItem, left: float, phone_active := false) -> voi
 		if burst.get("station_loader", false):
 			_draw_loader_fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))
 			continue
+		if _awaiting_contact(burst):
+			# Until contact the guardian still sorts like a fighter, in front of or behind the hero.
+			actors.append({"pos": feet, "held_guardian": burst})
+			continue
 		if burst.get("porter", false):
-			StationPorterView.fall(canvas, feet - Vector2(left, 0), direction, burst.age)
+			StationPorterView.fall(canvas, feet - Vector2(left, 0), direction, fall_age(burst))
 			continue
 		if burst.get("clockmaker", false):
 			MuseumView.fall(canvas, feet - Vector2(left, 0), burst.facing, direction, fall_age(burst))

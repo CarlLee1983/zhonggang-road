@@ -42,6 +42,7 @@ func _initialize() -> void:
 				break
 		var expected := [-1, 1, "loader", -1] if hp < 150 else [-1, "loader", 1]
 		_expect(moves == expected and shots.size() == 3, "cart alternates with three parcels, turning only below half HP: %s / %s" % [moves, shots.size()])
+	_test_special_damage()
 	_test_exit_during_fall()
 	print("Porter failures: ", failed)
 	quit(1 if failed else 0)
@@ -61,6 +62,23 @@ func _expect(ok: bool, label: String) -> void:
 		push_error(label)
 
 
+func _test_special_damage() -> void:
+	for team in [true, false]:
+		var game := _encounter()
+		var porter := game.enemies[0]
+		porter.pos = Vector2(game.station.exit_x, 600)
+		game.hero.pos = porter.pos + Vector2(-90 if team else 90, 0)
+		porter.facing = 1 if team else -1
+		game.energy = Combat.MAX_ENERGY
+		_expect(game.use_special(0.5 if team else 1.0, Vector2.RIGHT, 1), "activate a full-screen attack")
+		var duration := Combat.TEAM_DURATION if team else game.super_duration()
+		var damage := Combat.TEAM_DAMAGE if team else Combat.ULTIMATE_DAMAGE
+		game.step(duration, Vector2.ZERO, false, false, false)
+		_expect(porter.hp == 300 - damage and porter.pose == "knocked_down" and game.state == "fight",
+			"the porter takes guardian damage instead of the ordinary crowd clear (%d)" % damage)
+		_expect(porter.facing == (-1 if team else 1), "the fallen porter faces the source of this strike")
+
+
 func _test_exit_during_fall() -> void:
 	var game := _encounter()
 	var porter := game.enemies[0]
@@ -74,11 +92,9 @@ func _test_exit_during_fall() -> void:
 		if game.state == "clear":
 			break
 	_expect(game.state == "clear" and game.checkpoint_data().stage == 1, "settle the porter before the walk out")
-	for frame in 39:
+	_expect(is_equal_approx(game.station.porter_fall, 1.12 - FRAME), "1.12s fall starts on the impact step")
+	for frame in 66:
 		game.step(FRAME, Vector2.RIGHT, false, false, false)
 	_expect(game.stage == 0, "holding right at the exit leaves time to see the porter land")
-	for frame in 35:
-		game.step(FRAME, Vector2.RIGHT, false, false, false)
-		if game.stage != 0:
-			break
+	game.step(FRAME, Vector2.RIGHT, false, false, false)
 	_expect(game.stage == 1, "held movement continues to the plaza after the fall")

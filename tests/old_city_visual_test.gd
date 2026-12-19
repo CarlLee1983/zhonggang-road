@@ -35,6 +35,7 @@ func _run() -> void:
 	await _check_old_city_polish()
 	await _check_porter()
 	await _check_guardians()
+	await _check_guardian_followup()
 	await _check_clockmaker()
 	await _check_plaza_leader()
 	await _check_night_boss()
@@ -442,14 +443,26 @@ func _check_porter() -> void:
 	foe.pose = "knocked_down"
 	_check_porter_cel(await _image("porter-down"), fall, Rect2i(751, 717, 763, 235), 120.63, -1, 0.51)
 	foe.hp = 1
-	foe.pose = "idle"
+	foe.pose = "warn"
+	foe.street_move = "cart"
+	foe._pose_time = 0.18
+	var arena_camera: float = scene.camera_x
 	game.hero.pos = foe.pos - Vector2(80, 0)
 	scene.buffered.punch = 0.1
 	scene._play_frame(1.0 / 60.0)
 	scene.impact = 0.0
-	scene.camera_x = foe.pos.x - FEET.x
 	game.hero.pos.x -= 300
-	scene.station_view.tick(0.18)
+	var before := await _before_contact(3, arena_camera, "porter-before")
+	_check_porter_cel(before, sheet, Rect2i(440, 0, 425, 402), 72, -1)
+	var impact := await _image("porter-contact")
+	_check_porter_cel(impact, fall, Rect2i(161, 82, 438, 366), 69.25, -1, 0.51)
+	if before.get_pixel(884, 71).to_rgba32() != scene.GOLD.to_rgba32() \
+			or impact.get_pixel(884, 71).to_rgba32() != scene.MINT.to_rgba32() \
+			or before.get_pixel(1080, 180).r8 < 90 or impact.get_pixel(1080, 180).r8 > 65 \
+			or before.get_pixel(512, 104).r8 < 90 or impact.get_pixel(512, 104).r8 > 65:
+		failures += 1
+		printerr("The final bar, exit arrow and reward must wait for contact")
+	scene.station_view.tick(0.13)
 	_check_porter_cel(await _image("porter-fall"), fall, Rect2i(816, 80, 581, 368), 91.86, -1, 0.51)
 	scene.station_view.tick(0.22)
 	_check_porter_cel(await _image("porter-flip"), fall, Rect2i(39, 572, 626, 345), 98.97, -1, 0.51)
@@ -602,33 +615,37 @@ func _check_guardians() -> void:
 		if recovery.get_region(body).get_data() == second.get_region(body).get_data():
 			failures += 1
 			printerr("Guardian must recover at ", game.stage)
-		game.hero.pos = foe.pos - Vector2(80, 0)
+		# Walk crosses a cel boundary on this physics step. Hold the last visible cel.
+		foe.pose = "walk"
+		scene.elapsed = 0.192 if game.stage == 4 else 0.108
+		# Leave enough of the wide cart visible for atlas sampling behind the hero.
+		game.hero.pos = foe.pos - Vector2(112 if game.stage == 4 else 80, 16 if game.stage == 1 else 0)
 		var arena_camera: float = scene.camera_x
 		scene.buffered.punch = 0.1
 		scene._play_frame(1.0 / 60.0)
 		scene.impact = 0.0
+		var before := await _before_contact(3, arena_camera, str(game.stage) + "-punch-before")
 		if game.stage == 1:
-			scene.camera_x = arena_camera
-			scene.station_view.tick(0.05)
+			# His feet are closer to the camera. The incoming fist must stay behind his body.
+			_check_atlas(before, preload("res://assets/characters/plaza_leader.png").get_image(),
+					4, -1, FEET, Vector2i(288, 224), 220, 0.98)
 			_check_leader_cel(await _image("leader-punch-contact"),
 					preload("res://assets/characters/plaza_leader_fall.png").get_image(), 0, -1)
-			scene.station_view.tick(0.47)
 		elif game.stage == 4:
-			scene.camera_x = arena_camera
-			scene.station_view.tick(0.05)
+			_check_atlas(before, preload("res://assets/characters/night_boss.png").get_image(),
+					3, -1, FEET, Vector2i(352, 240), 234)
 			_check_atlas(await _image("night-punch-contact"),
 					preload("res://assets/characters/night_boss_fall.png").get_image(), 0, -1,
 					FEET, Vector2i(352, 240), 234)
 			game.hero.pos.x -= 300
-			scene.station_view.tick(0.47)
 		else:
-			scene.camera_x = arena_camera
-			scene.station_view.tick(0.05)
+			_check_atlas(before, preload("res://assets/characters/clockmaker.png").get_image(),
+					4, -1, FEET, Vector2i(352, 240), 232)
 			_check_atlas(await _image("clock-punch-contact"),
 					preload("res://assets/characters/clockmaker_fall.png").get_image(), 0, -1,
 					FEET, Vector2i(352, 240), 232)
 			game.hero.pos.x -= 300
-			scene.station_view.tick(0.47)
+		scene.station_view.tick(0.47)
 		var fallen := await _image(str(game.stage) + "-fall")
 		scene.station_view.tick(1.0)
 		var clear := await _image(str(game.stage) + "-clear")
@@ -637,6 +654,98 @@ func _check_guardians() -> void:
 			failures += 1
 			printerr("Guardian must land before leaving at ", game.stage)
 		scene.station_view.reset()
+
+
+func _check_guardian_followup() -> void:
+	for stage in [0, 1, 4, Station.MUSEUM_PLAZA_STOP]:
+		var game := Combat.new()
+		scene.game = game
+		game.started = true
+		game.stage = stage
+		game._load_encounter()
+		scene._reset_presentation()
+		scene.wait_for_release = false
+		game.station.cleared = 11
+		game.hero.pos.x = game.station.waves[11].at
+		game.step(1.0 / 60, Vector2.RIGHT, false, false, false)
+		var arena := game.station.arena_left
+		scene.camera_x = arena
+		var foe := game.enemies[0]
+		foe.pos = Vector2(FEET) + Vector2(arena - 120, 0)
+		foe.hp = Combat.TEAM_DAMAGE + 1
+		foe.facing = 1
+		game.hero.pos = foe.pos - Vector2(10, 16)
+		game.energy = Combat.TEAM_COST
+		game.call_team()
+		game.step(Combat.TEAM_DURATION, Vector2.ZERO, false, false, false, arena)
+		if foe.pose != "knocked_down" or foe.hp != 1:
+			failures += 1
+			printerr("Team attack must leave a vulnerable guardian at ", stage)
+			continue
+		var down := await _image()
+		scene.buffered.punch = 0.1
+		scene._play_frame(1.0 / 60.0)
+		scene.impact = 0.0
+		var held := await _before_contact(3, arena, str(stage) + "-down-before")
+		# Both cart drivers land to the right of the wheels. Avoid sampling road through the spokes.
+		var area := Rect2i(FEET + Vector2i(75 if stage in [0, 4] else -36, -65), Vector2i(85, 52))
+		if stage == 4:
+			var sheet := preload("res://assets/characters/night_boss_fall.png").get_image()
+			for image: Image in [down, held]:
+				_check_atlas(image, sheet, 2, -1, FEET, Vector2i(352, 240), 234, 0.95)
+		if game.state != "clear" or down.get_region(area).get_data() != held.get_region(area).get_data():
+			failures += 1
+			printerr("Lethal follow-up must keep the grounded guardian until contact at ", stage)
+		scene.station_view.reset()
+	await _check_porter_ultimate()
+
+
+func _check_porter_ultimate() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.started = true
+	scene._reset_presentation()
+	scene.wait_for_release = false
+	game.station.cleared = 11
+	game.hero.pos.x = game.station.waves[11].at
+	game.step(1.0 / 60, Vector2.RIGHT, false, false, false)
+	var arena := game.station.arena_left
+	scene.camera_x = arena
+	var foe := game.enemies[0]
+	foe.pos = Vector2(FEET) + Vector2(arena + 120, 0)
+	foe.hp = Combat.ULTIMATE_DAMAGE + 1
+	game.hero.pos = foe.pos + Vector2(40, 0)
+	game.energy = Combat.MAX_ENERGY
+	game.use_special(1.0, Vector2.LEFT, -1)
+	game.step(game.super_duration(), Vector2.ZERO, false, false, false, arena)
+	if foe.pose != "knocked_down" or foe.hp != 1:
+		failures += 1
+		printerr("Ultimate must leave the porter on the ground")
+		return
+	game.hero.pos = foe.pos + Vector2(85, -16)
+	game.hero.facing = -1
+	var sheet := preload("res://assets/characters/station_porter_fall.png").get_image()
+	var crop := Rect2i(751, 717, 763, 235)
+	_check_porter_cel(await _image("porter-ultimate"), sheet, crop, 120.63, 1, 0.51)
+	scene.buffered.punch = 0.1
+	scene._play_frame(1.0 / 60)
+	scene.impact = 0.0
+	var held := await _before_contact(3, arena, "porter-ultimate-before")
+	_check_porter_cel(held, sheet, crop, 120.63, 1, 0.51)
+	if game.state != "clear":
+		failures += 1
+		printerr("Punch from the right must finish the porter")
+	scene.station_view.reset()
+
+
+func _before_contact(ticks: int, camera: float, label: String) -> Image:
+	for tick in ticks - 1:
+		scene._play_frame(1.0 / 60.0)
+	scene.camera_x = camera
+	var before := await _image(label)
+	scene._play_frame(1.0 / 60.0)
+	scene.camera_x = camera
+	return before
 
 
 func _check_clockmaker() -> void:
@@ -673,11 +782,13 @@ func _check_clockmaker() -> void:
 	foe.pose = "idle"
 	foe.hp = 1
 	game.hero.pos = foe.pos - Vector2(80, 0)
+	scene.elapsed = 0.0
 	scene.buffered.kick = 0.1
 	scene._play_frame(1.0 / 60.0)
 	scene.impact = 0.0
 	scene.camera_x = arena
-	scene.station_view.tick(0.10)
+	var before_kick := await _before_contact(6, arena, "clock-kick-before")
+	_check_atlas(before_kick, sheet, 2, -1, FEET, cell, 232)
 	_check_atlas(await _image("clock-kick-contact"), fall, 0, -1, FEET, cell, 232)
 	game.hero.pos.x -= 300
 	for i in 3:
@@ -743,12 +854,14 @@ func _check_night_boss() -> void:
 		frame += 1
 	foe.pose = "idle"
 	game.hero.pos = foe.pos - Vector2(80, 0)
+	scene.elapsed = 0.0
 	scene.buffered.kick = 0.1
 	scene._play_frame(1.0 / 60.0)
 	scene.impact = 0.0
 	scene.camera_x = arena_camera
 	var fall := preload("res://assets/characters/night_boss_fall.png").get_image()
-	scene.station_view.tick(0.10)
+	var before_kick := await _before_contact(6, arena_camera, "night-kick-before")
+	_check_atlas(before_kick, sheet, 0, -1, FEET, Vector2i(352, 240), 234)
 	_check_atlas(await _image("night-kick-contact"), fall, 0, -1, FEET, Vector2i(352, 240), 234)
 	game.hero.pos.x -= 300
 	for i in 3:
@@ -872,11 +985,14 @@ func _check_plaza_leader() -> void:
 	foe.hp = 1
 	foe.pose = "idle"
 	game.hero.pos = foe.pos - Vector2(80, 0)
+	foe.facing = 1  # Rear hit must preserve the original facing until contact.
+	scene.elapsed = 0.0
 	scene.buffered.kick = 0.1
 	scene._play_frame(1.0 / 60.0)
 	scene.impact = 0.0
 	scene.camera_x = arena_camera
-	scene.station_view.tick(0.10)
+	var before_kick := await _before_contact(6, arena_camera, "leader-kick-before")
+	_check_leader_cel(before_kick, sheet, 2, 1)
 	_check_leader_cel(await _image("leader-kick-contact"), fall, 0, -1)
 	scene.station_view.tick(0.42)
 	_check_leader_cel(await _image("leader-fall"), fall, 3, -1, Vector2i(105, 0))
@@ -920,7 +1036,7 @@ func _check_leader_cel(image: Image, sheet: Image, frame: int, facing: int, shif
 
 
 func _check_atlas(image: Image, sheet: Image, frame: int, facing: int, feet: Vector2i,
-		cell: Vector2i, baseline: int) -> void:
+		cell: Vector2i, baseline: int, min_match := 0.72) -> void:
 	var cols := roundi(sheet.get_width() / float(cell.x))
 	var region := Rect2i(Vector2i(frame % cols, floori(frame / float(cols))) * cell, cell)
 	var expected := sheet.get_region(region)
@@ -937,7 +1053,7 @@ func _check_atlas(image: Image, sheet: Image, frame: int, facing: int, feet: Vec
 			var actual := image.get_pixel(feet.x + x - (cell.x >> 1), feet.y + y - baseline)
 			if abs(pixel.r8 - actual.r8) + abs(pixel.g8 - actual.g8) + abs(pixel.b8 - actual.b8) <= 12:
 				matches += 1
-	if samples < 300 or matches < samples * 0.72:
+	if samples < 300 or matches < samples * min_match:
 		failures += 1
 		printerr("Atlas %s frame %d: %d/%d matching pixels" % [cell, frame, matches, samples])
 

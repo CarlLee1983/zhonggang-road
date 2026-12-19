@@ -819,9 +819,15 @@ func _play_frame(dt: float) -> void:
 	var station_clears := game.station.cleared if game.station != null else 0
 	var rear_notice := game.station.rear_notice if game.station != null else 0.0
 	var station_poses: Array[String] = []
+	var guardian_frame := -1
+	var guardian_facing := 0
 	if game.station != null:
 		for enemy: Combat.Fighter in targets:
 			station_poses.append(enemy.pose)
+			if enemy.porter or (enemy.guardian and stage in [1, 4, Station.MUSEUM_PLAZA_STOP]):
+				# Save the last visible cel before combat replaces the pose and facing.
+				guardian_frame = StationView.guardian_frame(enemy, elapsed - dt)
+				guardian_facing = enemy.facing
 	if charged:
 		_dash_path.clear()
 		_dash_path.append(game.hero.pos - Vector2(0, height))
@@ -1061,12 +1067,16 @@ func _play_frame(dt: float) -> void:
 				sound.cue("station_defeat")
 			var delay := 0.0 if collision_directions.has(targets[i]) else contact_delay
 			var feet: Vector2 = targets[i].pos
-			if stage in [1, 4, Station.MUSEUM_PLAZA_STOP] and targets[i].guardian and delay > 0.0:
+			var before_contact := -1
+			var facing: int = targets[i].facing
+			if delay > 0.0 and (targets[i].guardian or targets[i].porter) and guardian_frame != -1:
+				before_contact = guardian_frame
+				facing = guardian_facing
 				# Combat already applied knockback. The guardian slides from contact in the fall animation.
 				feet.x = contacts[i].x
 			station_view.defeat(feet, targets[i].kind, away, targets[i]._style, targets[i].elite,
 					stage, game._street_roll, targets[i].old_city, targets[i].porter,
-					delay, targets[i].guardian, targets[i].facing)
+					delay, targets[i].guardian, facing, before_contact)
 	if room < 0 and game.street_events != null:
 		if game.street_events.puppet_hit:
 			if not hit_shown and team_before < 0.0 and super_before < 0.0:
@@ -1705,6 +1715,8 @@ func _actor_rank(actor) -> int:
 	if actor is BaseballView.Player:
 		return 0
 	if actor is Dictionary:
+		if actor.has("held_guardian"):
+			return 2
 		return 1 if actor.has("prop") else 3
 	if actor is Combat.Fighter and actor == game.hero:
 		return 4
@@ -1820,7 +1832,7 @@ func _draw_game() -> void:
 			actors.append({"pos": game.cargo_pos, "prop": "cargo"})
 		if game.parcel_pos != Vector2.ZERO and game.parcel_direction == 0:
 			actors.append({"pos": game.parcel_pos, "prop": "parcel"})
-		station_view.draw_effects(self, offset.x, game.station.phone_phase != "")
+		station_view.draw_effects(self, offset.x, game.station.phone_phase != "", actors)
 		if game.station.jelly_box != Vector2.ZERO:
 			var box := game.station.jelly_box - offset
 			var age := game.station.jelly_age
@@ -1863,6 +1875,9 @@ func _draw_game() -> void:
 				_label("!", feet - Vector2(6, 190 if actor.actor == 3 else 155), 38, GOLD)
 			continue
 		if actor is Dictionary:
+			if actor.has("held_guardian"):
+				StationView.draw_before_contact(self, actor.pos - offset, actor.held_guardian)
+				continue
 			if actor.has("prop"):
 				match actor.prop:
 					"luggage":
@@ -1905,8 +1920,7 @@ func _draw_game() -> void:
 				flight = clampf((game.team_time - Combat.TEAM_IMPACT) / 0.46, 0, 1)
 				var start := game.team_starts[game.team_targets.find(fighter)]
 				feet = start.lerp(fighter.pos, flight) - offset
-			var away := 1 if fighter.pos.x >= game.team_origin.x else -1
-			station_view.knockdown(self, fighter, feet, flight, away, game.stage, game._street_roll)
+			station_view.knockdown(self, fighter, feet, flight, -fighter.facing, game.stage, game._street_roll)
 			continue
 		if fighter.guardian:
 			var feet := fighter.pos - offset
@@ -2541,8 +2555,10 @@ func _hud() -> void:
 		_draw_boss_break()
 		draw_rect(Rect2(420, 60, 440, 22), INK)
 		draw_rect(Rect2(425, 65, 430.0 * boss.hp / boss.max_hp, 12), Color("ff5531") if angry else GOLD)
+	# The checkpoint is immediate. Reveal the exit and reward on the visible hit.
+	var pending_clear := game.station != null and game.state == "clear" and station_view.pending_guardian_contact()
 	if game.station != null:
-		_draw_station_progress()
+		_draw_station_progress(pending_clear)
 	var supplies := PackedStringArray()
 	if game.supply_attack_scale > 1.0:
 		supplies.append("攻擊+20%")
@@ -2559,7 +2575,7 @@ func _hud() -> void:
 			_overlay(stop)
 		return
 	var guardian_active := game.station != null and Station.has_segments(game.stage) and game.station.active and game.station.cleared == game.station.waves.size() - 1
-	if street_reward_time > 0.0 and not guardian_active:
+	if street_reward_time > 0.0 and not guardian_active and not pending_clear:
 		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
 		_center(street_reward, 119, 19, MINT)
 	if not game.started:
@@ -2751,19 +2767,20 @@ func _draw_phone_call(line: String) -> void:
 	_label(line, corner + Vector2(20, 32), 22, Color("fff4d4"))
 
 
-func _draw_station_route(current: int, total: int) -> void:
+func _draw_station_route(current: int, total: int, pending_clear: bool) -> void:
 	var section := floori((current - 1) / 3.0)
 	var title: String = Station.SEGMENT_NAMES[game.stage][section]
-	var landmark: String = "出口" if game.state == "clear" else game.station.waves[current - 1].landmark
+	var landmark: String = "出口" if game.state == "clear" and not pending_clear else game.station.waves[current - 1].landmark
 	draw_rect(Rect2(368, 19, 544, 74), Color("10152be8"))
 	var location := title if title == landmark else "%s    /    %s" % [title, landmark]
 	var line := "%s       %02d / %02d" % [location, current, total]
 	if game.stage == 0 and game.station.segment_left == Station.START_X and game.started:
 		line += "      行李 %d/3" % game.luggage_count()
 	_center(line, 49, 22, GOLD)
+	var cleared := game.station.cleared - int(pending_clear)
 	for i in total:
 		var x := 388 + i * 41 + floori(i / 3.0) * 5
-		var color := MINT if i < game.station.cleared else (GOLD if i == current - 1 else Color("546173"))
+		var color := MINT if i < cleared else (GOLD if i == current - 1 else Color("546173"))
 		draw_rect(Rect2(x, 67, 36, 7), color)
 	for foe in game.enemies:
 		if foe.porter or foe.guardian:
@@ -2774,12 +2791,14 @@ func _draw_station_route(current: int, total: int) -> void:
 			break
 
 
-func _draw_station_progress() -> void:
+func _draw_station_progress(pending_clear: bool) -> void:
 	var progress := game.station
 	var total: int = progress.waves.size()
 	var current := mini(progress.cleared + 1, total)
 	if Station.has_segments(game.stage):
-		_draw_station_route(current, total)
+		_draw_station_route(current, total, pending_clear)
+		if pending_clear:
+			return
 	else:
 		var width := minf((total + 1) * 93.0 + 24.0, 544.0)
 		var start_x := 640.0 - width * 0.5

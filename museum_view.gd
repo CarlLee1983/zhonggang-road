@@ -8,6 +8,10 @@ const CELL := Vector2(352, 240)
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:
+	draw_frame(canvas, feet, foe.facing, body_frame(foe, time))
+
+
+static func body_frame(foe: Combat.Fighter, time: float) -> int:
 	var frame := 2 + floori(time * 3) % 2
 	match foe.pose:
 		"entry":
@@ -25,7 +29,11 @@ static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: f
 			frame = 14
 		"hurt":
 			frame = 15
-	_maker(canvas, feet, foe.facing, MAKER, frame)
+	return frame
+
+
+static func draw_frame(canvas: CanvasItem, feet: Vector2, facing: int, frame: int) -> void:
+	_maker(canvas, feet, facing, MAKER, frame)
 
 
 static func knockdown(canvas: CanvasItem, feet: Vector2, facing: int, flight: float) -> void:
