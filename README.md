@@ -461,7 +461,9 @@ godot --mute-audio --disable-vsync --script tests/baseball_visual_test.gd
 
 [官網](https://zhonggang.gravito.dev/)和 [GitHub Pages 備用入口](https://carllee1983.github.io/zhonggang-road/site/)共用 `main` 的 `web/site/`。兩個「開始遊戲」都連回原本的遊戲網址，讓同一瀏覽器的玩家可以沿用存檔。
 
-發布官網時，將同一個提交的 `web/site/` 直接上傳到 Cloudflare Pages 的 `zhonggang-road` 專案根目錄，並同步至 `gh-pages` 的 `site/`。只交付該目錄內的靜態檔。更新遊戲時保留 `site/`，更新官網時保留遊戲首頁與所有分片。分別檢查兩站的海報、八章、文化文章、影音與遊戲入口。
+先把 `web/site/` 的靜態檔同步到 `gh-pages` 的 `site/`，略過 Cloudflare 專用的 `_redirects`。確認實機影片可以拖曳後，再將同一提交的 `web/site/`（含 `_redirects`）直接上傳到 Cloudflare Pages 的 `zhonggang-road` 專案根目錄。自訂網域 `zhonggang.gravito.dev` 使用開啟代理的 CNAME 指向 `zhonggang-road.pages.dev`。
+
+[Cloudflare Pages 會對分段請求回傳整個檔案](https://developers.cloudflare.com/pages/configuration/serving-pages/)，實測 Chrome 無法拖曳影片。因此只將 `/media/trailer.mp4` 暫時轉址到支援分段讀取的 GitHub Pages 同一支影片。更新遊戲時保留 `site/`，更新官網時保留遊戲首頁與所有分片。分別檢查兩站的海報、八章、文化文章、影音與遊戲入口。
 
 ## GitHub Pages
 
