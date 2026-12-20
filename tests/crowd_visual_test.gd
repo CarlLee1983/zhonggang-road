@@ -79,6 +79,7 @@ func _run() -> void:
 	await _check_driver_entry()
 	await _check_port_guard()
 	await _check_rush_overlap()
+	await _check_plaza_overlap()
 	print("Crowd visuals: %d failures" % failures)
 	quit(int(failures > 0))
 
@@ -193,6 +194,51 @@ func _check_rush_overlap() -> void:
 		await _check("rusher with defeated rear foe at %d" % stage, 0.0)
 		game.enemies.pop_back()
 		await _check("lone rusher at %d" % stage, 0.0)
+
+
+func _check_plaza_overlap() -> void:
+	var game: Combat = scene.game
+	game.stage = 1
+	game._load_encounter()
+	game.station.active = true
+	game.hero.pose = "idle"
+	# Wave 11. The fighters' feet round to the same pixel, but the jab draws in front.
+	var pin := Combat.Fighter.new(FEET + Vector2(9.42, 0.00122), 180, 2, -1, "kingpin")
+	pin.pose = "warn"
+	pin.street_move = "kingpin_jab"
+	pin._pose_time = 0.17
+	var other := Combat.Fighter.new(FEET + Vector2(-153, 17), 38, 1, 1, "dash")
+	game.enemies.assign([pin, other])
+	var header := Rect2i(566, 328, 166, 88)
+	game.hero.pos = Vector2(200, FEET.y)
+	var warning := await _frame(header)
+	await _check("plaza jab in front", FULL)
+	var visible := await _frame(header)
+	if warning.get_data() != visible.get_data() or visible.get_pixel(82, 80).to_rgba32() != scene.GOLD.to_rgba32():
+		failures += 1
+		printerr("Crowd obscures the kingpin's name, bar or warning")
+	pin.pos.x = FEET.x + 32
+	await _check("plaza jab moving aside", FULL * 0.5)
+	pin.pos.x = FEET.x + 52
+	await _check("plaza jab clear", 0.0)
+	pin.pos = FEET + Vector2(9, 38)
+	await _check("plaza warning at head height", 0.0)
+	pin.pos = FEET + Vector2(9, 2)
+	other.pose = "knocked_down"
+	await _check("plaza rear foe down", 0.0)
+	# The chair carrier covers the hero for 49 ticks even with his partner behind.
+	var chair := Combat.Fighter.new(FEET + Vector2(-14, 4), 58, 1, 1, "melee")
+	var partner := Combat.Fighter.new(FEET + Vector2(-73, -0.22), 58, 1, 1, "melee")
+	game.enemies.assign([chair, partner])
+	game.hero.facing = -1
+	await _check("plaza chair in front", FULL)
+	chair.pos.x = FEET.x - 32
+	await _check("plaza chair moving aside", FULL * 0.5)
+	chair.pos.x = FEET.x - 51
+	await _check("plaza chair clear", 0.0)
+	chair.pos.x = FEET.x - 14
+	game.enemies.pop_back()
+	await _check("plaza chair alone", 0.0)
 
 
 func _frame(area := AREA) -> Image:

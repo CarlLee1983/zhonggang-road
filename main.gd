@@ -1753,7 +1753,7 @@ func _actor_before(a, b) -> bool:
 	return _actor_rank(a) < _actor_rank(b)
 
 
-# In a crowd, show the hero through a pile-up or a dash that ends on top of him.
+# In a crowd, show the hero through a pile-up or a fighter covering him at close range.
 # Keep the original foot order when checking who is in front.
 func _crowd_overlap(actors: Array) -> float:
 	var hero := game.hero
@@ -1763,7 +1763,7 @@ func _crowd_overlap(actors: Array) -> float:
 		return 0.0
 	var coverage := 0.0
 	var centre := 0.0
-	var rush_overlap := 0.0
+	var close_overlap := 0.0
 	var active_foes := 0
 	var clear := 1.0
 	for actor in actors:
@@ -1789,14 +1789,16 @@ func _crowd_overlap(actors: Array) -> float:
 		# and fade as they move beyond striking distance.
 		if actor.kind in [1, 2] and actor._style in ["", "melee"]:
 			width = 1.0 - smoothstep(80.0, Station.MELEE_REACH, dx)
-		elif actor.kind == 1 and actor._style == "dash":
-			# A dash can finish on top of the hero and hide an entire guard.
-			rush_overlap = maxf(rush_overlap, depth * (1.0 - smoothstep(16.0, 48.0, dx)))
+		# Rushers and these wide plaza poses can hide the hero without a second foe in front.
+		if (actor.kind == 1 and actor._style == "dash") \
+				or StationView.PlazaKingpinView.applies(game.stage, actor.kind, actor._style) \
+				or StationView.PlazaBouncerView.applies(game.stage, actor.kind, actor._style):
+			close_overlap = maxf(close_overlap, depth * (1.0 - smoothstep(16.0, 48.0, dx)))
 		coverage += depth * width
 		centre = maxf(centre, depth * (1.0 - smoothstep(32.0, 54.0, dx)))
 	if active_foes < 2:
 		return 0.0
-	return minf(clear, minf(centre, maxf(rush_overlap, coverage - 1.0)))
+	return minf(clear, minf(centre, maxf(close_overlap, coverage - 1.0)))
 
 
 func _draw_river_bench(left: float) -> void:
