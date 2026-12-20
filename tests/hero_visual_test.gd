@@ -151,6 +151,7 @@ func _check_facing(direction: Vector2) -> Array[Image]:
 	var guard_support := _grounded(guard, facing + " guard")
 	await _check_charged_punch(direction, facing, guard)
 	await _check_charged_walk(direction, facing)
+	await _check_air_charge(direction, facing, 139, true)
 	for gap in [139, 315, 0]:
 		await _check_air_charge(direction, facing, gap)
 	var moving := Combat.new()
@@ -380,9 +381,15 @@ func _check_charged_punch(direction: Vector2, facing: String, guard: Image) -> v
 
 	# A point-blank strike has no trail. Only its drawing advances during hit stop.
 	game = Combat.new()
+	game.hero.pos.x = 450.0
+	origin = game.hero.pos
 	game.hero.facing = _dash_facing
-	game.enemies.append(Combat.Fighter.new(game.hero.pos + direction * 55, 100, 1, -_dash_facing))
+	var porter := Combat.Fighter.new(origin + direction * 55, 300, Combat.Station.CART_KIND, -_dash_facing)
+	porter.porter = true
+	game.enemies.append(porter)
 	game.step(DT, Vector2.ZERO, true, false, false, -1.0, true)
+	_expect(not game.dashing and game.hero.pos == origin and porter.hp == 255,
+		facing + " strikes the point-blank porter without moving")
 	_trail = Vector2.ZERO
 	_dashing = game.dashing
 	for tick in [0, 5]:
@@ -400,12 +407,14 @@ func _check_charged_punch(direction: Vector2, facing: String, guard: Image) -> v
 	_dash_facing = 0
 
 
-func _check_air_charge(direction: Vector2, facing: String, gap: int) -> void:
+func _check_air_charge(direction: Vector2, facing: String, gap: int, porter := false) -> void:
 	var game := Combat.new()
 	# Keep both the 315 px target and the whole dash between the start and first encounter.
 	game.hero.pos.x = 630.0 if direction.x < 0 else 430.0
 	game.hero.facing = int(direction.x)
 	var label := "%s air charge (gap %d)" % [facing, gap]
+	if porter:
+		label += " against porter"
 	_charge = 1.0
 	var hands := [Vector2(-15, -75), Vector2(-37, -66), Vector2(-40, -74), Vector2(-35, -79)]
 	# Release late on the long hit so the recovery crosses the landing.
@@ -427,12 +436,17 @@ func _check_air_charge(direction: Vector2, facing: String, gap: int) -> void:
 	_dash_facing = game.hero.facing
 	var origin := game.hero.pos
 	_dash_path.append(origin - Vector2(0, game.hero.height))
+	var target: Combat.Fighter
 	if gap > 0:
-		var target := Combat.Fighter.new(origin + direction * gap, 100, 1, -_dash_facing)
+		target = Combat.Fighter.new(origin + direction * gap, 100, Combat.Station.CART_KIND if porter else 1, -_dash_facing)
+		target.porter = porter
 		target._pose_time = 1.0
 		game.enemies.append(target)
 	for tick in range(1, 11):
 		game.step(DT, Vector2.ZERO, tick == 1, false, false, -1.0, tick == 1)
+		if gap == 139 and not porter and tick == 3:
+			_expect(game.dashing and target.hp == 55 and game.attack_count == 0,
+				label + " hits once mid-dash before the finishing punch")
 		_dash_path.append(game.hero.pos - Vector2(0, game.hero.height))
 		_trail = _dash_path[0] - _dash_path[-1]
 		_dashing = game.dashing
@@ -443,9 +457,11 @@ func _check_air_charge(direction: Vector2, facing: String, gap: int) -> void:
 			var feet := ANCHOR.y - roundi(game.hero.height)
 			var reach := _strike_reach(dash.get_data(), _dash_facing, feet)
 			_expect(absi(reach - (65 if tick == 1 else 80)) <= 2, label + " airborne dash at tick %d" % tick)
-	_expect(not _dashing and is_equal_approx(absf(_trail.x), 54.0 if gap == 139 else 210.0),
+	_expect(not _dashing and is_equal_approx(-_trail.x * _dash_facing, 54.0 if porter else 210.0),
 		label + " ends the dash at the expected distance")
-	var freeze := 5 if gap > 0 else 0
+	if target != null:
+		_expect(target.hp == 55, label + " deals exactly 45 damage through the finishing punch")
+	var freeze := 5 if porter or gap == 315 else 0
 	for tick in 11 + freeze:
 		_punch_lead = mini(tick, freeze) * DT
 		if tick > freeze:
@@ -456,7 +472,7 @@ func _check_air_charge(direction: Vector2, facing: String, gap: int) -> void:
 			_grounded(strike, label + " lands during recovery")
 			break
 		var point := ANCHOR + Vector2i(94 * _dash_facing, -59 - roundi(game.hero.height))
-		var extended := tick < (7 if gap > 0 else 4)
+		var extended := tick < (7 if freeze > 0 else 4)
 		_expect((strike.get_data()[point.y * FRAME.x + point.x] != 0) == extended and
 			_airborne.covers(Vector2(point)) == extended, label + " fist and mask agree at tick %d" % tick)
 	_expect(game.hero.facing == -_dash_facing, label + " reverses movement during recovery")

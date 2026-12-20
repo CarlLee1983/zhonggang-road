@@ -87,7 +87,7 @@ func draw_backdrop(canvas: CanvasItem) -> void:
 	canvas.draw_rect(Rect2(0, 0, 1280, 720), Color(INK, strength * 0.43))
 
 
-func draw(canvas: CanvasItem, font: Font, hit: Vector2, left: float) -> void:
+func draw(canvas: CanvasItem, font: Font, hit: Vector2, left: float, cleared_line: String) -> void:
 	var screen_feet := feet - Vector2(left, 0)
 	if kind == Kind.MACHINE:
 		_draw_machine(canvas, screen_feet)
@@ -95,7 +95,7 @@ func draw(canvas: CanvasItem, font: Font, hit: Vector2, left: float) -> void:
 		Energy.spirit(canvas, Fall.center_at(stage, screen_feet, facing, direction, time), time)
 	if kind == Kind.HUMAN and time < 0.47:
 		_pressure(canvas, hit)
-	_draw_card(canvas, font, hit)
+	_draw_card(canvas, font, hit, cleared_line)
 
 
 func _pressure(canvas: CanvasItem, hit: Vector2) -> void:
@@ -123,13 +123,13 @@ func _draw_machine(canvas: CanvasItem, screen_feet: Vector2) -> void:
 		Blast.draw(canvas, center, time - Blast.FINAL, stage, true)
 
 
-func _draw_card(canvas: CanvasItem, font: Font, hit: Vector2) -> void:
+func _draw_card(canvas: CanvasItem, font: Font, hit: Vector2, cleared_line: String) -> void:
 	var fade := 1.0 - smoothstep(1.92, DURATION, time)
 	var bars := roundf(40 * smoothstep(0.0, 0.14, time) * fade)
 	for y in [0.0, 720.0 - bars]:
 		canvas.draw_rect(Rect2(0, y, 1280, bars), INK)
-	if stage == Route.WUQI and time >= LAND:
-		_center(canvas, font, Route.WUQI_WARNING, 654, 26, MINT)
+	if not cleared_line.is_empty():
+		_center(canvas, font, cleared_line, 654, 26, MINT)
 	if time < 0.36:
 		var burst := time / 0.36
 		for i in 18:

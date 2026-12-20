@@ -49,6 +49,14 @@ func _exercise() -> bool:
 	game = _opening()
 	_advance(game, 23, Vector2.RIGHT)
 	_expect(game.hero.pos.x <= game.enemies[0].pos.x - 40, "a frontal walk stops at the wall")
+	var start_x := game.hero.pos.x
+	var start_hp := game.hero.hp
+	game.step(DT, Vector2.ZERO, true, false, false, -1, true)
+	_advance(game, 12)
+	_expect(game.enemies[0].hp == 25 and game.enemies[1].hp == 25 and game.hero.hp == start_hp,
+		"a point-blank charged punch breaks both shields once without taking damage")
+	_expect(not game.dashing and game.attack_count == 1 and is_equal_approx(game.hero.pos.x - start_x, 210.0),
+		"after breaking the wall the dash travels 210 pixels (moved %s)" % (game.hero.pos.x - start_x))
 	for side in [Vector2.UP, Vector2.DOWN]:
 		game = _opening()
 		_advance(game, 18, side)

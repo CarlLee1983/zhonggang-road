@@ -42,7 +42,7 @@ static func _column(prop: Prop) -> int:
 
 static func draw(canvas: CanvasItem, prop: Prop, actor: Dictionary, offset: Vector2, hero: Vector2) -> void:
 	var feet: Vector2 = (actor.pos - offset).round()
-	var supply: bool = actor.prop == "supply"
+	var supply: bool = actor.prop in ["supply", "healing_basket"]
 	var radius: float = 21.0 if supply else SHADOW[prop.kind]
 	var covers: bool = actor.pos.y > hero.y and absf(actor.pos.x - hero.x) < radius + 28
 	var tint := Color(1, 1, 1, 0.58) if covers else Color.WHITE
@@ -50,10 +50,11 @@ static func draw(canvas: CanvasItem, prop: Prop, actor: Dictionary, offset: Vect
 	canvas.draw_circle(Vector2.ZERO, radius, Color("15112688"))
 	canvas.draw_set_transform(feet)
 	if supply:
-		if prop.kind == "vending":
+		if actor.prop == "supply" and prop.kind == "vending":
 			canvas.draw_texture_rect_region(SHEET, Rect2(-112, -216, 224, 224), Rect2(672, 0, 224, 224), tint)
 		else:
-			canvas.draw_texture_rect_region(BASKET, Rect2(-25, -43, 50, 43), Rect2(834, 452, 410, 351), tint)
+			var area := Rect2(-25, -43 - actor.get("height", 0.0), 50, 43)
+			canvas.draw_texture_rect_region(BASKET, area, Rect2(834, 452, 410, 351), tint)
 	elif prop.kind == "cone":
 		var angle := 0.0
 		var center := feet - Vector2(0, 32 + prop.height)
@@ -105,6 +106,24 @@ static func prompt(canvas: CanvasItem, font: Font, game: Combat, offset: Vector2
 	if text.is_empty():
 		return
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 18
-	var corner := Vector2(clampf(anchor.x - offset.x - width / 2, 8, 1272 - width), anchor.y + 17).round()
+	var corner := prompt_corner(game, anchor, offset, width)
 	canvas.draw_rect(Rect2(corner, Vector2(width, 32)), ThrowFx.INK)
 	canvas.draw_string(font, corner + Vector2(9, 23), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ThrowFx.GOLD)
+
+
+static func prompt_corner(game: Combat, anchor: Vector2, offset: Vector2, width: float) -> Vector2:
+	var corner := Vector2(clampf(anchor.x - offset.x - width / 2, 8, 1272 - width), anchor.y + 17).round()
+	if game.healing_basket != Vector2.ZERO:
+		var feet := (game.healing_basket - offset).round()
+		var hint := Rect2(corner, Vector2(width, 32))
+		# Reserve the full 42 px arc in flight and the outlined HP label once landed.
+		var landed := game.basket_age >= Combat.BASKET_DROP_TIME
+		var height := 43 if landed else 85
+		var basket := Rect2(feet - Vector2(25, height), Vector2(50, height))
+		var label := Rect2(feet - Vector2(36, 75), Vector2(72, 29))
+		if hint.intersects(basket) or (landed and hint.intersects(label)):
+			var left := feet.x - 40 - width
+			var right := feet.x + 40
+			var prefer_right := anchor.x >= game.healing_basket.x
+			corner.x = right if left < 8 or (prefer_right and right + width <= 1272) else left
+	return corner

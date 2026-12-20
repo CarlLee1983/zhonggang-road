@@ -85,6 +85,9 @@ var _throw_fx := ThrowFx.new()
 var _teammates: Array = []
 var street_reward := ""
 var street_reward_time := 0.0
+var _basket_gain := 0
+var _basket_gain_time := 0.0
+var _basket_launch := -1.0
 var font := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
 var paused := false
 var quiet := false
@@ -110,6 +113,7 @@ var impact := 0.0
 var _impact_duration := 0.0
 var hit_stop := 0.0
 var _hit_kind := StrikeInk.Hit.HURT
+var _dash_pass_hit := false
 var _hit_facing := 1
 var spark := Vector2.ZERO
 var _air_kick_hit := false
@@ -424,6 +428,8 @@ func _reset_camera() -> void:
 
 
 func _reset_street_view() -> void:
+	_basket_gain_time = 0.0
+	_basket_launch = -1.0
 	station_view.reset()
 	DistrictTextures.begin_visit(game.stage)
 
@@ -682,6 +688,7 @@ func _play_frame(dt: float) -> void:
 	station_view.tick(dt)
 	_throw_fx.tick(dt)
 	street_reward_time = maxf(0.0, street_reward_time - dt)
+	_basket_gain_time = maxf(0.0, _basket_gain_time - dt)
 	if game.started:
 		visit_time += dt
 	transition = maxf(0, transition - dt)
@@ -931,10 +938,12 @@ func _play_frame(dt: float) -> void:
 			_strike_spark = HeroView.air_punch_contact(game.hero)
 	if charged and (game.dashing or game.attack_count != attack_count):
 		_dash_facing = game.hero.facing
+		_kick_landed = false
 		sound.cue("station_whoosh")
 		_punch_hold = 0.0
 	# Stop extending the trail once the dash ends, even if the player walks during recovery.
-	if game.dashing or ((was_dashing or charged) and game.attack_count != attack_count):
+	var dash_step := game.dashing or ((was_dashing or charged) and game.attack_count != attack_count)
+	if dash_step:
 		_dash_path.append(game.hero.pos - Vector2(0, game.hero.height))
 	if team_before >= 0.0:
 		if team_before < BaseballView.PITCH_TIME and game.team_time >= BaseballView.PITCH_TIME:
@@ -951,6 +960,7 @@ func _play_frame(dt: float) -> void:
 	if (stage != game.stage or crossed or room != game.ghost_room) and game.state == "fight":
 		_attempt_started_at = run_time
 	if previous == "fight" and game.state == "lost":
+		_basket_gain_time = 0.0
 		failed_attempt_time += run_time - _attempt_started_at
 		run_time = _attempt_started_at
 	if game.station != null:
@@ -958,10 +968,15 @@ func _play_frame(dt: float) -> void:
 			_midnight_start = elapsed
 			sound.cue("midnight")
 		if station_foley:
+			if game.basket_heal > 0:
+				_basket_gain = game.basket_heal
+				_basket_gain_time = 0.8
+				if "station_dodge" not in game.prop_cues:
+					sound.cue("station_dodge")
 			if Station.is_district(stage):
 				for cue in game.prop_cues:
 					sound.cue(cue)
-				if game.street_events.rewarded:
+				if game.street_events.rewarded and game.basket_heal == 0:
 					sound.cue("station_dodge")
 			if game.street_events.call_number:
 				sound.cue("order_ready")
@@ -1008,8 +1023,9 @@ func _play_frame(dt: float) -> void:
 				_movie_start = elapsed
 			var milestone := "本站通關" if game.state == "clear" else "波次清場"
 			street_reward = "%s  +$%d" % [milestone, game.cash - cash]
-			if game.hero.hp > hp:
-				street_reward += "  +%d HP" % (game.hero.hp - hp)
+			var other_heal := game.hero.hp - hp - game.basket_heal
+			if other_heal > 0:
+				street_reward += "  +%d HP" % other_heal
 			street_reward_time = 2.0
 			if game.state != "clear":
 				sound.cue("clear")
@@ -1061,8 +1077,10 @@ func _play_frame(dt: float) -> void:
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
 	var hit_shown := false
 	var contact_delay := 0.0
+	# The last movement tick can sweep one foe and land the finishing punch on another.
+	var pass_hit := dash_step and game.charge_finisher == null
 	for i in targets.size():
-		if targets[i].hp < health[i]:
+		if targets[i].hp < health[i] and (game.charge_finisher == null or targets[i] == game.charge_finisher):
 			if not collision_directions.has(targets[i]) and not hit_shown and team_before < 0.0 and super_before < 0.0:
 				if grappling and controls.grab_pressed:
 					# A throw has no fist or boot contact to anchor fragments to.
@@ -1070,7 +1088,7 @@ func _play_frame(dt: float) -> void:
 					hit_stop = 0.075
 					sound.cue("boss_land")
 				else:
-					_hit(targets[i], "kick" if _kick_landed else "punch", dt, contacts[i])
+					_hit(targets[i], "kick" if _kick_landed else "punch", dt, contacts[i], pass_hit)
 					if _hit_kind == StrikeInk.Hit.KICK:
 						contact_delay = HeroView.KICK_CONTACT_TIME
 					elif _hook_hit:
@@ -1087,6 +1105,9 @@ func _play_frame(dt: float) -> void:
 			else:
 				sound.cue("station_defeat")
 			var delay := 0.0 if collision_directions.has(targets[i]) else contact_delay
+			if targets[i] == game.basket_dropper:
+				# Hit stop advances the strike animation while the pickup clock is frozen.
+				_basket_launch = elapsed + delay
 			var feet: Vector2 = targets[i].pos
 			var before_contact := -1
 			var facing: int = targets[i].facing
@@ -1165,21 +1186,42 @@ func _play_frame(dt: float) -> void:
 		BaseballView.update_actors(_teammates, game, camera_x)
 		return
 	_teammates.clear()
+	const PAN_SPEED := 620.0
+	var pan_step := PAN_SPEED * dt
+	var street_follow := game.station != null and Station.has_segments(game.stage) and game.state != "clear"
 	if game.super_time >= 0.0:
-		return
-	var pan_step := 620.0 * dt
+		if not street_follow or game.station.arena_locked:
+			return
+		# Finish framing the landing on impact, then recover during the follow-through.
+		if super_before < game.super_impact_time():
+			var landing := clampf(game.super_origin.x + game.hero.facing * Combat.ULTIMATE_TRAVEL,
+				game.station.hero_left(), game.station.enemy_right)
+			# Hold the shot only while there is time to finish following before control returns.
+			var budget := PAN_SPEED * maxf(0.0, game.super_duration() - game.super_time)
+			var view := move_toward(_street_camera_target(landing), camera_x, budget)
+			var safe_view := game.station.keep_hero_visible(view, landing)
+			# Combat._step_super travels after 30% windup and may hit a street edge early.
+			var fraction := absf(landing - game.super_origin.x) / Combat.ULTIMATE_TRAVEL
+			var arrival := game.super_impact_time() * lerpf(0.3, 1.0, fraction)
+			var remaining := maxf(dt, arrival - super_before)
+			if remaining > 0.0:
+				pan_step = maxf(pan_step, absf(safe_view - camera_x) * dt / remaining)
+			camera_x = game.station.keep_hero_visible(move_toward(camera_x, safe_view, pan_step), game.hero.pos.x)
+			return
 	if game.station != null and game.station.arena_locked:
 		var lock_pan := move_toward(camera_x, game.station.arena_left, pan_step)
 		camera_x = game.station.keep_hero_visible(lock_pan, game.hero.pos.x)
 		return
-	var target_x := Station.camera_target(game.hero.pos.x, game.station.world_right) if game.station != null else clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
-	if game.station != null and game.stage != Route.BRIDGE_STAGE and game.state != "clear" and move.x > 0.0:
-		# Ease the lead out near the exit so the final walk still pans forward.
-		var lead := minf(120.0, maxf(0.0, game.station.exit_x - game.hero.pos.x) * 0.25)
-		target_x = Station.camera_target(game.hero.pos.x + lead, game.station.world_right)
+	var target_x: float
+	if street_follow:
+		target_x = _street_camera_target(game.hero.pos.x)
+	elif game.station != null:
+		target_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
+	else:
+		target_x = clampf((game.hero.pos.x - 490) * 0.1, 0, 72)
 	if game.station != null:
 		target_x = game.station.reserve_rear_space(target_x, game.hero.pos.x)
-	var follow := lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
+	var follow := target_x if street_follow else lerpf(camera_x, target_x, 1.0 - exp(-10.0 * dt))
 	# The player can clear a wave from either edge. Ease back without a one-frame jump.
 	if game.station == null:
 		camera_x = follow
@@ -1189,6 +1231,14 @@ func _play_frame(dt: float) -> void:
 		pan_step = maxf(0.0, game.hero.pos.x - previous_x - 66.0 * dt)
 	var pan := move_toward(camera_x, follow, pan_step)
 	camera_x = game.station.keep_hero_visible(pan, game.hero.pos.x)
+
+
+# Screen x 435–495 absorbs short turns while keeping the usual street framing
+# and enough time to pan for a full leftward ultimate.
+func _street_camera_target(hero_x: float) -> float:
+	var forward_x := Station.camera_target(hero_x - 5.0, game.station.world_right)
+	var backtrack_x := Station.camera_target(hero_x + 55.0, game.station.world_right)
+	return clampf(camera_x, forward_x, backtrack_x)
 
 
 # Follow the landmarks in world space, including when retracing a cleared wave.
@@ -1447,8 +1497,10 @@ func _adjust_volume() -> void:
 		session.save_settings(current_settings())
 
 
-func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2) -> void:
+func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2, pass_hit := false) -> void:
 	spark = contact
+	# The fragments can outlast the dash when the final punch misses.
+	_dash_pass_hit = pass_hit
 	_hit_facing = game.hero.facing
 	_hit_kind = StrikeInk.Hit.HURT
 	# Legacy hits counted the contact tick toward their duration.
@@ -1470,6 +1522,9 @@ func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2) -> v
 		_hit_kind = StrikeInk.Hit.KICK
 		if game.hero.height == 0.0:
 			hit_stop = 0.060
+	elif _dash_pass_hit:
+		_hit_kind = StrikeInk.Hit.CHARGED
+		hit_stop = 0.0
 	elif cue == "punch" and _charged_strike:
 		_hit_kind = StrikeInk.Hit.CHARGED
 		hit_stop = 0.090 if game.hero.height == 0.0 else 0.085 - dt * 0.5
@@ -1489,7 +1544,9 @@ func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2) -> v
 		hit_stop = roundi(hit_stop * Engine.physics_ticks_per_second) * dt
 	_impact_duration = 0.20 if _hit_kind == StrikeInk.Hit.CHARGED else 0.16
 	_ground_punch_hit = _hit_kind in [StrikeInk.Hit.JAB, StrikeInk.Hit.CROSS, StrikeInk.Hit.HOOK] and game.hero.ground_punch_facing != 0
-	if _hit_kind == StrikeInk.Hit.CHARGED:
+	if _dash_pass_hit:
+		_strike_spark = contact
+	elif _hit_kind == StrikeInk.Hit.CHARGED:
 		var hand_y := -59.0 - game.hero.height if game.hero.height > 0.0 else -70.0
 		_strike_spark = game.hero.pos + Vector2(94 * _dash_facing, hand_y)
 	elif _air_punch_hit:
@@ -1514,7 +1571,7 @@ func _hit(target: Combat.Fighter, cue: String, dt: float, contact: Vector2) -> v
 		spark.y = game.hero.pos.y - 87.0
 	impact = _impact_duration
 	sound.cue(cue)
-	if target != game.hero:
+	if target != game.hero and not _dash_pass_hit:
 		if _hook_hit or _hit_kind == StrikeInk.Hit.CHARGED or game.hero.spin_kick and cue == "kick":
 			sound.cue("heavy_hit")
 		if game.station == null:
@@ -1615,6 +1672,8 @@ func _shake() -> float:
 			StrikeInk.Hit.KICK:
 				strength = 5.0
 			StrikeInk.Hit.CHARGED:
+				if _dash_pass_hit:
+					return 0.0
 				strength = 6.0
 		var time := _impact_duration - impact
 		if _hook_hit or _hit_kind == StrikeInk.Hit.KICK:
@@ -1778,6 +1837,8 @@ func _crowd_overlap(actors: Array) -> float:
 			continue
 		var dx := absf(gap.x)
 		if not active:
+			if actor is Dictionary and actor.get("prop") == "healing_basket":
+				continue
 			# Keep foreground props, projectiles and fallen bodies in front.
 			var margin := 170.0 if hero.pose in ["idle", "guard", "walk", "hurt"] else 220.0
 			clear = minf(clear, smoothstep(margin, margin + 24.0, dx))
@@ -1892,6 +1953,12 @@ func _draw_game() -> void:
 	if game.traffic != null:
 		actors.append_array(game.traffic.cars)
 	if game.station != null:
+		if game.healing_basket != Vector2.ZERO and elapsed + 1e-9 >= _basket_launch:
+			var airborne_time := clampf(elapsed - _basket_launch, 0.0, game.basket_age)
+			var remaining := Combat.BASKET_DROP_TIME - game.basket_age
+			var drop := airborne_time / (airborne_time + remaining) if remaining > 0.0 else 1.0
+			actors.append({"pos": game.healing_basket, "prop": "healing_basket",
+				"height": roundf(4.0 * 42.0 * drop * (1.0 - drop))})
 		for bag in game.remaining_luggage():
 			actors.append({"pos": bag, "prop": "luggage", "id": Combat.LUGGAGE.find(bag)})
 		if game.stage == 0:
@@ -1960,8 +2027,11 @@ func _draw_game() -> void:
 				continue
 			if actor.has("prop"):
 				match actor.prop:
-					"fixture", "supply":
+					"fixture", "supply", "healing_basket":
 						DistrictPropView.draw(self, game.district_prop, actor, offset, game.hero.pos)
+						if actor.prop == "healing_basket" and game.basket_age >= Combat.BASKET_DROP_TIME:
+							var feet: Vector2 = (actor.pos - offset).round()
+							_label("+%d HP" % Combat.BASKET_HEAL, feet - Vector2(31, 53), 18, MINT)
 					"errand":
 						_draw_errand(actor, offset)
 					"luggage":
@@ -2152,7 +2222,7 @@ func _draw_game() -> void:
 				anchor = game.parcel_pos
 			prompt += ("    " if not prompt.is_empty() else "") + "↓ L  拿起"
 		var width := font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 18
-		var corner := Vector2(clampf(anchor.x - offset.x - width / 2, 8, 1272 - width), anchor.y + 17).round()
+		var corner := DistrictPropView.prompt_corner(game, anchor, offset, width)
 		draw_rect(Rect2(corner, Vector2(width, 32)), INK)
 		_label(prompt, corner + Vector2(9, 23), 20, GOLD)
 	if game.district_prop != null:
@@ -2161,7 +2231,7 @@ func _draw_game() -> void:
 	_throw_fx.draw(self, font, offset)
 	if finish != null:
 		var left := roundf(camera_x) - shake
-		finish.draw(self, font, spark - Vector2(left, 0), left)
+		finish.draw(self, font, spark - Vector2(left, 0), left, _cleared_boss_line())
 		if paused:
 			_overlay(Route.STOPS[game.stage])
 		return
@@ -2634,6 +2704,8 @@ func _hud() -> void:
 	if quiet:
 		_right("M  靜音中", 1251, 109, 17, MINT)
 	_draw_team_energy()
+	if _basket_gain_time > 0.0:
+		_label("+%d HP" % _basket_gain, Vector2(108, 202), 22, MINT)
 	if game.started and game.state in ["fight", "clear"]:
 		_draw_rating()
 	if game.power_time > 0.0:
@@ -2719,7 +2791,7 @@ func _hud() -> void:
 		draw_rect(Rect2(505, 98, 270, 26), Color("10152be8"))
 		_center(street_reward, 119, 19, MINT)
 	if not game.started:
-		_center("WASD / 方向鍵  移動    AA / DD  衝刺    J  拳 / 長按蓄力    K  踢    L  抓取    空白鍵  跳躍    Shift  防禦    I  必殺 / 長按選招    P  暫停    M  靜音", 696, 20)
+		_center("WASD / 方向鍵  移動    AA / DD  衝刺    J  拳 / 長按蓄力    K  踢    L  抓取    空白鍵  跳躍    Shift  防禦    I  必殺 / 長按選招    P  暫停看故事    M  靜音", 696, 20)
 	elif game.carrying_parcel:
 		draw_rect(Rect2(385, 661, 510, 44), INK)
 		_center("L  投出      ↓ L  放下      ↓ J  揮箱      ↓ K  踢箱", 691, 22, GOLD)
@@ -2752,12 +2824,11 @@ func _hud() -> void:
 	elif game.hero.pose == "guard":
 		_center("按住 Shift 防禦      放開後按 AA / DD 左右衝刺", 696, 20, MINT)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
-		if game.stage == Route.DADU_PEAK and game.has_ship_shadow:
-			_draw_coast_warning("風神：看見船影了嗎？循著汽笛聲下山。")
-		elif game.stage == Route.WUQI and game.has_wuqi_warning:
-			_draw_coast_warning(Route.WUQI_WARNING)
 		var destination: String = SHIP_ROOMS[game.ghost_room + 1] if game.ghost_room >= 0 else Route.STOPS[Route.next_stage(game.stage)].name
 		_right("往%s  →" % destination, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
+	var cleared_line := _cleared_boss_line()
+	if not cleared_line.is_empty() and not paused:
+		_draw_boss_line(cleared_line)
 	if game.state == "rest" and not shopping:
 		var rest_hint := "靠近單車按 E 買小吃，或直接往右前進"
 		if game.stage == 26:
@@ -2769,14 +2840,16 @@ func _hud() -> void:
 	var opening := game.ghost_room < 0 and visit_time < 4.0 and (game.stage != Traffic.STAGE or game.traffic != null)
 	if game.station != null and Station.has_segments(game.stage) and game.station.cleared > 0:
 		opening = false
-	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (opening or calling):
-		var line := _stop_line()
+	var thinking := game.state == "rest" and visit_time >= 4.0 and visit_time < 10.0 and not _near_river_bench()
+	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (opening or calling or thinking):
+		var line := "阿豪　「%s」" % _route_thought() if thinking else _stop_line()
 		if calling:
 			line = "少爺：爸！快來救我！"
 		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-		draw_rect(Rect2(620 - width / 2, 126, width + 40, 44), Color("10152bdf"))
-		draw_rect(Rect2(620 - width / 2, 126, 5, 44), MINT)
-		_center(line, 156, 22)
+		var top := 242 if thinking else 126
+		draw_rect(Rect2(620 - width / 2, top, width + 40, 44), Color("10152bdf"))
+		draw_rect(Rect2(620 - width / 2, top, 5, 44), MINT)
+		_center(line, top + 30, 22)
 	if shopping and not paused:
 		_draw_shop()
 	if paused or game.state == "lost":
@@ -2785,10 +2858,32 @@ func _hud() -> void:
 		EndingView.fade_out_battle(self, ending_time)
 
 
-func _draw_coast_warning(line: String) -> void:
+func _draw_boss_line(line: String) -> void:
 	var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 40
 	draw_rect(Rect2(roundf(640 - width / 2), 177, width, 44), Color("10152be8"))
 	_center(line, 207, 23, MINT)
+
+
+func _route_thought() -> String:
+	var stop: Dictionary = Route.STOPS[game.stage]
+	if (game.stage in [1, 2] and game.has_plaza_shadow) \
+			or (game.stage in [4, 5] and game.has_movie) \
+			or (game.stage in [Route.BRIDGE_STAGE, 18] and game.has_photo):
+		return stop.clue_thought
+	return stop.thought
+
+
+func _cleared_boss_line() -> String:
+	if game.state != "clear" or game.ghost_room >= 0 or game.stage == Route.FINAL_STAGE:
+		return ""
+	if finish != null and finish.time < BossFinish.LAND:
+		return ""
+	if game.stage == Route.DADU_PEAK and not game.has_ship_shadow:
+		return ""
+	if game.stage == Route.WUQI and not game.has_wuqi_warning:
+		return ""
+	var stop: Dictionary = Route.STOPS[game.stage]
+	return stop.clear_line if stop.type == "boss" else ""
 
 
 func _stop_line() -> String:
@@ -2797,7 +2892,7 @@ func _stop_line() -> String:
 	if game.stage == 5 and game.has_movie:
 		return "阿豪：銀幕上阿凱身後那座鐘，就在科博館！"
 	if game.stage == Route.FINAL_STAGE:
-		return "阿豪：建商連吊櫃機都能遙控！先救阿凱！"
+		return "阿豪：叩、叩。我在這啦！換我來接你了！"
 	return Route.STOPS[game.stage].line
 
 
@@ -2815,7 +2910,7 @@ func _old_city_notice() -> String:
 		return "喂？燈塔閃第四下就出貨。"
 	if game.state == "clear":
 		match game.stage:
-			16: return Route.STOPS[game.stage].clear_line
+			0, 7, 10, 16, 19, 22: return Route.STOPS[game.stage].clear_line
 			Route.BRIDGE_STAGE:
 				return "收到泛黃合照。兩人笑得好開心。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
 			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？" if game.has_plaza_shadow else "E  回看玻璃上的倒影"
@@ -3047,7 +3142,10 @@ func _right(value: String, x: float, y: float, size: int, color := Color.WHITE) 
 	_label(value, Vector2(roundf(x - width), y), size, color)
 
 func _draw_route(stop: Dictionary) -> void:
-	_center("第 %d 章    %s     /     %s" % [stop.chapter, Route.TITLES[stop.chapter - 1], stop.name], 263, 28)
+	_center("第 %d 章    %s     /     %s" % [stop.chapter, Route.TITLES[stop.chapter - 1], stop.name], 177, 28)
+	var cleared_line := _cleared_boss_line()
+	_center(_stop_line(), 226, 22)
+	_center("阿豪　「%s」" % _route_thought() if cleared_line.is_empty() else cleared_line, 269, 24, MINT)
 	draw_line(Vector2(220, 333), Vector2(1060, 333), Color("566179"), 6)
 	draw_line(Vector2(220, 333), Vector2(220 + 120 * (stop.chapter - 1), 333), MINT, 6)
 	for i in Route.TITLES.size():
@@ -3063,7 +3161,7 @@ func _draw_route(stop: Dictionary) -> void:
 func _overlay(stop: Dictionary) -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color("090c23c8"))
 	if paused:
-		_center("中港直直挵", 203, 54, GOLD)
+		_center("中港直直挵", 203 if game.ghost_room >= 0 else 117, 54, GOLD)
 		if game.ghost_room >= 0:
 			_center("第 9 章    有去無回     /     " + SHIP_ROOMS[game.ghost_room], 263, 28)
 			_center("  →  ".join(SHIP_ROOMS), 345, 23, MINT)

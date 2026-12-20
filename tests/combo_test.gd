@@ -30,6 +30,8 @@ func _initialize() -> void:
 	_test_charged_punch()
 	_test_charging_movement()
 	_test_charged_dash()
+	_test_charged_dash_through_mobs()
+	_test_charged_dash_stops_at_porter()
 	_test_charged_dash_miss()
 	_test_charged_dash_at_edges()
 	_test_charged_dash_interruptions()
@@ -737,10 +739,15 @@ func _test_charged_punch() -> void:
 	_expect(game.hero.pose == "punch" and game.hero.punch_step == 1,
 		"the charged punch always uses the straight punch pose")
 
-	_wait_frames(game, 18)
+	for frame in 9:
+		if not game.dashing:
+			break
+		_wait_frames(game, 1)
+	_expect(not game.dashing and foe.hp == 25 and is_equal_approx(game.hero.pos.x, start_x - 85.0 + 210.0),
+		"the dash passes the nearby foe without hitting it again")
+	_wait_frames(game, 24)
 	_tap_punch(game)
-	_expect(game.attack_count == 3, "the charged punch is still recovering after 19 ticks")
-	_wait_frames(game, 6)
+	_expect(game.attack_count == 3, "the charged punch is still recovering after 25 ticks")
 	foe.pos = game.hero.pos + Vector2(55, 0)
 	_tap_punch(game)
 	_expect(foe.hp == 10 and game.hero.punch_step == 0,
@@ -756,7 +763,6 @@ func _test_charged_dash() -> void:
 		var origin := game.hero.pos
 		foe.pos = origin + Vector2(direction * 240.0, 51)
 		foe._pose_time = 10.0
-		var target_x := foe.pos.x
 		game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
 		var moved := (game.hero.pos.x - origin.x) * direction
 		_expect(moved > 0.0 and moved < 155.0 and game.dashing and game.attack_count == 0 and foe.hp == 100,
@@ -765,11 +771,48 @@ func _test_charged_dash() -> void:
 			"the dash holds the straight punch at the start of its pose")
 		for frame in 9:
 			game.step(FRAME, Vector2(-direction, 0), false, false, false)
-			if game.attack_count > 0:
+			if not game.dashing:
 				break
 		_expect(game.attack_count == 1 and foe.hp == 55 and game.hero.facing == direction and not game.dashing
-				and is_equal_approx(game.hero.pos.x, target_x - direction * 85.0),
-			"the dash holds its direction and stops before the foe to deliver one charged punch")
+				and is_equal_approx(game.hero.pos.x, origin.x + direction * 210.0),
+			"the dash holds its direction for 210 pixels and hits the foe exactly once")
+
+
+func _test_charged_dash_through_mobs() -> void:
+	var game := Combat.new()
+	var first := _ready_target(game)
+	var origin := game.hero.pos
+	var middle := Combat.Fighter.new(origin + Vector2(165, 0), 100, 1, -1)
+	var last := Combat.Fighter.new(origin + Vector2(310, 0), 100, 1, -1)
+	for foe: Combat.Fighter in [middle, last]:
+		foe._recovery = 10.0
+		game.enemies.append(foe)
+
+	game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
+	_wait_frames(game, 20)
+	_expect(not game.dashing and game.hero.pos.is_equal_approx(origin + Vector2(210, 0)),
+		"the charged dash travels through both nearby mobs (moved %s)" % (game.hero.pos - origin))
+	_expect(first.hp == 55 and middle.hp == 55 and last.hp == 55,
+		"one charged punch hits each mob along the dash and at final reach once (HP %d, %d, %d)" % [first.hp, middle.hp, last.hp])
+	_expect(game.energy == 3 and game.attack_count == 1,
+		"three charged hits award three energy for one attack (energy %d, attacks %d)" % [game.energy, game.attack_count])
+
+
+func _test_charged_dash_stops_at_porter() -> void:
+	var game := Combat.new()
+	var first := _ready_target(game)
+	var contact := game.hero.pos + Vector2(240, 0)
+	var porter := Combat.Fighter.new(contact, 300, Station.CART_KIND, -1)
+	porter.porter = true
+	var support := Combat.Fighter.new(contact + Vector2(20, 0), 100, 1, -1)
+	game.enemies.append(support)
+	game.enemies.append(porter)
+
+	game.step(0.16, Vector2.ZERO, true, false, false, -1.0, true)
+	_expect(not game.dashing and is_equal_approx(game.hero.pos.x, contact.x - 85.0),
+		"even in one long frame the dash stops 85 pixels before the porter")
+	_expect(first.hp == 55 and porter.hp == 255 and support.hp == 100,
+		"the punch hits the front mob and porter but cannot reach through to the support")
 
 
 func _test_charging_movement() -> void:
@@ -812,24 +855,35 @@ func _test_charged_dash_at_edges() -> void:
 
 	var game := Combat.new()
 	var foe := _ready_target(game)
-	foe.pos = game.hero.pos + Vector2(330, 0)
+	game.hero.pos.x = 735.33
+	foe.pos = game.hero.pos + Vector2(335, 0)
 	foe._pose_time = 10.0
+	var beyond := Combat.Fighter.new(game.hero.pos + Vector2(336, 0), 100, 1, -1)
+	beyond._pose_time = 10.0
+	game.enemies.append(beyond)
 	game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
 	_wait_frames(game, 12)
 	_expect(not game.dashing and game.attack_count == 1 and foe.hp == 55,
-		"the punch still hits within 125 pixels after a full dash")
+		"the punch hits exactly 125 pixels after a full dash (HP %d)" % foe.hp)
+	_expect(beyond.hp == 100, "the punch misses one pixel beyond its reach")
 
 
 func _test_charged_dash_interruptions() -> void:
-	for reset: bool in [false, true]:
+	for interruption: String in ["reset", "before_hit", "after_hit"]:
 		var game := Combat.new()
 		var foe := _ready_target(game)
 		game.hero.pos.x = 500.0
 		foe.pos = game.hero.pos + Vector2(240, 0)
 		foe._pose_time = 10.0
+		var first: Combat.Fighter
+		if interruption == "after_hit":
+			first = Combat.Fighter.new(game.hero.pos + Vector2(55, 0), 100, 1, -1)
+			game.enemies.append(first)
 		game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
 		_expect(game.dashing, "there is a dash in progress before the interruption")
-		if reset:
+		if first != null:
+			_expect(first.hp == 55, "the dash hits the first mob before the interruption")
+		if interruption == "reset":
 			game.reset()
 		else:
 			game.station.projectiles.append({
@@ -839,8 +893,9 @@ func _test_charged_dash_interruptions() -> void:
 			_expect(game.hero.hp < game.hero.max_hp and game.hero.pose == "hurt",
 				"a projectile can hurt the hero during the dash")
 		_wait_frames(game, 40)
-		_expect(not game.dashing and game.attack_count == 0 and foe.hp == 100,
-			"the interrupted dash cancels its strike")
+		_expect(not game.dashing and foe.hp == 100, "%s cancels the dash before the distant foe" % interruption)
+		_expect(game.attack_count == (1 if first != null else 0),
+			"only a dash that already landed a hit counts as an attack during %s" % interruption)
 
 
 func _test_charged_punch_block() -> void:

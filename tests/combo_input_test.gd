@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Combat = preload("res://combat.gd")
+const StrikeInk = preload("res://strike_ink.gd")
 
 const JAB_HIT_TICKS := 20
 const CROSS_HIT_TICKS := 23
@@ -211,6 +212,10 @@ func _run() -> void:
 	await _parcel_swing_keys(game)
 	await _parcel_kick_keys(game)
 	await _parcel_simultaneous_keys(game)
+	await _charge_through_row(main, game)
+	await _charge_last_pass(main, game, 60)
+	await _charge_last_pass(main, game, 120)
+	await _charge_last_pass(main, game, 60, true)
 
 	# Let the audio mixer finish releasing the freed scene's voices.
 	main.queue_free()
@@ -580,6 +585,99 @@ func _moving_charge(game: Combat) -> void:
 	_expect(game.dashing and game.hero.facing == -1, "charge builds through AA and releases to the left")
 
 
+func _hold_jab(game: Combat) -> Combat.Fighter:
+	var first := await _fresh_encounter(game)
+	if first == null:
+		return null
+	_key(KEY_J, true)
+	for tick in 50:
+		await physics_frame
+	_expect(first.hp == 105 and game.attack_count == 1, "held J jabs once before the sweep")
+	first._pose_time = 2.0
+	first._recovery = 10.0
+	return first
+
+
+func _charge_through_row(main: Node, game: Combat) -> void:
+	var first := await _hold_jab(game)
+	if first == null:
+		return
+	var start := game.hero.pos
+	first.pos = start + Vector2(55, 0)
+	var middle := Combat.Fighter.new(start + Vector2(165, 0), 120, 1, -1)
+	var last := Combat.Fighter.new(start + Vector2(310, 0), 120, 1, -1)
+	game.enemies.append(middle)
+	game.enemies.append(last)
+	for foe: Combat.Fighter in [middle, last]:
+		foe._pose_time = 2.0
+		foe._recovery = 10.0
+	var contacts := {1: 55, 4: 165, 9: 310}
+	_key(KEY_J, false)
+	for tick in range(1, 16):
+		await physics_frame
+		var label := "charged J release tick %d at 60 Hz" % tick
+		_expect(first.hp == 60 and middle.hp == (120 if tick < 4 else 75) and last.hp == (120 if tick < 9 else 75),
+			"%s hits each target once, got HP %d/%d/%d" % [label, first.hp, middle.hp, last.hp])
+		if tick < 9:
+			_expect(game.dashing and is_zero_approx(main.hit_stop) and is_zero_approx(main._shake()),
+				"%s passes through without stopping or shaking" % label)
+		if tick in contacts:
+			_expect(main._hit_kind == StrikeInk.Hit.CHARGED and is_zero_approx(main.spark_progress)
+					and absf(main._strike_spark.x - start.x - contacts[tick]) < 10.0,
+				"%s starts charged fragments at the contact" % label)
+		else:
+			_expect(main.spark_progress > 0.0, "%s advances the previous fragments" % label)
+		if tick == 9:
+			_expect(not game.dashing and game.attack_count == 2 and is_equal_approx(game.hero.pos.x - start.x, 210.0)
+					and main._shake() == 6.0, "release tick 9 finishes one 210 px punch with one heavy shake")
+		if tick > 9:
+			_expect((game.hero.pose_progress == 0.0) == (tick <= 14),
+				"%s freezes only ticks 10–14 after the final hit" % label)
+
+
+func _charge_last_pass(main: Node, game: Combat, rate: int, with_finisher := false) -> void:
+	var first := await _hold_jab(game)
+	if first == null:
+		return
+	var start := game.hero.pos
+	first.pos = start + Vector2(280, 0)
+	var last := Combat.Fighter.new(start + Vector2(310, 0), 120, 1, -1)
+	if with_finisher:
+		last._pose_time = 2.0
+		game.enemies.append(last)
+	var original_rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate
+	await physics_frame
+	_key(KEY_J, false)
+	# The same 280 px sweep contact falls on the last tick at 60 Hz and one tick earlier at 120 Hz.
+	var contact := 9 if rate == 60 else 17
+	var end := 9 if rate == 60 else 18
+	var label := "280 px sweep at %d Hz%s" % [rate, " with 310 px finisher" if with_finisher else ""]
+	for tick in range(1, end + ceili(0.2 * rate) + 2):
+		await physics_frame
+		_expect(first.hp == (105 if tick < contact else 60) and last.hp == (75 if with_finisher and tick >= end else 120),
+			"%s tick %d hits each once, HP %d/%d" % [label, tick, first.hp, last.hp])
+		if tick == contact:
+			var target := 310 if with_finisher else 280
+			_expect(main._hit_kind == StrikeInk.Hit.CHARGED and is_zero_approx(main.spark_progress)
+					and absf(main.spark.x - start.x - target) < 1.0 and absf(main._strike_spark.x - start.x - target) < 10.0,
+				"%s tick %d charged contact %.1f, fragments %.1f" % [label, tick, main.spark.x - start.x, main._strike_spark.x - start.x])
+		if tick == end:
+			_expect(not game.dashing and game.attack_count == 2 and is_equal_approx(game.hero.pos.x - start.x, 210.0),
+				"%s finishes one 210 px dash on tick %d" % [label, tick])
+		if not with_finisher or tick < end:
+			_expect(is_zero_approx(main.hit_stop) and is_zero_approx(main._shake()),
+				"%s tick %d should pass quietly, stop %.5f shake %.1f" % [label, tick, main.hit_stop, main._shake()])
+		elif tick == end:
+			_expect(is_equal_approx(main.hit_stop, 5.0 / 60.0) and main._shake() == 6.0,
+				"%s starts one heavy impact on tick %d" % [label, tick])
+		else:
+			_expect((game.hero.pose_progress == 0.0) == (tick <= end + 5),
+				"%s freezes only ticks 10–14, now tick %d" % [label, tick])
+	Engine.physics_ticks_per_second = original_rate
+	await physics_frame
+
+
 func _kick_during_full_charge(game: Combat) -> void:
 	for timing in ["held", "kick first", "release first", "jump", "dodge"]:
 		var foe := await _fresh_encounter(game)
@@ -608,10 +706,12 @@ func _kick_during_full_charge(game: Combat) -> void:
 		for frame in 65:
 			await physics_frame
 		_expect(game.attack_count == 2 and foe.hp == 60 and game.hero.pos.x > launch,
-			"%s: K cannot replace the full punch or repeat after release" % timing)
+			"%s: K cannot replace the full punch or repeat after release (attacks %d, HP %d, travel %.1f)" % [
+				timing, game.attack_count, foe.hp, game.hero.pos.x - launch])
 		_key(KEY_K, false)
 		await _tap_key(KEY_K)
-		_expect(game.attack_count == 3 and game.hero.pose == "kick", "a fresh K kicks after discharge")
+		_expect(game.attack_count == 3 and game.hero.pose == "kick",
+			"%s: a fresh K kicks after discharge (attacks %d, pose %s)" % [timing, game.attack_count, game.hero.pose])
 
 
 func _repeat_after_release(main: Node, game: Combat) -> void:
@@ -1665,6 +1765,9 @@ func _half_tick_hits(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 
 func _charge_punch(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 	game.energy = 0
+	# A guardian stops the dash on the release tick, even at point-blank range.
+	var was_guardian := foe.guardian
+	foe.guardian = true
 	foe.pos = game.hero.pos + Vector2(42, 0)
 	foe.hp = 120
 	foe._recovery = 10.0
@@ -1708,6 +1811,7 @@ func _charge_punch(main: Node, game: Combat, foe: Combat.Fighter) -> void:
 	for frame in 32:
 		await physics_frame
 	_expect(game.attack_count == before + 2, "releasing fires exactly once")
+	foe.guardian = was_guardian
 
 
 func _charge_after_missed_hook(game: Combat, foe: Combat.Fighter) -> void:

@@ -77,9 +77,10 @@ func _run() -> void:
 					"gold victory ribbon appears after landing")
 				_expect(_mint_text_visible(card, 334), "mint reward is visible on the card")
 				_expect(scene.finish != null and scene.finish.reward == "+$300     +16 HP", "card reports the actual reward")
+				if stage != 27:
+					_expect(_mint_text_visible(card, 654), "the next stop's story appears after landing at %d" % stage)
 				if stage == 24:
-					_expect(_mint_text_visible(card, 654) and game.has_wuqi_warning,
-						"Wuqi warning is legible while the victory card still holds the exit")
+					_expect(game.has_wuqi_warning, "the warning is earned before the exit opens")
 			if tick == 89:
 				_expect(scene.sound.get_node("ko_blast").playing == machine, "only machinery has a final blast")
 				var blast := await _capture()
@@ -92,8 +93,10 @@ func _run() -> void:
 				_expect((hot > 350) == machine, "only machinery explodes, stage %d (%d)" % [stage, hot])
 			if tick == 24:
 				_expect(scene.sound.get_node("ko_pop").playing == machine, "only machinery ruptures before landing")
+				_expect(scene._cleared_boss_line().is_empty(), "no victory line before landing at %d" % stage)
 				scene.paused = true
 				scene._physics_process(DT)
+				_expect(scene._cleared_boss_line().is_empty(), "pausing does not reveal the next stop at %d" % stage)
 				var before := await _capture()
 				for wait in 12:
 					scene._physics_process(DT)

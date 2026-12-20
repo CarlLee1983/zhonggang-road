@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const FRAME := 1.0 / 60.0
 
@@ -11,14 +12,13 @@ func _run() -> void:
 	preload("res://tests/test_game.gd").mount(root, main)
 	main.set_physics_process(false)
 	var failures := 0
-	for tick in 60:
-		_step_inputs(main, Vector2.RIGHT, false)
-	var lead: float = main.camera_x - Station.camera_target(main.game.hero.pos.x, main.game.station.world_right)
-	print("Street forward lead=", lead)
-	if lead < 40.0 or lead > 120.0:
-		failures += 1
 	for hz in [30, 60, 144]:
+		failures += int(not _street_walk(main, hz))
+		failures += int(not _street_ultimate(main, hz, 400.0, -1))
+		failures += int(not _street_ultimate(main, hz, 800.0, -1))
+		failures += int(not _street_ultimate(main, hz, 800.0, 1))
 		failures += int(not _mobile_camera(main, hz))
+		failures += int(not _arena_walk_out(main, hz))
 		for stop in [0, 1, 4, 28] + Station.DISTRICT_STOPS:
 			failures += int(not _arena_camera(main, hz, stop))
 			failures += int(not _flank_camera(main, hz, stop))
@@ -244,6 +244,119 @@ func _step_inputs(main: Node, move: Vector2, kick: bool, dt := FRAME) -> void:
 		Input.action_release(action)
 
 
+func _street_walk(main: Node, hz: int) -> bool:
+	var game = main.game
+	game.reset()
+	main.camera_x = 0.0
+	var dt := 1.0 / hz
+	var steady := true
+	for tick in roundi(68 * FRAME * hz):
+		var before: float = game.hero.pos.x
+		var previous: float = main.camera_x
+		_step_inputs(main, Vector2.RIGHT, false, dt)
+		var pan: float = main.camera_x - previous
+		if pan < -0.001 or pan > game.hero.pos.x - before + 0.001:
+			steady = false
+
+	var stop_x: float = game.hero.pos.x
+	var forward: float = main.camera_x
+	var foe_x: float = game.station.waves[0].foes[0][0].x
+	if stop_x < 680.0 or game.station.active or not game.enemies.is_empty():
+		print(hz, "Hz expected open street before first wave, x=", stop_x, " active=", game.station.active)
+		return false
+	var framed := forward > 0.0 and stop_x - forward < Station.VIEW_WIDTH / 2.0 \
+		and foe_x - forward < Station.VIEW_WIDTH - Station.EDGE_MARGIN
+
+	var idle := _pan_distance(main, Vector2.ZERO, hz, dt)
+	var turns := 0.0
+	var steps := roundi(9 * FRAME * hz)
+	for pair in 3:
+		turns += _pan_distance(main, Vector2.LEFT, steps, dt)
+		var west_x: float = game.hero.pos.x
+		turns += _pan_distance(main, Vector2.RIGHT, steps, dt)
+		if west_x > stop_x - 40.0 or absf(game.hero.pos.x - stop_x) > 0.1:
+			print(hz, "Hz failed to retrace: ", stop_x, " -> ", west_x, " -> ", game.hero.pos.x)
+			return false
+	var settled := _pan_distance(main, Vector2.ZERO, hz, dt)
+	print(hz, "Hz street forward=", forward, " steady=", steady, " framed=", framed,
+		" absolute travel on stop/turns/settle=", [idle, turns, settled])
+	return steady and framed and idle + turns + settled <= 1.0
+
+
+# Count the first step after each input change as well as any motion that cancels out.
+func _pan_distance(main: Node, move: Vector2, steps: int, dt: float) -> float:
+	var distance := 0.0
+	for tick in steps:
+		var previous: float = main.camera_x
+		_step_inputs(main, move, false, dt)
+		distance += absf(main.camera_x - previous)
+	return distance
+
+
+# Backtrack in the fourth wave, then dash into the boundary or travel the full distance.
+func _street_ultimate(main: Node, hz: int, distance: float, facing: int) -> bool:
+	var game = main.game
+	game.reset()
+	game.station.resume_segment(3, 0)
+	game.hero.pos.x = game.station.waves[3].at
+	game.hero.invuln = 10.0
+	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
+	var dt := 1.0 / hz
+	var edge: float = game.station.segment_left
+	var min_screen := INF
+	var max_screen := -INF
+	var max_pan := 0.0
+	var expected_x := 0.0
+	var cast_tick := -1
+	for tick in 6 * hz:
+		var move := Vector2.ZERO
+		if tick == 0:
+			move = Vector2.RIGHT
+		elif game.hero.pos.x > edge + distance and cast_tick < 0:
+			move = Vector2.LEFT
+		elif cast_tick < 0:
+			cast_tick = tick + hz
+		if tick == cast_tick:
+			expected_x = maxf(edge, game.hero.pos.x + facing * Combat.ULTIMATE_TRAVEL)
+			game.energy = Combat.MAX_ENERGY
+			if not game.station.active or game.station.arena_locked or not game.use_special(Combat.ULTIMATE_HOLD, Vector2(facing, 0), facing):
+				print(hz, "Hz ultimate facing=", facing, " unavailable at x=", game.hero.pos.x)
+				return false
+		var previous: float = main.camera_x
+		_step_inputs(main, move, false, dt)
+		var screen: float = game.hero.pos.x - main.camera_x
+		min_screen = minf(min_screen, screen)
+		max_screen = maxf(max_screen, screen)
+		max_pan = maxf(max_pan, absf(main.camera_x - previous))
+		if cast_tick >= 0 and tick >= cast_tick and game.super_time < 0.0:
+			var elapsed := (tick - cast_tick + 1) * dt
+			print(hz, "Hz ultimate facing=", facing, " x=", game.hero.pos.x, " expected=", expected_x, " duration=", elapsed,
+				" screen=", [min_screen, max_screen], " max pan=", max_pan)
+			var landed := is_equal_approx(game.hero.pos.x, expected_x) and absf(elapsed - game.super_duration()) <= dt \
+				and min_screen >= Station.EDGE_MARGIN and max_screen <= Station.VIEW_WIDTH - Station.EDGE_MARGIN \
+				and max_pan <= 620.0 * dt + 0.001
+
+			# Resume walking while the camera may still be returning from the dash.
+			if facing < 0:
+				_pan_distance(main, Vector2.ZERO, roundi(28 * FRAME * hz), dt)
+			var start_x: float = game.hero.pos.x
+			var min_pan := INF
+			var excess := 0.0
+			for step in roundi(9 * FRAME * hz):
+				var before: float = game.hero.pos.x
+				previous = main.camera_x
+				_step_inputs(main, Vector2.RIGHT, false, dt)
+				var pan: float = main.camera_x - previous
+				min_pan = minf(min_pan, pan)
+				excess = maxf(excess, pan - (game.hero.pos.x - before))
+			var walked: float = game.hero.pos.x - start_x
+			var idle := _pan_distance(main, Vector2.ZERO, roundi(0.6 * hz), dt)
+			print(hz, "Hz return walk dx=", walked, " min pan=", min_pan, " excess=", excess, " stop travel=", idle)
+			return landed and walked > 0.0 and min_pan >= -0.001 and excess <= 0.001 and idle <= 1.0
+	print(hz, "Hz ultimate facing=", facing, " timed out, x=", game.hero.pos.x, " cast tick=", cast_tick)
+	return false
+
+
 func _mobile_camera(main: Node, hz: int) -> bool:
 	main.game.reset()
 	main.camera_x = 0.0
@@ -256,6 +369,44 @@ func _mobile_camera(main: Node, hz: int) -> bool:
 		_step_inputs(main, Vector2.LEFT, false, dt)
 	print(hz, "Hz mobile fight camera=", forward, " -> ", main.camera_x)
 	return forward > 1100.0 and main.camera_x < 1.0 and main.game.station.active
+
+
+# Leave the right side of the locked melee and stop before the final wave.
+func _arena_walk_out(main: Node, hz: int) -> bool:
+	var game = main.game
+	game.reset()
+	var station = game.station
+	station.cleared = station.waves.size() - 2
+	game.hero.pos.x = station.waves[station.cleared].at
+	game.hero.invuln = 10.0
+	main.camera_x = Station.camera_target(game.hero.pos.x, station.world_right)
+	var dt := 1.0 / hz
+	var max_pan := 0.0
+	# Give reinforcements room to enter before approaching the right edge.
+	for tick in 7 * hz:
+		var previous: float = main.camera_x
+		if station.arena_locked and game.hero.pos.x - main.camera_x >= 910.0:
+			game.enemies.clear()
+			_step_inputs(main, Vector2.ZERO, false, dt)
+		elif tick > 0 and tick < 3 * hz:
+			_step_inputs(main, Vector2.ZERO, false, dt)
+		else:
+			_step_inputs(main, Vector2.RIGHT, false, dt)
+		max_pan = maxf(max_pan, absf(main.camera_x - previous))
+		if station.cleared == station.waves.size() - 1:
+			break
+	var start_x: float = game.hero.pos.x
+	var screen: float = start_x - main.camera_x
+	for tick in roundi(1.6 * hz):
+		var previous: float = main.camera_x
+		_step_inputs(main, Vector2.RIGHT, false, dt)
+		max_pan = maxf(max_pan, absf(main.camera_x - previous))
+	var walked: float = game.hero.pos.x - start_x
+	var idle := _pan_distance(main, Vector2.ZERO, roundi(0.9 * hz), dt)
+	print(hz, "Hz arena unlock screen=", screen, " walk=", walked, " max pan=", max_pan,
+		" stop travel=", idle, " cleared=", station.cleared, " active=", station.active)
+	return station.cleared == station.waves.size() - 1 and not station.active and walked > 0.0 \
+		and max_pan <= 620.0 * dt + 0.001 and idle <= 1.0
 
 
 func _arena_camera(main: Node, hz: int, stop: int) -> bool:

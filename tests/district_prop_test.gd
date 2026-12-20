@@ -38,6 +38,7 @@ func _run() -> void:
 			_test_supply_save(stage, 8, 52, same_frame)
 			_test_supply_save(stage, 8, 65, same_frame)
 			_test_supply_save(stage, 2, 65, same_frame)
+	_test_basket_save()
 	_test_throw(10, false)
 	_test_flight()
 	_test_throw(22, false)
@@ -347,4 +348,55 @@ func _test_supply_save(stage: int, wave: int, hp: int, same_frame: bool) -> void
 	reopened.observe(main)
 	_expect(not reopened.failed, "resumed idle frame does not rotate the save " + label)
 	DirAccess.remove_absolute(lock)
+	main.free()
+
+
+func _test_basket_save() -> void:
+	var main := preload("res://main.tscn").instantiate()
+	preload("res://tests/test_game.gd").mount(root, main)
+	main.set_physics_process(false)
+	_expect(main.session.start(main, 1), "isolated basket slot")
+	var game: Combat = main.game
+	var entry := game.checkpoint_data()
+	entry.stage = 25
+	entry.street_layout = Station.layout_id(25)
+	entry.segment_wave = 4
+	entry.segment_advance = Station.segment_advance_at(25, 4)
+	entry.checkpoint_stage = 23
+	entry.checkpoint = entry.progress.duplicate(true)
+	entry.progress.hp = 20
+	entry.progress.has_manifest = true
+	_expect(game.resume_checkpoint(entry), "valid port segment before the basket drop")
+	game.station.cleared = 7
+	var wave: Dictionary = game.station.waves[7]
+	wave.foes = [wave.foes.back()]
+	wave.erase("rear")
+	game.hero.pos.x = wave.at
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	main.session.observe(main)
+	var foe := game.enemies[0]
+	foe.hp = 1
+	foe.pos = game.hero.pos + Vector2(80, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	main.session.observe(main)
+	for frame in 60:
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		main.session.observe(main)
+	var before := Session.new(main.save_directory)
+	_expect(game.station.cleared == 8 and game.hero.hp == 25 and game.healing_basket != Vector2.ZERO
+		and before.statuses[0] == "ok" and before.slots[0].checkpoint.progress.hp == 25,
+		"wave eight saves the five HP reward before the basket is collected")
+	game.hero.pos = game.healing_basket
+	game.step(FRAME, Vector2.ZERO, false, false, false)
+	main.session.observe(main)
+	_expect(game.hero.hp == 45 and game.healing_basket == Vector2.ZERO, "collect the landed basket after the save")
+	var reopened := Session.new(main.save_directory)
+	game.state = "lost"
+	game.retry_checkpoint()
+	_expect(game.hero.hp == 70 and game.station.cleared == 8 and game.healing_basket == Vector2.ZERO,
+		"retry applies the health floor without respawning the basket")
+	_expect(game.checkpoint_data().progress.hp == 45,
+		"retry retains the earned 45 HP, got %d" % game.checkpoint_data().progress.hp)
+	_expect(reopened.resume_run(main, 1) and main.game.hero.hp == 45 and main.game.station.cleared == 8
+		and main.game.healing_basket == Vector2.ZERO, "resume with 45 HP and no basket, got %d HP" % main.game.hero.hp)
 	main.free()

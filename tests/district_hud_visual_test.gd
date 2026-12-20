@@ -24,6 +24,7 @@ func _run() -> void:
 		return
 	TestGame.mount(root, scene)
 	scene.set_physics_process(false)
+	await _check_rest_story()
 	for stage in [2, 5]:
 		for explored in [false, true]:
 			await process_frame
@@ -72,6 +73,26 @@ func _image(label: String) -> Image:
 		var name := "%d-%s.png" % [scene.game.stage, label]
 		_expect(image.save_png(args[0].path_join(name)) == OK, "write " + name)
 	return image
+
+
+func _check_rest_story() -> void:
+	var game := Combat.new()
+	scene.game = game
+	game.stage = 14
+	game.started = true
+	game._load_encounter()
+	scene._reset_presentation()
+	# Hold the backdrop still. Only the thought row changes at these boundaries.
+	var row := Rect2i(380, 242, 520, 44)
+	scene.visit_time = 4.0 - DT
+	var before := (await _image("before-thought")).get_region(row).get_data()
+	scene.visit_time = 4.0
+	var first := (await _image("first-thought")).get_region(row).get_data()
+	scene.visit_time = 10.0 - DT
+	var last := (await _image("last-thought")).get_region(row).get_data()
+	scene.visit_time = 10.0
+	var after := (await _image("after-thought")).get_region(row).get_data()
+	_expect(before != first and first == last and after == before, "rest thought is visible from 4s until 10s")
 
 
 func _check_hud(stage: int) -> void:

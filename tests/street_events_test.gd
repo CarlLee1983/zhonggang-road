@@ -7,6 +7,10 @@ var failures := 0
 
 
 func _initialize() -> void:
+	_healing_basket()
+	_basket_threshold(100, 30)
+	_basket_threshold(115, 34)
+	_basket_charged_sweep()
 	_plaza()
 	_plaza_throw_token()
 	_night()
@@ -38,6 +42,89 @@ func _expect(ok: bool, label: String) -> void:
 	if not ok:
 		failures += 1
 		push_error(label)
+
+
+func _healing_basket() -> void:
+	var game := _wave(0, 1)
+	game.hero.hp = 10
+	var foe := game.enemies[0]
+	foe.hp = 1
+	foe.pos = game.hero.pos + Vector2(80, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(game.enemies_defeated == 1 and foe.hp == 0, "opening punch defeats a street foe")
+	_expect(game.hero.hp == 10, "the knockout itself does not heal")
+	_tick(game, 60)
+	_expect(game.hero.hp == 10, "basket waits for pickup")
+	for frame in 60:
+		game.step(FRAME, Vector2.RIGHT, false, false, false)
+	_expect(game.hero.pos.x > foe.pos.x, "walk past the knockout position")
+	_expect(game.hero.hp == 30, "walking over the fallen foe's basket restores 20 HP, got %d" % game.hero.hp)
+	var after_pickup := game.hero.hp
+	for frame in 60:
+		game.step(FRAME, Vector2.LEFT, false, false, false)
+	_expect(game.hero.hp == after_pickup, "walking back cannot collect the same basket twice")
+
+
+func _basket_threshold(max_hp: int, threshold: int) -> void:
+	var game := _wave(0, 1)
+	game.hero.max_hp = max_hp
+	game.hero.hp = threshold + 1
+	var first := game.enemies[0]
+	first.hp = 1
+	first.pos = game.hero.pos + Vector2(80, 0)
+	var second := Combat.Fighter.new(game.hero.pos + Vector2(400, 0), 1, 1, -1)
+	game.enemies.append(second)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(first.hp == 0 and game.healing_basket == Vector2.ZERO,
+		"no basket at %d/%d HP" % [threshold + 1, max_hp])
+	_tick(game, 25)
+	game.hero.hp = threshold
+	second.pos = game.hero.pos + Vector2(80, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(second.hp == 0 and game.healing_basket != Vector2.ZERO,
+		"later KO in the same wave still drops a basket at %d/%d HP" % [threshold, max_hp])
+
+
+func _basket_charged_sweep() -> void:
+	var game := _wave(0, 1)
+	game.hero.hp = 10
+	var origin := game.hero.pos
+	var first := game.enemies[0]
+	first.hp = 1
+	first.pos = origin + Vector2(145, 0)
+	game.enemies.append(Combat.Fighter.new(origin + Vector2(285, 0), 1, 1, -1))
+	var last := Combat.Fighter.new(origin + Vector2(550, 0), 1, 1, -1)
+	game.enemies.append(last)
+	game.step(FRAME, Vector2.ZERO, true, false, false, -1.0, true)
+	_tick(game, 15)
+	_expect(game.enemies_defeated == 2 and game.hero.pos.is_equal_approx(origin + Vector2(210, 0)),
+		"charged punch sweeps two foes and finishes over the first drop")
+	_expect(game.healing_basket == first.pos and game.hero.hp == 10,
+		"the first basket remains visible and uncollected during its fall")
+	for frame in 30:
+		_tick(game)
+		if game.basket_heal > 0:
+			break
+	_expect(game.hero.hp == 30 and game.basket_heal == 20 and game.healing_basket == Vector2.ZERO,
+		"landing within reach heals once and reports the gain")
+	_tick(game)
+	_expect(game.basket_heal == 0, "pickup feedback lasts one step")
+	_tick(game, 20)
+	last.pos = game.hero.pos + Vector2(80, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(last.hp == 0 and game.healing_basket == Vector2.ZERO,
+		"another low-health KO cannot replace the collected basket in this wave")
+	_tick(game, 30)
+	game.hero.pos.x = game.station.waves[1].at
+	_tick(game)
+	if game.enemies.is_empty() or game.station.cleared != 1:
+		_expect(false, "second wave starts after the sweep and final punch")
+		return
+	var cart := game.enemies[0]
+	cart.hp = 1
+	cart.pos = game.hero.pos + Vector2(80, 0)
+	game.step(FRAME, Vector2.ZERO, true, false, false)
+	_expect(cart.hp == 0 and game.healing_basket != Vector2.ZERO, "next wave can drop a new basket")
 
 
 func _plaza() -> void:

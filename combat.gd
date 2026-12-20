@@ -71,6 +71,8 @@ const SPIN_LAUNCH_DELAY := 6.0 / 60.0
 const PUNCH_DASH_DISTANCE := 210.0
 const PUNCH_DASH_SPEED := 1400.0
 const PUNCH_DASH_STOP := 85.0
+const CHARGED_PUNCH_DAMAGE := 45
+const CHARGED_PUNCH_REACH := 125.0
 const CHARGED_PUNCH_LANE := 51.0
 const WALK_CYCLE_DISTANCE := 172.5
 const WALK_BLEND_SPEED := 9.0
@@ -79,6 +81,9 @@ const BOUNCER_ENTRY := 0.25
 const FRONT_CLEARANCE := 350.0
 const ELITE_CASH := 50
 const WAVE_HEAL := 5
+const BASKET_HP_PERCENT := 30
+const BASKET_HEAL := 20
+const BASKET_DROP_TIME := 0.32
 const STREET_CLEAR_CASH := 120
 const PILOT_LAYOUT := "taichung-12"
 const STREET_LAYOUT := "old-city-12"
@@ -288,6 +293,12 @@ var hero: Fighter
 var power_time := 0.0
 var noodle_time := 0.0
 var noodle_alley := Vector2.ZERO
+var healing_basket := Vector2.ZERO
+var basket_age := 0.0
+var basket_heal := 0
+var basket_dropper: Fighter
+var _basket_dropped := false
+var _hero_damaged := false
 var _pile_origin_x := 0.0
 var district_prop: DistrictProp
 var prop_cues: Array[String] = []
@@ -306,6 +317,7 @@ var _parcel_start_x := 0.0
 var _cart_hits: Array[Fighter] = []
 var _cargo_end_x := 0.0
 var throw_impacts: Array[Dictionary] = []
+var charge_finisher: Fighter
 var grabbed: Fighter
 var grab_shield := false
 var grab_remaining := 0.0
@@ -388,10 +400,11 @@ var _jump_velocity: float
 # A damaging hit opens the window. Air punches can continue JJJ without enabling ground finishers.
 var _chain_time := 0.0
 var _ground_chain := GroundChain.NONE
-var _punch_dash_remaining := 0.0
+var _punch_dash_end := INF
+var _punch_contacts: Array[Fighter] = []
 var dashing: bool:
 	get:
-		return _punch_dash_remaining > 0.0
+		return _punch_dash_end != INF
 
 
 func _init() -> void:
@@ -415,6 +428,7 @@ func reset() -> void:
 	has_manifest = false
 	has_warehouse_badge = false
 	started = false
+	_cancel_punch_dash()
 	attack_count = 0
 	kick_connected = false
 	enemies_defeated = 0
@@ -439,6 +453,7 @@ func reset() -> void:
 
 
 func _load_encounter(street_retry := false, enter_traffic := false) -> void:
+	_reset_basket()
 	district_prop = null
 	street_events = StreetEvents.new()
 	_break_locked = false
@@ -454,6 +469,7 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 	prop_cues.clear()
 	cargo_pushed = false
 	throw_impacts.clear()
+	charge_finisher = null
 	if street_events != null:
 		street_events.begin_frame()
 	_end_super()
@@ -507,9 +523,12 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		visible_left: float = -1.0, charged: bool = false, charging: bool = false,
 		repeat_kick: bool = false, controls: Controls = null) -> void:
+	basket_heal = 0
+	basket_dropper = null
 	prop_cues.clear()
 	cargo_pushed = false
 	throw_impacts.clear()
+	charge_finisher = null
 	if street_events != null:
 		street_events.begin_frame()
 	if dt <= 0.0 or state in ["lost", "won", "dialogue"]:
@@ -525,6 +544,8 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		return
 	if station != null and _station_entry.is_empty():
 		_station_entry = _progress_snapshot()
+	_hero_damaged = false
+	var basket_visible := healing_basket != Vector2.ZERO and not dashing and hero.pose != "dodge"
 	if team_time >= 0.0 or super_time >= 0.0:
 		dt = _step_team(dt) if team_time >= 0.0 else _step_super(dt)
 		if state == "dialogue":
@@ -583,12 +604,13 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 			cash += 30
 		_collect_luggage()
 		_collect_noodles()
+		if hero.hp <= 0:
+			_reset_basket()
+		elif basket_visible and healing_basket != Vector2.ZERO and not dashing and hero.pose != "dodge":
+			_step_basket(dt)
 		if district_prop != null and district_prop.pickup != Vector2.ZERO and hero.hp > 0 and hero.hp >= hp_before \
 				and hero.height == 0.0 and hero.pos.distance_to(district_prop.pickup) <= 45.0:
-			hero.hp = mini(hero.max_hp, hero.hp + 10)
-			# A crate can be collected after the boundary wave was saved.
-			if not station.active and station.segment_wave > 0 and station.cleared == station.segment_wave:
-				_station_entry.hp = hero.hp
+			_heal_from_pickup(10)
 			district_prop.pickup = Vector2.ZERO
 			prop_cues.append("station_dodge")
 		if station.jelly_box != Vector2.ZERO and hero.hp > 0:
@@ -1139,7 +1161,7 @@ func _reset_hero_action() -> void:
 	_clear_specials()
 	_chain_time = 0.0
 	_ground_chain = GroundChain.NONE
-	_punch_dash_remaining = 0.0
+	_cancel_punch_dash()
 	_jump_velocity = 0.0
 	hero.pose = "idle"
 	hero._pose_time = 0.0
@@ -1444,7 +1466,13 @@ func _step_hero(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		hero.ground_punch_facing = 0
 		hero.air_punch_facing = 0
 		hero.dash_jump_direction = 0
-		_punch_dash_remaining = PUNCH_DASH_DISTANCE
+		_ground_chain = GroundChain.NONE
+		kick_connected = false
+		hero.spin_kick = false
+		hero.knee_kick = false
+		hero.air_kick = false
+		hero.kick_facing = 0
+		_punch_dash_end = (hero.pos + Vector2(hero.facing * PUNCH_DASH_DISTANCE, 0.0)).x
 	if dashing:
 		_step_punch_dash(dt)
 		return
@@ -1766,27 +1794,74 @@ func _hero_destination(feet: Vector2) -> Vector2:
 	return next
 
 
+func _cancel_punch_dash() -> void:
+	# A hit already landed even if a projectile or a special interrupts the follow-through.
+	if dashing and not _punch_contacts.is_empty():
+		attack_count += 1
+		_add_noise()
+	_punch_contacts.clear()
+	_punch_dash_end = INF
+
+
+func _stall_blocks(enemy: Fighter) -> bool:
+	return enemy.kind == Station.STALL_KIND and not enemy.guardian and enemy.pose in ["warn", "canopy"] \
+		and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0
+
+
+func _patrol_blocks(enemy: Fighter) -> bool:
+	return enemy._style in ["patrol", "shoulder"] and enemy.pose in ["idle", "walk"] \
+		and enemy._recovery == 0.0 and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0
+
+
 func _step_punch_dash(dt: float) -> void:
-	var stop_distance := INF
-	for enemy: Fighter in enemies:
-		if _in_reach(hero, enemy, INF, CHARGED_PUNCH_LANE):
-			var gap := (enemy.pos.x - hero.pos.x) * hero.facing
-			stop_distance = minf(stop_distance, maxf(0.0, gap - PUNCH_DASH_STOP))
+	var barrier := INF
+	var targets: Array[Fighter] = []
+	for enemy in enemies:
+		if enemy in _punch_contacts or not _in_reach(hero, enemy, INF, CHARGED_PUNCH_LANE):
+			continue
+		if enemy.kind in [3, Station.GHOST_KIND] or enemy.guardian or enemy.porter \
+				or _stall_blocks(enemy) or _patrol_blocks(enemy):
+			barrier = minf(barrier, (enemy.pos.x - hero.pos.x) * hero.facing)
+		else:
+			targets.append(enemy)
 	if district_prop != null and district_prop.in_reach(hero.pos, hero.facing, INF, CHARGED_PUNCH_LANE):
-		var gap := (district_prop.pos.x - hero.pos.x) * hero.facing
-		stop_distance = minf(stop_distance, maxf(0.0, gap - PUNCH_DASH_STOP))
-	var travel := minf(stop_distance, minf(_punch_dash_remaining, PUNCH_DASH_SPEED * dt))
+		barrier = minf(barrier, (district_prop.pos.x - hero.pos.x) * hero.facing)
+	var stop_distance := maxf(0.0, barrier - PUNCH_DASH_STOP)
+	var remaining := (_punch_dash_end - hero.pos.x) * hero.facing
+	var travel := minf(stop_distance, minf(remaining, PUNCH_DASH_SPEED * dt))
 	var destination := hero.pos + Vector2(hero.facing * travel, 0.0)
-	hero.pos = _hero_destination(destination)
-	_punch_dash_remaining -= travel
+	# Avoid accumulating Vector2 rounding error at the outer edge of the final punch.
+	if stop_distance >= remaining and is_equal_approx(destination.x, _punch_dash_end):
+		destination.x = _punch_dash_end
+	var next := _hero_destination(destination)
+	var moved := (next.x - hero.pos.x) * hero.facing
 	hero.walk_weight = move_toward(hero.walk_weight, 0.0, WALK_BLEND_SPEED * dt)
-	if is_zero_approx(_punch_dash_remaining) or travel == stop_distance or hero.pos.x != destination.x:
-		_punch_dash_remaining = 0.0
-		_hero_attack(false, true)
-		return
 	hero.pose = "punch"
 	hero.punch_step = 1
 	hero._pose_time = PUNCH_POSE_TIME
+
+	# Sweep from the old position so a long frame cannot skip point-blank contacts.
+	targets.sort_custom(func(a: Fighter, b: Fighter) -> bool: return a.pos.x * hero.facing < b.pos.x * hero.facing)
+	for enemy in targets:
+		var gap := (enemy.pos.x - hero.pos.x) * hero.facing
+		if gap > moved + PUNCH_DASH_STOP or gap > barrier:
+			break
+		var braced := enemy.pose == "brace"
+		_punch_contacts.append(enemy)
+		_strike_enemy(enemies.find(enemy), _strike_damage(CHARGED_PUNCH_DAMAGE), false, true, GroundChain.NONE, false)
+		# A shield broken on contact can open the rest of this frame's path.
+		if braced and next.x != destination.x:
+			next = _hero_destination(destination)
+			moved = (next.x - hero.pos.x) * hero.facing
+
+	hero.pos = next
+	if next.x == _punch_dash_end or travel == stop_distance or next.x != destination.x:
+		_punch_dash_end = INF
+		# Round the tip in world space just like a target placed at maximum reach.
+		var tip := hero.pos + Vector2(hero.facing * CHARGED_PUNCH_REACH, 0.0)
+		var reach := minf(absf(tip.x - hero.pos.x), barrier - moved)
+		_hero_attack(false, true, false, false, reach)
+		_punch_contacts.clear()
 
 
 func _face_counter_target(reach: float, lane: float) -> void:
@@ -1810,12 +1885,13 @@ func _add_noise() -> void:
 			return
 
 
-func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_counter := false) -> void:
+func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_counter := false,
+		charged_reach := CHARGED_PUNCH_REACH) -> void:
 	attack_count += 1
 	_add_noise()
 	kick_connected = false
 	var heavy_attack := kick or charged
-	var attack_range := 125.0 if charged else (165.0 if kick else 145.0)
+	var attack_range := charged_reach if charged else (165.0 if kick else 145.0)
 	var lane := CHARGED_PUNCH_LANE if heavy_attack else 42.0
 	if dodge_counter:
 		_face_counter_target(attack_range, lane)
@@ -1826,7 +1902,7 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 	hero.knee_kick = kick and not repeat_kick and chain in [GroundChain.JAB, GroundChain.KICK]
 	hero.pose = "kick" if kick else "punch"
 	hero._pose_time = KICK_POSE_TIME if kick else PUNCH_POSE_TIME
-	var base_damage := 45 if charged else (24 if kick else 15)
+	var base_damage := CHARGED_PUNCH_DAMAGE if charged else (24 if kick else 15)
 	if dodge_counter:
 		base_damage = roundi(base_damage * 1.5)
 	var damage := _strike_damage(base_damage)
@@ -1862,55 +1938,9 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 		var enemy: Fighter = enemies[index]
 		if not _in_reach(hero, enemy, attack_range, lane):
 			continue
-		var hp_before := enemy.hp
-		if enemy.kind == 3:
-			var weakness := boss_weakness()
-			var breaks := (weakness == "charge" and charged) \
-				or (weakness == "air_kick" and hero.air_kick) \
-				or (weakness == "air_punch" and not heavy_attack and hero.height > 0.0) \
-				or (weakness == "spin_kick" and hero.spin_kick)
-			if breaks:
-				_boss_controller().interrupt(enemy)
-				boss_stun = BREAK_STUN
-				_break_locked = true
-			_damage_boss(enemy, damage)
-		else:
-			if enemy.kind == Station.STALL_KIND and not enemy.guardian and enemy.pose in ["warn", "canopy"] \
-					and (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0:
-				continue
-			var front := (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0
-			if enemy.district >= 0 and enemy.pose == "warn" and enemy.street_move == "captain_guard" and not dodge_counter:
-				var facing := (hero.pos.x - enemy.pos.x) * enemy.facing >= 0.0
-				if DistrictGuardians.blocks(_district_snapshot(enemy), {"front": facing, "charged": charged}):
-					enemy.block_time = 0.25
-					continue
-			if enemy.pose == "brace" and front and not charged:
-				enemy.block_time = 0.25
-				continue
-			if enemy._style in ["patrol", "shoulder"] and front and enemy.pose in ["idle", "walk"] and enemy._recovery == 0.0:
-				enemy.block_time = 0.25
-				enemy._riposte_pending = enemy._style == "patrol"
-				continue
-			if enemy.has_armor(charged):
-				enemy.hp = maxi(0, enemy.hp - damage)
-			else:
-				var light := enemy.is_light()
-				var launch := hero.spin_kick and light
-				var push := 62.0 if heavy_attack and not (hero.knee_kick and light) else 10.0
-				_receive_hit(enemy, damage, 0.0 if launch else push, hero.facing, 0.0)
-				if launch:
-					_launch(enemy)
-				enemy.rush_return = false
-				enemy._riposte_pending = false
-		if enemy.hp < hp_before:
-			rating.hit(_attack_name(kick, charged))
-			kick_connected = kick
-			energy = mini(MAX_ENERGY, energy + 1)
-			if _ground_chain in [GroundChain.KICK, GroundChain.KNEE]:
-				_chain_time = KICK_CHAIN_TIME
-			elif not heavy_attack and chain not in [GroundChain.KICK, GroundChain.KNEE]:
-				_chain_time = PUNCH_CHAIN_TIME
-		_remove_defeated(index)
+		if charged and enemy in _punch_contacts:
+			continue
+		_strike_enemy(index, damage, kick, charged, chain, dodge_counter)
 
 	if kick and hero.height == 0.0:
 		hero._recovery = GROUND_KICK_HIT_INTERVAL if kick_connected else GROUND_KICK_MISS_INTERVAL
@@ -1918,6 +1948,61 @@ func _hero_attack(kick: bool, charged: bool, repeat_kick: bool = false, dodge_co
 		hero._recovery = GROUND_PUNCH_INTERVALS[hero.punch_step]
 	else:
 		hero._recovery = 0.42 if heavy_attack else 0.26
+
+
+func _strike_enemy(index: int, damage: int, kick: bool, charged: bool, chain: GroundChain, dodge_counter: bool) -> void:
+	var enemy := enemies[index]
+	var heavy_attack := kick or charged
+	var hp_before := enemy.hp
+	if enemy.kind == 3:
+		var weakness := boss_weakness()
+		var breaks := (weakness == "charge" and charged) \
+			or (weakness == "air_kick" and hero.air_kick) \
+			or (weakness == "air_punch" and not heavy_attack and hero.height > 0.0) \
+			or (weakness == "spin_kick" and hero.spin_kick)
+		if breaks:
+			_boss_controller().interrupt(enemy)
+			boss_stun = BREAK_STUN
+			_break_locked = true
+		_damage_boss(enemy, damage)
+	else:
+		if _stall_blocks(enemy):
+			return
+		var front := (hero.pos.x - enemy.pos.x) * enemy.facing > -18.0
+		if enemy.district >= 0 and enemy.pose == "warn" and enemy.street_move == "captain_guard" and not dodge_counter:
+			var facing := (hero.pos.x - enemy.pos.x) * enemy.facing >= 0.0
+			if DistrictGuardians.blocks(_district_snapshot(enemy), {"front": facing, "charged": charged}):
+				enemy.block_time = 0.25
+				return
+		if enemy.pose == "brace" and front and not charged:
+			enemy.block_time = 0.25
+			return
+		if _patrol_blocks(enemy):
+			enemy.block_time = 0.25
+			enemy._riposte_pending = enemy._style == "patrol"
+			return
+		if enemy.has_armor(charged):
+			enemy.hp = maxi(0, enemy.hp - damage)
+		else:
+			var light := enemy.is_light()
+			var launch := hero.spin_kick and light
+			var push := 62.0 if heavy_attack and not (hero.knee_kick and light) else 10.0
+			_receive_hit(enemy, damage, 0.0 if launch else push, hero.facing, 0.0)
+			if launch:
+				_launch(enemy)
+			enemy.rush_return = false
+			enemy._riposte_pending = false
+	if enemy.hp < hp_before:
+		if charged and not dashing:
+			charge_finisher = enemy
+		rating.hit(_attack_name(kick, charged))
+		kick_connected = kick
+		energy = mini(MAX_ENERGY, energy + 1)
+		if _ground_chain in [GroundChain.KICK, GroundChain.KNEE]:
+			_chain_time = KICK_CHAIN_TIME
+		elif not heavy_attack and chain not in [GroundChain.KICK, GroundChain.KNEE]:
+			_chain_time = PUNCH_CHAIN_TIME
+	_remove_defeated(index)
 
 
 func _attack_name(kick: bool, charged: bool) -> String:
@@ -2023,6 +2108,7 @@ func _remove_defeated(index: int) -> void:
 		enemy.throw_hits.clear()
 		enemies_defeated += 1
 		if station != null:
+			_drop_basket(enemy)
 			if enemy.porter:
 				station.porter_fall = Station.PORTER_FALL_TIME
 			elif enemy.guardian:
@@ -2121,6 +2207,58 @@ func _strike_damage(base_damage: int, against_enemy := true) -> int:
 
 func strike_bonus() -> int:
 	return attack_bonus + (NOODLE_BONUS if noodle_time > 0.0 else 0)
+
+
+func _reset_basket() -> void:
+	healing_basket = Vector2.ZERO
+	basket_age = 0.0
+	basket_heal = 0
+	basket_dropper = null
+	_basket_dropped = false
+
+
+func _drop_basket(enemy: Fighter) -> void:
+	if _basket_dropped or not station.active or not Station.has_segments(stage):
+		return
+	if hero.hp <= 0 or hero.hp * 100 > hero.max_hp * BASKET_HP_PERCENT:
+		return
+	var wave: Dictionary = station.waves[station.cleared]
+	if wave.get("porter", false) or wave.get("guardian", false):
+		return
+	if enemy.porter or enemy.guardian or enemy._style == "kingpin" \
+			or enemy.kind in [Station.GHOST_KIND, Station.JELLY_KIND, Station.MINI_KIND]:
+		return
+	_basket_dropped = true
+	basket_dropper = enemy
+	var feet := enemy.pos
+	feet.x = clampf(feet.x, station.hero_left(), station.enemy_right)
+	var prop := cargo_pos if cargo_direction == 0 else Vector2.ZERO
+	if district_prop != null and not district_prop.moving:
+		prop = district_prop.pos
+	# Clear the foreground sprite and keep its own supply at y + 14 outside pickup range.
+	if prop != Vector2.ZERO and absf(feet.x - prop.x) <= 86.0 and feet.y <= prop.y:
+		feet.y = prop.y + 62.0
+	healing_basket = _bounds(feet)
+	if district_prop != null:
+		healing_basket = district_prop.constrain(healing_basket, healing_basket)
+
+
+func _step_basket(dt: float) -> void:
+	basket_age += dt
+	if basket_age < BASKET_DROP_TIME or _hero_damaged or hero.height > 0.0 or hero.hp >= hero.max_hp:
+		return
+	if hero.pos.distance_to(healing_basket) <= 45.0:
+		basket_heal = _heal_from_pickup(BASKET_HEAL)
+		healing_basket = Vector2.ZERO
+
+
+func _heal_from_pickup(amount: int) -> int:
+	var gained := mini(amount, hero.max_hp - hero.hp)
+	hero.hp += gained
+	# The boundary snapshot precedes pickups, even on the frame that clears the wave.
+	if not station.active and station.segment_wave > 0 and station.cleared == station.segment_wave:
+		_station_entry.hp = mini(hero.max_hp, _station_entry.hp + gained)
+	return gained
 
 
 func _collect_noodles() -> void:
@@ -2273,6 +2411,7 @@ func _step_split(king: Fighter, dt: float) -> void:
 
 func _step_station(dt: float, visible_left: float) -> void:
 	if station.arrive(hero.pos.x, visible_left):
+		_reset_basket()
 		hero.pos = _bounds(hero.pos)
 		noodle_alley = Vector2.ZERO
 		var arriving: Dictionary = station.waves[station.cleared]
@@ -3171,12 +3310,13 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 		_drop_parcel()
 		_release_grab()
 		_chain_time = 0.0
-		_punch_dash_remaining = 0.0
+		_cancel_punch_dash()
 		var scale := supply_damage_scale
 		if is_assisted():
 			scale *= 0.85
 		damage = roundi(damage * scale)
 		if hero.hp > 0 and damage > 0:
+			_hero_damaged = true
 			rating.damaged()
 		if hero.hp > 0 and damage >= hero.hp:
 			deaths += 1

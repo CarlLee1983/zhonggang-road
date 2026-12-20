@@ -34,6 +34,11 @@ func _run() -> void:
 	for facing in [-1, 1]:
 		game.hero.facing = facing
 		await _check("guard %d" % facing, FULL)
+	game.healing_basket = FEET + Vector2(120, 10)
+	game.basket_age = Combat.BASKET_DROP_TIME
+	await _check("guard with nearby basket", FULL)
+	game.healing_basket = Vector2.ZERO
+	game.basket_age = 0.0
 	other.pos.x = FEET.x + 71
 	await _check("partly dispersed", FULL * 0.5)
 	other.pos.x = FEET.x + 61
