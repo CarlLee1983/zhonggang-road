@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const Moves = preload("res://district_guardians.gd")
@@ -9,21 +10,6 @@ const CELL := Vector2(352, 240)
 const ANCHOR := Vector2(176, 232)
 # Keep the original jump, slap and split cels addressable in a lethal contact snapshot.
 const JELLY_START := 16
-
-static var _stop := -1
-static var _body: Texture2D
-static var _fall: Texture2D
-
-
-static func prepare(stage: int) -> void:
-	if stage == _stop:
-		return
-	_stop = stage
-	_body = null
-	_fall = null
-	if Moves.ROTATIONS.has(stage):
-		_body = load("res://assets/characters/guardian_%d.png" % stage)
-		_fall = load("res://assets/characters/guardian_%d_fall.png" % stage)
 
 
 static func body_frame(foe: Combat.Fighter, time: float) -> int:
@@ -81,7 +67,6 @@ static func fall(canvas: CanvasItem, feet: Vector2, stop: int, facing: int, away
 
 static func _cel(canvas: CanvasItem, feet: Vector2, stop: int, facing: int, frame: int,
 		falling: bool, lift: float, tint: Color) -> void:
-	prepare(stop)
 	canvas.draw_set_transform(feet.round(), 0, Vector2(1, 0.14))
 	canvas.draw_circle(Vector2.ZERO, 85 if stop == 29 else 55, Color(Color("151126"), 0.55 * tint.a))
 	# The shopper is airborne inside the painted cel. Keep the wheels on the street.
@@ -90,7 +75,8 @@ static func _cel(canvas: CanvasItem, feet: Vector2, stop: int, facing: int, fram
 	canvas.draw_set_transform(feet.round(), 0, Vector2(facing, 1))
 	var cols := 2 if falling else 4
 	var source := Rect2(Vector2(frame % cols, floori(frame / float(cols))) * CELL, CELL)
-	canvas.draw_texture_rect_region(_fall if falling else _body, Rect2(-ANCHOR, CELL), source, tint)
+	var art := Textures.texture(stop, Textures.FALL if falling else Textures.BODY)
+	canvas.draw_texture_rect_region(art, Rect2(-ANCHOR, CELL), source, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

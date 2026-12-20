@@ -362,6 +362,7 @@ godot --headless --fixed-fps 60 --script tests/ghost_view_test.gd
 godot --headless --fixed-fps 60 --script tests/ghost_main_test.gd
 godot --mute-audio --script tests/scenery_test.gd
 godot --mute-audio --script tests/district_scenery_test.gd
+godot --mute-audio --script tests/district_textures_test.gd
 godot --mute-audio --script tests/throw_visual_test.gd
 godot --mute-audio --script tests/hero_visual_test.gd
 godot --mute-audio --script tests/crowd_visual_test.gd

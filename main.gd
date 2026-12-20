@@ -11,6 +11,7 @@ const Traffic = preload("res://chaoma_traffic.gd")
 const Sound = preload("res://sound.gd")
 const Station = preload("res://station.gd")
 const DistrictView = preload("res://district_view.gd")
+const DistrictTextures = preload("res://district_textures.gd")
 const DistrictErrandView = preload("res://district_errand_view.gd")
 const DistrictPropView = preload("res://district_prop_view.gd")
 const DistrictGuardians = preload("res://district_guardians.gd")
@@ -424,9 +425,7 @@ func _reset_camera() -> void:
 
 func _reset_street_view() -> void:
 	station_view.reset()
-	DistrictView.DistrictScenery.prepare(game.stage)
-	DistrictErrandView.prepare(game.stage)
-	StationView.DistrictGuardianView.prepare(game.stage)
+	DistrictTextures.begin_visit(game.stage)
 
 
 func _reset_presentation() -> void:
@@ -1643,6 +1642,9 @@ func _draw_scenery() -> void:
 		var movie_age := elapsed - _movie_start if game.stage == 4 and game.state == "clear" else -1.0
 		station_view.street(scenery, left, elapsed, game.stage, false, reveal, movie_age,
 				game.station.midnight, elapsed - _midnight_start)
+		if Station.is_district(game.stage) and not game.station.active \
+				and game.station.cleared == game.station.segment_wave:
+			DistrictTextures.prepare_next(game.stage, visit_time)
 		if movie_age >= 0.0 and game.has_movie:
 			station_view.review_movie(scenery, left, movie_age)
 		if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:

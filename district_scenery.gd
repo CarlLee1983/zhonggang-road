@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures := preload("res://district_textures.gd")
 const Station := preload("res://station.gd")
 const SCREENS := preload("res://assets/streets/streetscape.png")
 # Original architecture above each curb. The longer entrances also keep the
@@ -21,21 +22,6 @@ const JOINS := {
 	29: [[3, Color("ffd2b4")], [-3, Color("ffbdcb")], [1, Color("ffc1bc")]],
 	25: [[-4, Color("ffbd91")], [2, Color("d0b3bf")], [4, Color("91b9ef")]],
 }
-
-# Keep only the current street's panoramas in memory. Called on stage changes
-# and, for direct entrances or isolated render tests, on the first draw.
-static var _stage := -1
-static var _blocks: Array[Texture2D] = []
-
-
-static func prepare(stage: int) -> void:
-	if stage == _stage:
-		return
-	_stage = stage
-	_blocks.clear()
-	if Station.is_district(stage):
-		for number in range(2, 5):
-			_blocks.append(load("res://assets/streets/stage-%d-%d.png" % [stage, number]))
 
 
 # The original first join is at 2496. Each additional wave adds 1100 px
@@ -79,13 +65,12 @@ const STRIPS := {
 
 
 static func draw(canvas: CanvasItem, stage: int, original: Texture2D, sky: float, offset: float) -> void:
-	prepare(stage)
 	for i in 4:
 		var rect := panel(stage, i)
 		rect.position.x -= sky
 		if rect.end.x < 0 or rect.position.x > Station.VIEW_WIDTH:
 			continue
-		var art: Texture2D = original if i == 0 else _blocks[i - 1]
+		var art: Texture2D = original if i == 0 else Textures.texture(stage, Textures.BLOCKS[i - 1])
 		var source: Rect2 = ENTRANCE[stage] if i == 0 else Rect2(0, 0, 2172, 450)
 		if stage == Station.OUTLET_STOP and i == 0:
 			# Reflect only the west shopfront, as on the original street.
@@ -107,7 +92,7 @@ static func draw(canvas: CanvasItem, stage: int, original: Texture2D, sky: float
 				source.size.x -= width.x
 				start = end
 		_block(canvas, art, rect, source)
-	_road(canvas, _blocks[0], offset)
+	_road(canvas, Textures.texture(stage, Textures.BLOCKS[0]), offset)
 	for i in range(1, 4):
 		var x := join_x(stage, i) - sky
 		if stage in [13, 16, 22] and x > -480 and x < Station.VIEW_WIDTH + 480:
