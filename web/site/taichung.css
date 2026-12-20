@@ -1,0 +1,126 @@
+body { overflow-wrap: anywhere }
+.mast nav a[href="#contents"] { color: var(--mint) }
+.panorama { position: relative; isolation: isolate }
+.panorama img { width: 100%; aspect-ratio: 16/9 }
+.panorama .wrap { padding-block: 1rem 2rem }
+.panorama .overline { display: flex; align-items: center; gap: 1em; font-size: 1.125rem }
+.panorama .overline::after {
+  content: ""; width: 4em; height: .35em;
+  background: repeating-linear-gradient(-60deg, currentColor 0 5px, transparent 5px 9px);
+}
+h1 { font-size: clamp(2.125rem, 1.25rem + 4vw, 4.75rem); margin-block: .16em .35em; text-wrap: balance }
+h1 span { color: var(--gold) }
+.intro, .prose { font-size: clamp(1.0625rem, .95rem + .35vw, 1.25rem); line-height: 1.95; text-wrap: pretty }
+@media (min-width: 52em) {
+  .panorama img, .panorama::before {
+    position: absolute; right: 0; top: 0; height: 100%; width: 65%; z-index: -2;
+    object-fit: cover; object-position: right top;
+  }
+  .panorama::before {
+    content: ""; z-index: -1;
+    background: linear-gradient(to right, var(--ink) 1%, #0c1025db 20%, transparent 52%),
+                linear-gradient(transparent 85%, var(--ink));
+  }
+  .panorama .wrap { padding-block: clamp(3rem, 5vw, 6rem) }
+  .intro { max-width: 47% }
+  h1 { width: 50%; line-height: 1.2 }
+  h1 span { display: block }
+}
+#contents { padding-block: 1.5rem 2rem; font: 800 1rem/1.5 var(--display) }
+#contents ol {
+  padding: 0; margin: 0; list-style: none; display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 1rem;
+}
+#contents li { background: linear-gradient(#6c7994, #6c7994) center 1.1rem / 100% 2px no-repeat }
+#contents a { display: grid; justify-items: center; gap: .4rem; text-align: center }
+#contents span {
+  display: grid; place-items: center; width: 2.25rem; height: 2.25rem;
+  background: var(--ink); color: var(--mint); border: 2px solid; box-shadow: 0 0 0 4px var(--ink);
+}
+#contents a:is(:hover,:focus-visible) { color: var(--gold) }
+#contents a:is(:hover,:focus-visible) span { color: var(--ink); background: var(--gold); border-color: var(--gold) }
+@media (max-width: 52em) {
+  #contents ol { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+}
+@media (max-width: 28em) {
+  #contents { padding-block: .5rem 1.5rem }
+  #contents ol { grid-template-columns: 1fr 1fr; row-gap: 0 }
+  #contents li { background-position: 1.1rem center; background-size: 2px 100% }
+  #contents a { display: flex; min-height: 3.125rem; align-items: center; text-align: left }
+  #contents span { flex: none; box-shadow: none }
+}
+#tales, #contents, article, .voice { scroll-margin-block-start: 1.25rem }
+#tales {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 2rem;
+  border-top: 1px dashed #697896; padding-block: 1rem;
+}
+#tales h2 { color: #d6bcff; font-size: 1.125rem }
+#tales ul {
+  display: flex; flex-wrap: wrap; flex: 1 1 40rem; gap: .25rem 1.25rem;
+  list-style: none; padding: 0; margin: 0;
+}
+#tales a, .byline a { display: inline-block; text-decoration: underline; text-underline-offset: .3em; padding-block: .35em }
+#tales a { padding-block: .6em }
+@media (max-width: 40em) {
+  #tales ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8em, 100%), 1fr)); column-gap: .5rem }
+}
+article {
+  --accent: var(--gold);
+  display: grid; align-items: start; gap: 1.5rem;
+  border-top: 2px solid #48526f; padding-block: clamp(2rem, 5vw, 5rem);
+}
+article:nth-of-type(even) { --accent: var(--mint) }
+.stop {
+  display: flex; align-items: center; gap: .75em; margin-bottom: .75rem;
+  color: var(--accent); font: 800 1.375rem/1.2 var(--display);
+}
+.stop span { font-size: 1.7em; letter-spacing: -.03em }
+.stop::after { content: ""; height: 3px; width: 2em; background: currentColor }
+h2 { font-size: clamp(1.625rem, 1.2rem + 1.5vw, 2.625rem); text-wrap: balance }
+figure img { width: 100%; aspect-ratio: 16/9 }
+figcaption { margin-top: .75rem; color: var(--soft); font-size: .9375rem }
+.prose > p + p { margin-top: 1.15em }
+.sources { border-top: 1px dashed #697896; padding-top: 1.25rem; margin-top: 2rem; font-size: 1rem }
+.sources h3 { color: var(--soft); font-size: 1rem }
+.sources ul { margin: .5em 0 0; list-style: none; padding: 0 }
+.sources a { display: inline-block; padding-block: .25em; text-decoration: underline; text-underline-offset: .3em }
+.voice {
+  background: linear-gradient(150deg, #252146, #131932 85%);
+  padding: clamp(1rem, .4rem + 1.5vw, 1.875rem);
+  font-size: 1.125rem; line-height: 1.85; text-wrap: pretty;
+}
+.voice .kicker {
+  display: flex; align-items: center; gap: .75rem; color: #d6bcff;
+  font: 800 .9375rem/1.5 var(--display); letter-spacing: .1em;
+}
+.voice .kicker::before {
+  content: ""; flex: none; width: 1rem; height: 1rem;
+  background: var(--gold);
+  clip-path: polygon(25% 0, 63% 0, 63% 13%, 50% 13%, 50% 50%, 63% 50%, 63% 63%, 100% 63%, 100% 75%, 88% 75%, 88% 88%, 75% 88%, 75% 100%, 25% 100%, 25% 88%, 13% 88%, 13% 75%, 0 75%, 0 25%, 13% 25%, 13% 13%, 25% 13%);
+}
+.voice .kicker::after { content: ""; flex: 1; height: 1px; background: linear-gradient(to right, #8875b0, transparent) }
+.voice h3 { font-size: clamp(1.375rem, 1rem + .7vw, 1.625rem); margin-block: .5em; text-wrap: balance }
+.voice p + p { margin-top: .85em }
+.byline { margin-top: .85rem; display: flex; flex-direction: column; align-items: start; color: var(--soft); font-size: 1rem }
+.byline .next-tale { color: #d6bcff; font-weight: 700; margin-top: .5rem }
+.returns { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: 1rem }
+.returns a { padding-block: .625rem; color: var(--accent); font: 800 1rem/1.5 var(--display) }
+:is(article, #tales) a:hover { color: white; text-decoration: underline; text-underline-offset: .3em }
+@media (min-width: 58em) {
+  article {
+    grid-template-columns: 41% 1fr;
+    grid-template-rows: auto min-content 1fr auto;
+    grid-template-areas: "title title" "art prose" "tale prose" "links links";
+    gap: 1.25rem 6%;
+  }
+  article:nth-of-type(even) {
+    grid-template-columns: 1fr 41%;
+    grid-template-areas: "title title" "prose art" "prose tale" "links links";
+  }
+  article header { grid-area: title; display: flex; align-items: center; gap: 2rem; margin-bottom: .75rem }
+  .stop { flex: none; margin: 0 }
+  article figure { grid-area: art }
+  .prose { grid-area: prose }
+  .voice { grid-area: tale }
+  article > .returns { grid-area: links }
+}

@@ -1,6 +1,8 @@
 # 中港直直挵
 
-[在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · 桌面鍵盤操作，請等候遊戲畫面出現。
+[在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · [官方網站](https://zhonggang.gravito.dev/) · [讀台中](https://zhonggang.gravito.dev/taichung)
+
+遊戲使用桌面鍵盤操作，請等候遊戲畫面出現。
 
 每回阿豪搭火車回台中，總有人從背後敲兩下他的行李箱。叩、叩。「我在這啦！」這次舊站前的人都走光了，阿凱還沒來。明早還約了要去第二市場吃菜頭粿，這傢伙到底跑去哪了？
 
@@ -454,6 +456,12 @@ godot --mute-audio --disable-vsync --script tests/baseball_visual_test.gd
 `sound.gd` 依站點切換環境音與起始樂句。街戰與頭目戰的主曲、打擊重音及低血量心跳同步循環，增援或變階段時不重頭播放。貨櫃碼頭第三階段會短暫響起車站旋律。保留各頭目的進場與勝利短曲、結局曲和尾奏。
 
 四首配樂及配套音軌放在 `assets/audio/peritune/`，可直接匯入。以下 Python 3 與 FFmpeg 腳本重建原有環境音、短曲、結局和最初的合成配樂，會保留這個目錄。執行 `python3 assets/audio/render_station.py` 重建第一章八站音軌（含 `museum_plaza`），或加上素材前綴（例如 `market`）只重建單站。不夜商圈的三站使用 `python3 assets/audio/render_night_district.py`，可指定 `sogo`、`dinghe` 或 `executive`。第三至八章請用 `python3 assets/audio/render_west.py`，可指定單站檔名前綴（如 `outlet`）或 `ending` 重建結局曲和尾奏。
+
+## 官方網站
+
+[官網](https://zhonggang.gravito.dev/)和 [GitHub Pages 備用入口](https://carllee1983.github.io/zhonggang-road/site/)共用 `main` 的 `web/site/`。兩個「開始遊戲」都連回原本的遊戲網址，讓同一瀏覽器的玩家可以沿用存檔。
+
+發布官網時，將同一個提交的 `web/site/` 直接上傳到 Cloudflare Pages 的 `zhonggang-road` 專案根目錄，並同步至 `gh-pages` 的 `site/`。只交付該目錄內的靜態檔。更新遊戲時保留 `site/`，更新官網時保留遊戲首頁與所有分片。分別檢查兩站的海報、八章、文化文章、影音與遊戲入口。
 
 ## GitHub Pages
 

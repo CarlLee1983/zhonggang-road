@@ -1,0 +1,7 @@
+/* Subset of the game's Noto Sans TC 800. See credits.txt. */
+@font-face {
+  font-family: Road;
+  src: url("media/road.woff") format("woff");
+  font-weight: 800;
+  font-display: swap;
+}

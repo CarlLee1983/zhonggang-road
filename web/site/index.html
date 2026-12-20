@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1025">
+  <title>中港直直挵｜從台中車站，一路打到台中港！</title>
+  <meta name="description" content="以台中為舞台的橫向卷軸動作遊戲。跟阿豪沿中港路找回失蹤的阿凱，闖過八章 31 站。免費用電腦鍵盤遊玩，也能翻開「讀台中」，看八篇地方故事、聽六則鄉野傳說。">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="media/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="中港直直挵｜從台中車站，一路打到台中港！">
+  <meta property="og:locale" content="zh_TW">
+  <link rel="canonical" href="https://zhonggang.gravito.dev/">
+  <meta property="og:url" content="https://zhonggang.gravito.dev/">
+  <meta property="og:image" content="https://zhonggang.gravito.dev/media/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="《中港直直挵》夕陽映照台中舊車站，阿豪迎面揮拳。">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:description" content="說好舊站見，阿凱人咧？跟阿豪闖過台中八章 31 站，一路追到海邊。翻開「讀台中」，聽東海女鬼橋和沿途的鄉野傳說。">
+  <link rel="stylesheet" href="font.css">
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="road.css">
+  <link rel="stylesheet" href="power.css">
+  <script defer src="power.js"></script>
+  <script defer src="site.js"></script>
+  <script defer src="road.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" width="0" height="0" aria-hidden="true">
+    <symbol id="i-play" viewBox="0 0 24 24" stroke="none"><path d="M10 20H8V4h2v2h2v3h2v2h2v2h-2v2h-2v3h-2v2z" fill="currentColor"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24" stroke="none"><path d="M3 3h18v18H3V3zm2 2v2h2V5H5zm4 0v6h6V5H9zm8 0v2h2V5h-2zm2 4h-2v2h2V9zm0 4h-2v2h2v-2zm0 4h-2v2h2v-2zm-4 2v-6H9v6h6zm-8 0v-2H5v2h2zm-2-4h2v-2H5v2zm0-4h2V9H5v2z" fill="currentColor"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24" stroke="none"><path d="M21 3H3v18h18V3zM5 19V5h14v14H5zM9 7H7v2h2V7zm8 8H7v2h10v-2zm-2-8h2v2h-2V7zm-2 0h-2v2h2V7zm-6 4h2v2H7v-2zm10 0h-2v2h2v-2zm-6 0h2v2h-2v-2z" fill="currentColor"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24" stroke="none"><path d="M11 20h2V8h2V6h-2V4h-2v2H9v2h2v12zM7 10V8h2v2H7zm0 0v2H5v-2h2zm10 0V8h-2v2h2zm0 0v2h2v-2h-2z" fill="currentColor"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24" stroke="none"><path d="M16 5v2h-2V5h2zm-4 4V7h2v2h-2zm-2 2V9h2v2h-2zm0 2H8v-2h2v2zm2 2v-2h-2v2h2zm0 0h2v2h-2v-2zm4 4v-2h-2v2h2z" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24" stroke="none"><path d="M8 5v2h2V5H8zm4 4V7h-2v2h2zm2 2V9h-2v2h2zm0 2h2v-2h-2v2zm-2 2v-2h2v2h-2zm0 0h-2v2h2v-2zm-4 4v-2h2v2H8z" fill="currentColor"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" stroke="none"><path d="M5 5h2v2H5V5zm4 4H7V7h2v2zm2 2H9V9h2v2zm2 0h-2v2H9v2H7v2H5v2h2v-2h2v-2h2v-2h2v2h2v2h2v2h2v-2h-2v-2h-2v-2h-2v-2zm2-2v2h-2V9h2zm2-2v2h-2V7h2zm0 0V5h2v2h-2z" fill="currentColor"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24" stroke="none"><path d="M11 2H9v2H7v2H5v2H1v8h4v2h2v2h2v2h2V2zM7 18v-2H5v-2H3v-4h2V8h2V6h2v12H7zm6-8h2v4h-2v-4zm8-6h-2V2h-6v2h6v2h2v12h-2v2h-6v2h6v-2h2v-2h2V6h-2V4zm-2 4h-2V6h-4v2h4v8h-4v2h4v-2h2V8z" fill="currentColor"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24" stroke="none"><path d="M13 2h-2v2H9v2H7v2H3v8h4v2h2v2h2v2h2V2zM9 18v-2H7v-2H5v-4h2V8h2V6h2v12H9zm10-6.777h-2v-2h-2v2h2v2h-2v2h2v-2h2v2h2v-2h-2v-2zm0 0h2v-2h-2v2z" fill="currentColor"/></symbol>
+  </svg>
+  <a class="skip" href="#title">跳到主要內容</a>
+  <header id="top" tabindex="-1">
+    <div class="wrap mast">
+      <a class="brand" href="#top">
+        <span><img src="media/ah-hao.webp" alt="" width="192" height="266"></span>中港直直挵
+      </a>
+      <nav aria-label="主要導覽">
+        <a href="#story">故事起點</a>
+        <a href="#route">八章路線</a>
+        <a href="taichung.html">讀台中</a>
+        <a href="#how">玩法教學</a>
+      </nav>
+      <button id="music" hidden type="button" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="#i-mute"/></svg>音樂
+      </button>
+    </div>
+    <p class="wrap notice" role="status" id="notice"></p>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <picture>
+        <source media="(max-aspect-ratio: 4/5)" srcset="media/poster-tall.webp" width="1088" height="1664">
+        <img src="media/poster.webp" width="1920" height="1088" fetchpriority="high"
+          alt="夕陽映照台中舊車站，阿豪在車站前迎面揮拳">
+      </picture>
+      <div class="wrap pitch">
+        <h1 id="title" tabindex="-1"><img src="media/title.svg" width="156" height="63" alt="中港直直挵"></h1>
+        <p class="tagline">從台中車站，一路打到台中港！</p>
+        <div class="actions">
+          <a class="cta" href="https://carllee1983.github.io/zhonggang-road/">
+            <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>開始遊戲
+          </a>
+          <button class="cta alt" id="watch" hidden type="button" aria-haspopup="dialog" aria-controls="cinema">
+            <svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>看實機
+          </button>
+          <a class="cta alt" id="film-file" href="media/trailer.mp4"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>看實機</a>
+        </div>
+        <p class="requirement"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"/></svg>免費網頁遊玩・需使用電腦鍵盤</p>
+      </div>
+    </section>
+    <!-- 舊城 -->
+    <section id="story" class="road" aria-labelledby="story-title">
+      <div class="wrap story-layout">
+        <div>
+          <p class="overline">故事起點</p>
+          <h2 id="story-title">說好舊站見，<br><span>阿凱人咧？</span></h2>
+          <p>每回阿豪搭火車回台中，才剛在舊站鐘樓下站定，背後的行李箱就會響兩聲。叩、叩。阿凱來接人，總愛等他轉過身，才笑著說「我在這啦！」</p>
+          <p>這回，同一班車的旅客都走光了，行李箱還是靜悄悄的。阿豪又看了一眼手機。阿凱最後傳來的那句話，他都快背起來了。</p>
+          <p>「明早第二市場，菜頭粿。我的要加蛋！」</p>
+        </div>
+        <figure class="road-shot">
+          <div><img src="media/story.webp" width="1024" height="576" loading="lazy" alt="夕陽下，第一廣場的綠色拱門前聚滿人群"></div>
+          <figcaption><b>02</b> 第一廣場<span>清場後按 <kbd>E</kbd> 回看線索</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="route" class="road" aria-labelledby="route-title">
+      <div class="wrap">
+        <div class="route-intro">
+          <div>
+            <p class="overline">八章路線</p>
+            <h2 id="route-title">中港路上的 31 站</h2>
+          </div>
+          <p>2012 年，中正路、臺中港路和中棲路統一改名為臺灣大道。遊戲裡還是叫它「中港路」。說是直直挵，阿豪卻得鑽進巷子、繞上大肚山，才能一路追到海邊。</p>
+        </div>
+        <div class="route-nav" hidden>
+          <button class="prev" type="button" aria-label="上一章"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+          <div role="tablist" aria-label="選擇章節"></div>
+          <button class="next" type="button" aria-label="下一章"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+        <article class="chapter" id="chapter-1">
+          <figure>
+            <img src="media/ch01.webp" width="1024" height="576" loading="lazy" alt="中華路夜市露天電影廣場">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-1">
+                <b>讀台中</b><span>一廣和東協廣場，是同一個地方嗎？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第一章</small>舊城風雲</h3>
+            <p>走散了就去一廣，這是他倆的老規矩。老機台前沒人，音箱旁卻落了阿凱的吊飾。綠川攤主說，阿凱看見貨車上的船會動，竟一路追到第二市場。</p>
+            <p>阿豪鑽過六角樓的六條通，追到中華路夜市，電影剛散場。再看一眼銀幕，會不會認得那個背影？茄苳樹下傳來鐘聲，一路把他引到科博館。</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>01</b>台中車站</li>
+              <li><b>02</b>第一廣場</li>
+              <li><b>03</b>綠川</li>
+              <li><b>04</b>第二市場</li>
+              <li><b>05</b>中華路夜市</li>
+              <li><b>06</b>茄苳公園</li>
+              <li><b>07</b>科博館前廣場</li>
+              <li><b>08</b>科博館</li>
+            </ol>
+          </div>
+        </article>
+        <article class="chapter" id="chapter-2">
+          <figure>
+            <img src="media/ch02.webp" width="1024" height="576" loading="lazy" alt="廣三 SOGO 夜景">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-2">
+                <b>讀台中</b><span>「頂何厝」的厝，是誰的家？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第二章</small>不夜商圈</h3>
+            <p>「攔截失敗……通知廣三，攔住他！」科博館那頭，暴龍零號的聲音才斷，廣三 SOGO 的音樂鐘就響了。櫥窗裡的假人一個個抬起腳，跨上騎樓。</p>
+            <p>頂何厝的店家記得，阿凱追著一輛替貨車開路的超跑，還回頭看了兩次。阿豪拔腿往市政府跑。剛剛明明是半夜，怎麼追過幾個路口，天就亮了？</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>09</b>廣三 SOGO</li>
+              <li><b>10</b>頂何厝</li>
+              <li><b>11</b>市政府</li>
+            </ol>
+          </div>
+        </article>
+        <article class="chapter" id="chapter-3">
+          <figure>
+            <img src="media/ch03.webp" width="1024" height="576" loading="lazy" alt="新光三越的鑽石櫥窗">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-3">
+                <b>讀台中</b><span>秋紅谷為什麼要往下走？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第三章</small>七期暗潮</h3>
+            <p>「敢追我爸的貨車？」開超跑的少爺一張嘴，先把老爸給賣了。新光三越後門，貼著台中港通行證的貨箱還淋著雨。有人在電話裡交代，要等燈塔閃到第四下。</p>
+            <p>大遠百的警衛說，那台車經過秋紅谷時，喇叭按個不停。阿豪追下坡，一雙黑翅膀猛地張開。底下探出一顆毛茸茸的小腦袋。</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>12</b>新光三越</li>
+              <li><b>13</b>大遠百</li>
+              <li><b>14</b>秋紅谷</li>
+            </ol>
+          </div>
+        </article>
+        <article class="chapter" id="chapter-4">
+          <figure>
+            <img src="media/ch04.webp" width="1024" height="576" loading="lazy" alt="朝馬第零月台">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-4">
+                <b>讀台中</b><span>為什麼約在朝馬，還要問哪一站？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第四章</small>朝馬暴走</h3>
+            <p>「往台中港的末班車，請到第零月台。」以前在朝馬搭夜車，阿凱總陪他等到車開。兩個人等過那麼多回，哪來的第零月台？</p>
+            <p>司機遞來一張單程票。阿豪走到路口，把票翻過來。交流道旁的「澄清」圈了兩遍。這字他認得。阿凱幫他點早餐，連「加蛋」都要多圈那麼一圈。</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>15</b>朝馬第零月台</li>
+              <li><b>16</b>朝馬路口</li>
+              <li><b>17</b>台中交流道</li>
+            </ol>
+          </div>
+        </article>
+        <article class="chapter" id="chapter-5">
+          <figure>
+            <img src="media/ch05.webp" width="1024" height="576" loading="lazy" alt="東海女鬼橋">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-5">
+                <b>讀台中</b><span>東海女鬼橋，白天誰敢赴約？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第五章</small>東海夜行</h3>
+            <p>澄清醫院的掛號單背面寫著「女鬼橋」。走到台中榮總，阿豪終於收到一段語音。「我被抓上貨車了！他們要去台中港！」</p>
+            <p>阿豪把最後一秒倒回去。叩、叩。是阿凱在叫他。他一路跑到東海，卻在橋頭停了下來。學姊望著他身後，輕聲問「末班車……還會來嗎？」</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>18</b>澄清醫院</li>
+              <li><b>19</b>台中榮總</li>
+              <li><b>20</b>女鬼橋</li>
+              <li><b>21</b>東海大學</li>
+            </ol>
+          </div>
+        </article>
+        <article class="chapter" id="chapter-6">
+          <figure>
+            <img src="media/ch06.webp" width="1024" height="576" loading="lazy" alt="大肚山夜景">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-6">
+                <b>讀台中</b><span>大肚山上，哪一邊是海？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第六章</small>大肚山之巔</h3>
+            <p>「那台貨車？剛轉進東海商圈！」跑出校門，阿豪才回過神來。剛剛替他指路的學長，嘴裡還嚼著草。阿凱要是在旁邊，早就笑到岔氣了。</p>
+            <p>東海別墅的雞腳凍攤旁，兩道新車痕往山上去。從都會公園往西望，港邊的吊臂一盞盞亮了。阿豪想再看清楚些，大肚山的風卻把他逼退了好幾步。</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>22</b>東海商圈</li>
+              <li><b>23</b>都會公園</li>
+              <li><b>24</b>大肚山</li>
+            </ol>
+          </div>
+        </article>
+        <article class="chapter" id="chapter-7">
+          <figure>
+            <img src="media/ch07.webp" width="1024" height="576" loading="lazy" alt="靜宜大學蓋夏圖書館">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-7">
+                <b>讀台中</b><span>梧棲漁港怎麼會在清水？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第七章</small>海線狂潮</h3>
+            <p>大肚山的風一停，海上傳來一聲汽笛。下山到了靜宜大學，蓋夏圖書館正在播閉館廣播。播到一半，那聲汽笛又響了。</p>
+            <p>沙鹿老街的老闆看了一眼攤上的魚。「跟在魚車後面那台喔？現在去梧棲還追得上！」阿豪一路追到魚攤。海產阿姨聽說他要找人，往摩天輪一指。</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>25</b>靜宜大學</li>
+              <li><b>26</b>沙鹿老街</li>
+              <li><b>27</b>梧棲</li>
+            </ol>
+          </div>
+        </article>
+        <article class="chapter" id="chapter-8">
+          <figure>
+            <img src="media/ch08.webp" width="1024" height="576" loading="lazy" alt="台中港入口海關">
+            <figcaption>
+              <a class="culture-link" href="taichung.html#place-8">
+                <b>讀台中</b><span>摩天輪底下，港口怎麼搬貨？</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+              </a>
+            </figcaption>
+          </figure>
+          <div>
+            <h3><small>第八章</small>港口決戰</h3>
+            <p>三井的摩天輪有 36 座車廂。阿豪仰著頭，從第一座慢慢數。眼看就要繞完一圈，廣播突然響了。「別搭第 37 號！」</p>
+            <p>台中港入口，有個老冤家擋著路。過了倉庫，碼頭上的貨櫃一排接一排。再晚一點，第二市場就要開攤了。阿豪握起拳頭。這回，換他先敲那兩下。</p>
+            <ol aria-label="沿途站點" role="list">
+              <li><b>28</b>三井Outlet</li>
+              <li><b>29</b>台中港入口</li>
+              <li><b>30</b>海港倉庫</li>
+              <li><b>31</b>貨櫃碼頭</li>
+            </ol>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="how" class="road" aria-labelledby="how-title">
+      <div class="wrap">
+        <p class="overline">玩法教學</p>
+        <h2 id="how-title">阿豪的街頭招式</h2>
+        <p class="how-intro">單人橫向卷軸動作遊戲。上下移動，跟對手站在同一條線上再出拳。清完一波，跟著路標往右走。</p>
+        <div class="fight">
+          <div>
+            <div class="combo">
+              <h3>兩拳接一腳</h3>
+              <p>先按兩次 J，左右直拳都打出傷害，再按 K 接迴旋踢。揮空或被擋下，就從第一拳再來。</p>
+              <ol class="steps" role="list">
+                <li><img src="media/jab.webp" width="336" height="336" alt="" loading="lazy"><kbd>J</kbd> 左直拳</li>
+                <li><img src="media/cross.webp" width="336" height="336" alt="" loading="lazy"><kbd>J</kbd> 右直拳</li>
+                <li><img src="media/spin.webp" width="336" height="336" alt="" loading="lazy"><kbd>K</kbd> 迴旋踢</li>
+              </ol>
+              <p><strong>蓄力衝拳</strong>　按住 J，等阿豪全身亮起金光再放開。把小怪引成一排，一拳就能打穿整排。遇到守關者或頭目，阿豪會停在對方面前出拳。</p>
+              <p><strong>補血籃</strong>　一般街戰中，血量剩三成以下時，打倒小怪或菁英就會掉一籃，每波最多一籃。等籃子落地，走近就能回復最多 20 HP。</p>
+            </div>
+            <ul class="keys" role="list">
+              <li><kbd>WASD</kbd> 或方向鍵移動</li>
+              <li><kbd>Space</kbd> 跳躍</li>
+              <li><kbd>J</kbd> 快拳、按住蓄力</li>
+              <li><kbd>K</kbd> 重踢</li>
+              <li><kbd>L</kbd> 抓輕型小怪、推箱</li>
+              <li><kbd>Shift</kbd> 按住防禦</li>
+              <li><kbd>E</kbd> 逛攤、看線索</li>
+              <li><kbd>P</kbd> 暫停、看路線與故事</li>
+            </ul>
+          </div>
+          <div class="special">
+            <h3><kbd>I</kbd> 三段必殺技</h3>
+            <p>普通招式每打傷一人就亮一格，8 格一條氣，最多存三條。交戰時按住選招，放開出招，氣不夠就停在能用的那一段。</p>
+            <dl>
+              <div><dt>一條氣<span>點按 I</span></dt><dd>爆氣強化<p>交戰時的 6 秒內，拳腳、蓄力衝拳和抓摔傷害提高 50%。</p></dd></div>
+              <div><dt>兩條氣<span>按滿 0.4 秒</span></dt><dd>全員出擊！<p>九位棒球隊員從街道兩側衝進來，和阿豪一起迎擊。</p></dd></div>
+              <div><dt>三條氣<span>按滿 0.9 秒</span></dt><dd>中港路直直挵・究極版<p>放開時按左或右選方向，阿豪向前突進，攻擊全場敵人。</p></dd></div>
+            </dl>
+          </div>
+        </div>
+        <div class="road-launch">
+          <p id="start-tip">進入遊戲後，用上下方向鍵選擇，按 <kbd>J</kbd> 確認。</p>
+          <a class="cta" aria-describedby="start-tip" href="https://carllee1983.github.io/zhonggang-road/"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>開始遊戲</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap colophon">
+      <strong>中港直直挵</strong>
+      <p>遊戲取材自台中街景，角色與情節均為虛構。</p>
+      <a href="credits.txt">配樂與授權</a>
+      <a href="#top">回到頂端<svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></a>
+    </div>
+  </footer>
+  <dialog id="cinema" aria-labelledby="cinema-title" closedby="any">
+    <form method="dialog">
+      <h1 id="cinema-title">中港直直挵｜遊戲實機</h1>
+      <button type="submit" autofocus aria-label="關閉影片"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </form>
+    <video aria-labelledby="cinema-title" width="960" height="540" preload="none" controls playsinline></video>
+    <details class="transcript">
+      <summary>短片文字稿與聲音說明</summary>
+      <ol role="list">
+        <li data-start="0" data-end="4.8"><time datetime="PT0S">0:00</time><span>台中車站｜鼓點響起，阿豪跑過行李箱，出拳擊倒攔路的人。</span></li>
+        <li data-start="4.8" data-end="9.6"><time datetime="PT4.8S">0:04</time><span>第一廣場｜電子樂響起，阿豪在霓虹燈下打倒對手。</span></li>
+        <li data-start="9.6" data-end="13.6"><time datetime="PT9.6S">0:09</time><span>中華路夜市｜攤車前傳來一串打擊聲，阿豪向右突圍。</span></li>
+        <li data-start="13.6" data-end="16.8"><time datetime="PT13.6S">0:13</time><span>市政府｜配樂轉急，阿豪拖著殘影向前衝拳。</span></li>
+        <li data-start="16.8" data-end="21.8"><time datetime="PT16.8S">0:16</time><span>第二市場｜拳聲連響，六角霸主張開雙臂旋轉反擊。</span></li>
+        <li data-start="21.8" data-end="26.4"><time datetime="PT21.8S">0:21</time><span>台中港入口｜棒球隊衝進場，打擊聲和音樂一起淡出。</span></li>
+      </ol>
+    </details>
+  </dialog>
+  <audio id="bgm" preload="none" loop></audio>
+</body>
+</html>
