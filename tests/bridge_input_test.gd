@@ -18,6 +18,8 @@ func _run() -> void:
 		await process_frame
 		if not await _play_bridge(main, ticket):
 			failed += 1
+		if ticket and not await _resume_exchange(main):
+			failed += 1
 		main.queue_free()
 		await process_frame
 	# Let the audio mixer release the voices from both scenes.
@@ -93,6 +95,53 @@ func _play_bridge(main: Node, ticket: bool) -> bool:
 	await process_frame
 	await _tap(KEY_D)
 	_expect(game.hero.pos.x > feet.x, "fresh input moves toward the exit after answering")
+	return true
+
+
+func _resume_exchange(main: Node) -> bool:
+	_expect(main.begin_slot(1, false), "open an isolated slot for bridge dialogue")
+	await process_frame
+	var game: Combat = main.game
+	game.has_ticket = true
+	game.station = null
+	game.stage = 16
+	game.state = "clear"
+	for stop in 2:
+		game.hero.pos.x = Combat.EXIT_X
+		game.step(1.0 / 60.0, Vector2.RIGHT, false, false, false)
+	for complete in [false, true]:
+		game.hero.pos.x = game.station.waves[0].at
+		await _tap(KEY_D)
+		if game.enemies.size() != 1:
+			return false
+		game.enemies[0].pos = game.hero.pos + Vector2(60, 0)
+		game.enemies[0].hp = 45
+		await _tap(KEY_J)
+		await _tap(KEY_1)
+		for frame in 179:
+			await process_frame
+		_expect(game.state == "dialogue" and main.session.saved_location(1) == "女鬼橋",
+			"before delivery the saved location is still the bridge")
+		if complete:
+			for frame in 3:
+				await process_frame
+				if game.state == "clear":
+					break
+		var at_pause: float = main.run_time
+		for key in [KEY_P, KEY_B, KEY_DOWN, KEY_J]:
+			await _tap(key)
+		_expect(main.menu.page == "title", "confirm return to title from the exchange")
+		await process_frame
+		await _tap(KEY_J)
+		_expect(main.menu.page == "" and game.has_ticket and game.has_photo == complete,
+			"resume only receives the delivered photo")
+		if complete:
+			_expect(game.stage == 18 and is_equal_approx(main.run_time, at_pause),
+				"delivery immediately saves Tunghai and time spent in dialogue")
+		else:
+			_expect(game.stage == Route.BRIDGE_STAGE and game.state == "fight" and main.run_time == 0.0,
+				"interrupted delivery returns to the bridge entry, discarding the attempt time")
+		await process_frame
 	return true
 
 

@@ -9,7 +9,7 @@ const DURATION := 9.44
 const CUES := [0.0, 1.8, 2.44, 3.08, 3.72, FLASH, 7.68, DURATION]
 const CAPTIONS := [
 	"阿凱得救了。", "一。", "二。", "三。", "車票、照片、名冊。三件都在。",
-	"燈塔第四閃　／　第八條線索已記錄", "阿豪，海上那艘船……靠岸了。",
+	"燈塔第四閃……出貨的暗號！", "阿豪，海上那艘船……靠岸了。",
 ]
 
 static var _mist := _gradient(false)
@@ -90,7 +90,7 @@ static func draw_ending(canvas, font: Font, time: float, complete: bool, run_tim
 		else:
 			View.background(canvas, 0)
 			_pair(canvas, 428)
-			_label(canvas, font, "兩個人回到了港口。" if time < 2.48 else "阿凱，你還記得船上那些人嗎？", 667)
+			_label(canvas, font, "阿凱：回到台中港了。還趕得上早餐吧？" if time < 2.48 else "阿凱，你還記得船上那些人嗎？", 667)
 		return
 	View.background(canvas, 7 if complete else 0, 0.73)
 	var elapsed := time - credits_start
@@ -132,4 +132,5 @@ static func _farewell(canvas, font: Font, time: float) -> void:
 		_label(canvas, font, "他們在台中舊站前醒來。", 667)
 	else:
 		View.background(canvas, 7, 0.06)
-		_label(canvas, font, "300　臺中車站 A 月台　→　靜宜大學", 667)
+		_label(canvas, font, "300　臺中車站 A 月台　→　靜宜大學", 607)
+		_label(canvas, font, "下一站，第二市場。　「我的菜頭粿要加蛋！」", 667)

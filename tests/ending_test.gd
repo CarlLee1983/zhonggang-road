@@ -18,6 +18,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_expect(EndingView.SCORE_REVEAL > 4.88, "results wait for the rescue and the full escape before dawn")
+	_expect(EndingView.SCORE_REVEAL - EndingView.DAWN - 0.65 >= 5.8,
+		"keep both port captions fully visible before the results cover them")
 	var main := preload("res://main.tscn").instantiate()
 	preload("res://tests/test_game.gd").mount(root, main, true)
 	var game: Combat = main.game

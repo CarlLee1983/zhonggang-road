@@ -689,7 +689,7 @@ func _play_frame(dt: float) -> void:
 	var move := Input.get_vector("west", "east", "north", "south")
 	if _near_stall() and Input.is_action_just_pressed("interact"):
 		shopping = true
-		receipt = Route.STOPS[game.stage].line
+		receipt = _stop_line()
 		sound.set_shop_open(true)
 		sound.cue("rest")
 		return
@@ -2558,7 +2558,7 @@ func _draw_ghost_dialogue() -> void:
 	else:
 		_center("阿豪　「妳是不是在等人？」", 130, 26, GOLD)
 		if t >= 1.5:
-			_center("女鬼學姊　「請幫我收好這張照片。」", 172, 24)
+			_center("女鬼學姊　「說好要一起回家的。」", 172, 24)
 		var frame := 1 if t < 0.22 else 2
 		if t >= 1.85:
 			frame = 3 if t < 2.1 else (4 if t < 2.32 else 5)
@@ -2753,9 +2753,9 @@ func _hud() -> void:
 		_center("按住 Shift 防禦      放開後按 AA / DD 左右衝刺", 696, 20, MINT)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
 		if game.stage == Route.DADU_PEAK and game.has_ship_shadow:
-			_center("風神：看見船影了嗎？循著汽笛聲下山。", 164, 23, MINT)
+			_draw_coast_warning("風神：看見船影了嗎？循著汽笛聲下山。")
 		elif game.stage == Route.WUQI and game.has_wuqi_warning:
-			_center(Route.WUQI_WARNING, 164, 23, MINT)
+			_draw_coast_warning(Route.WUQI_WARNING)
 		var destination: String = SHIP_ROOMS[game.ghost_room + 1] if game.ghost_room >= 0 else Route.STOPS[Route.next_stage(game.stage)].name
 		_right("往%s  →" % destination, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)
 	if game.state == "rest" and not shopping:
@@ -2770,7 +2770,7 @@ func _hud() -> void:
 	if game.station != null and Station.has_segments(game.stage) and game.station.cleared > 0:
 		opening = false
 	if not shopping and not paused and game.boss_stun <= 0.0 and game.state not in ["won", "lost", "clear"] and (opening or calling):
-		var line: String = stop.line if game.stage != Route.FINAL_STAGE else "阿凱就在貨櫃裡，快讓吊櫃機停下！"
+		var line := _stop_line()
 		if calling:
 			line = "少爺：爸！快來救我！"
 		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
@@ -2784,27 +2784,43 @@ func _hud() -> void:
 	elif game.state == "won":
 		EndingView.fade_out_battle(self, ending_time)
 
+
+func _draw_coast_warning(line: String) -> void:
+	var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 40
+	draw_rect(Rect2(roundf(640 - width / 2), 177, width, 44), Color("10152be8"))
+	_center(line, 207, 23, MINT)
+
+
+func _stop_line() -> String:
+	if game.stage == 2 and game.has_plaza_shadow:
+		return "攤主：你也見到船影？阿凱追貨車去第二市場了！"
+	if game.stage == 5 and game.has_movie:
+		return "阿豪：銀幕上阿凱身後那座鐘，就在科博館！"
+	if game.stage == Route.FINAL_STAGE:
+		return "阿豪：建商連吊櫃機都能遙控！先救阿凱！"
+	return Route.STOPS[game.stage].line
+
+
 func _old_city_notice() -> String:
 	match game.station.port_phase:
-		"door": return "第 37 號車廂　車門開了……"
-		"case": return "行李箱裡有一本簿子。"
-		"manifest": return "第 37 號乘客：你要找的人，在這一頁。"
-		"farewell": return "第 37 號乘客：快去吧。"
-		"badge": return "少爺掉了倉庫識別證！"
+		"door": return "第 37 號車廂……"
+		"case": return "箱子裡有本簿子！"
+		"manifest", "farewell": return "第 37 號乘客：看這一頁。你們兩個都在。"
+		"badge": return "少爺掉了識別證！"
 		"flee": return "少爺：爸！等等我！"
 		"pickup": return Route.STOPS[game.stage].clear_line
 	if game.stage == Station.CHAOMA_STOP and game.station.ticket_time > 0.0:
 		return Route.STOPS[Station.CHAOMA_STOP].clear_line
 	if game.station.phone_phase == "call":
-		return "喂？港口那批貨，今晚就走。"
+		return "喂？燈塔閃第四下就出貨。"
 	if game.state == "clear":
 		match game.stage:
 			16: return Route.STOPS[game.stage].clear_line
 			Route.BRIDGE_STAGE:
-				return "收到學姊的泛黃照片。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
+				return "收到泛黃合照。兩人笑得好開心。" if game.has_photo else Route.STOPS[Route.BRIDGE_STAGE].clear_line
 			1: return "霓虹燈熄了，玻璃映出一艘船。廣場上哪來的船？" if game.has_plaza_shadow else "E  回看玻璃上的倒影"
 			4: return "銀幕亮了。黑白電影裡，阿凱站在一座大鐘下。" if game.has_movie else "E  回看黑白電影"
-			Station.MUSEUM_PLAZA_STOP: return "機關師敲完最後一響。館裡傳來一聲低吼……"
+			Station.MUSEUM_PLAZA_STOP: return "鐘停了，館裡傳來低吼……"
 		return ""
 	if game.street_events.hint != "":
 		return game.street_events.hint

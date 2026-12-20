@@ -265,6 +265,8 @@ func _run() -> void:
 	_layout_recovery()
 	for stage in [7, 19, 29]:
 		_district_exit(stage)
+	if not _bridge_exits():
+		failed += 1
 	if not _street_exits():
 		failed += 1
 	await process_frame
@@ -283,6 +285,56 @@ func _expect(ok: bool, label: String) -> void:
 func _reload(main: Node) -> void:
 	main.session = Session.new(temp.get_current_dir())
 	_expect(main.session.resume_run(main, 1), "resume the saved street from disk")
+
+
+func _bridge_exits() -> bool:
+	temp = DirAccess.create_temp("bridge-exits")
+	var main := _open()
+	main.set_physics_process(false)
+	for path: String in ["photo", "pass", "no ticket"]:
+		var ticket := path != "no ticket"
+		var ask := path == "photo"
+		_expect(main.session.start(main, 1), "start bridge path: " + path)
+		var game = main.game
+		game.stage = 16
+		game.station = null
+		game.state = "clear"
+		game.has_ticket = ticket
+		game.cash = 500
+		game.hero.pos.x = game.EXIT_X
+		game.step(DT, Vector2.RIGHT, false, false, false)
+		game.buy(3)
+		game.buy(4)
+		game.hero.pos.x = game.EXIT_X
+		game.step(DT, Vector2.RIGHT, false, false, false)
+		main.session.observe(main)
+		game.hero.pos.x = game.station.waves[0].at
+		game.step(DT, Vector2.RIGHT, false, false, false)
+		game.hero.hp = 23
+		game.energy = 5
+		game.enemies[0].pos = game.hero.pos + Vector2(60, 0)
+		game.enemies[0].hp = 36
+		game.step(DT, Vector2.ZERO, true, false, false)
+		_expect(game.state == "dialogue" and game.rating.best == 1, "jab starts bridge dialogue")
+		main.run_time = 42.5
+		main.session.observe(main)
+		_expect(main.session.saved_location(1) == "女鬼橋", "unanswered dialogue stays on the bridge")
+		game.answer_ghost(ask)
+		main.session.observe(main)
+		_expect(game.stage == Route.BRIDGE_STAGE and game.state == "clear" and game.cash == 170
+			and game.enemies_defeated == 0, "peaceful answer leaves the exit walk playable")
+		for reopen in 2:
+			_reload(main)
+			var run: Dictionary = main.session.slots[0]
+			_expect(main.session.saved_location(1) == "東海大學" and game.stage == 18
+				and game.chapter_boss != null and game.has_ticket == ticket and game.has_photo == ask
+				and run.clues == int(ticket) + int(ask), "resume the chosen answer before walking out: " + path)
+			_expect(main.run_time == 42.5 and run.chapter == 5 and run.chapters[4].best == 1
+				and game.rating.best == 1 and game.rating.hits == 0 and game.hero.hp == 23 and game.energy == 6
+				and game.cash == 170 and game.enemies_defeated == 0 and game.supply_damage_scale == 0.8
+				and game.supply_attack_scale == 1.2, "settle bridge time and resources exactly once: " + path)
+	main.free()
+	return true
 
 
 func _street_exits() -> bool:

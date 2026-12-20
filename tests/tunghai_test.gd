@@ -172,6 +172,7 @@ func _test_retry() -> bool:
 	_expect(game.stage == 17 and game.cash == 533 and game.buy(3).begins_with("已購買") and game.buy(4).begins_with("已購買"), "stock up at the hospital")
 	game.hero.pos.x = Combat.EXIT_X
 	_tick(game, 1, Vector2.RIGHT)
+	game.hero.hp = 73
 	for attempt in 3:
 		game.hero.pos.x = 760
 		_tick(game, 1, Vector2.RIGHT)
@@ -181,13 +182,28 @@ func _test_retry() -> bool:
 		game.retry_checkpoint(attempt == 2)
 		_expect(game.stage == Route.BRIDGE_STAGE and game.has_ticket and not game.has_photo and game.cash == 203,
 			"retry restores the bridge entrance")
-	_expect(game.is_assisted(), "bridge assistance accepted")
+	_expect(game.is_assisted() and game.hero.hp == game.hero.max_hp, "bridge assistance accepted")
+	game.hero.hp = 23
+	var bridge := Combat.new()
+	_expect(bridge.resume_checkpoint(game.checkpoint_data()) and bridge.is_assisted()
+		and bridge.hero.hp == bridge.hero.max_hp, "an assisted bridge restarts at full HP")
 	game.hero.pos.x = 760
 	_tick(game, 1, Vector2.RIGHT)
 	_team(game)
 	game.answer_ghost(true)
+	var saved := game.checkpoint_data()
 	_tick(game, 200, Vector2.RIGHT)
 	_expect(game.stage == 18 and not game.is_assisted(), "bridge assistance does not apply to boss")
+	var fresh := Combat.new()
+	_expect(fresh.resume_checkpoint(saved) and fresh.stage == 18 and fresh.used_assistance
+		and not fresh.is_assisted() and fresh.checkpoint_data() == game.checkpoint_data(),
+		"resuming an assisted bridge answer matches walking into Tunghai")
+	return _retry_after_answer(game) and _retry_after_answer(fresh) and _assisted_return(saved)
+
+
+func _retry_after_answer(game: Combat) -> bool:
+	if game.stage != 18:
+		return false
 	game.state = "lost"
 	game.retry_boss()
 	_expect(game.stage == 18 and game.has_photo and game.has_ticket and game.supply_damage_scale == 0.8
@@ -199,4 +215,66 @@ func _test_retry() -> bool:
 	game.hero.pos.x = Combat.EXIT_X
 	_tick(game, 1, Vector2.RIGHT)
 	_expect(game.stage == Route.BRIDGE_STAGE and not game.is_assisted(), "leaving the shop replays the bridge")
+	game.hero.pos.x = game.station.waves[0].at
+	_tick(game, 1, Vector2.RIGHT)
+	_team(game)
+	game.answer_ghost(false)
+	var fresh := Combat.new()
+	_expect(fresh.resume_checkpoint(game.checkpoint_data()) and fresh.stage == 18
+		and fresh.has_ticket and not fresh.has_photo and fresh.cash == 533,
+		"returning to the shop lets the player choose to pass without a photo")
+	return true
+
+
+func _lose_boss(game: Combat) -> void:
+	game.hero.hp = 1
+	for frame in 1200:
+		_tick(game, 1)
+		if game.state == "lost":
+			return
+	_expect(false, "the Tunghai boss can defeat an idle hero")
+
+
+func _assisted_return(saved: Dictionary) -> bool:
+	var game := Combat.new()
+	_expect(game.resume_checkpoint(saved), "enter Tunghai from the bridge save")
+	for loss in 3:
+		_lose_boss(game)
+		game.retry_boss(loss == 2)
+	_expect(game.is_assisted() and game.hero.hp == game.hero.max_hp, "E heals the assisted boss attempt")
+	for ask in [true, false]:
+		_lose_boss(game)
+		game.retry_checkpoint()
+		game.buy(3)
+		game.buy(4)
+		game.hero.pos.x = Combat.EXIT_X
+		_tick(game, 1, Vector2.RIGHT)
+		_expect(game.stage == Route.BRIDGE_STAGE and not game.is_assisted(), "boss aid skips the bridge")
+		game.hero.pos.x = game.station.waves[0].at
+		_tick(game, 1, Vector2.RIGHT)
+		game.hero.hp = 23
+		_team(game)
+		game.answer_ghost(ask)
+		var before := game.checkpoint_data()
+		game.hero.pos.x = game.station.exit_x
+		_tick(game, 1, Vector2.RIGHT)
+		_expect(game.stage == 18 and game.is_assisted() and game.hero.hp == 23,
+			"walking into the assisted boss keeps the bridge injury")
+		var after := game.checkpoint_data()
+		_expect(before == after, "the assisted boss checkpoint matches on both sides of the exit")
+		for checkpoint: Dictionary in [before, after]:
+			for read in 2:
+				var fresh := Combat.new()
+				_expect(fresh.resume_checkpoint(checkpoint) and fresh.stage == 18 and fresh.is_assisted()
+					and fresh.hero.hp == 23 and fresh.has_ticket and fresh.has_photo == ask
+					and fresh.supply_attack_scale == 1.2 and fresh.supply_damage_scale == 0.8,
+					"reopening the assisted boss keeps HP, answer and supplies")
+				checkpoint = fresh.checkpoint_data()
+		_lose_boss(game)
+		var retry := Combat.new()
+		_expect(retry.resume_checkpoint(game.checkpoint_data()) and retry.hero.hp == retry.hero.max_hp,
+			"resuming from a defeat still gives a full-health assisted retry")
+		game.retry_boss()
+		_expect(game.hero.hp == game.hero.max_hp and retry.resume_checkpoint(game.checkpoint_data())
+			and retry.hero.hp == retry.hero.max_hp, "C saves full HP after a low-health assisted entrance")
 	return true

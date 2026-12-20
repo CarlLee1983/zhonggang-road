@@ -145,8 +145,7 @@ func _test_assistance() -> bool:
 	_lose_boss(game)
 	_return_via_shop(game)
 	_expect(not game.is_assisted(), "boss aid does not reduce traffic damage")
-	TrafficTactics.cross(game)
-	_expect(game.is_assisted(), "boss aid survives a shop visit")
+	_check_crossing_hp(game, true)
 	game = _enter()
 	for loss in 3:
 		_lose_boss(game)
@@ -155,9 +154,19 @@ func _test_assistance() -> bool:
 	_lose_boss(game)
 	_return_via_shop(game)
 	_expect(game.is_assisted(), "traffic aid survives a shop visit")
-	TrafficTactics.cross(game)
-	_expect(not game.is_assisted(), "traffic aid ends when the boss appears")
+	_check_crossing_hp(game, false)
 	return true
+
+
+func _check_crossing_hp(game: Combat, boss_aid: bool) -> void:
+	game.hero.hp = 27
+	TrafficTactics.cross(game)
+	_expect(game.chapter_boss != null and game.is_assisted() == boss_aid and game.hero.hp == 27,
+		"only boss aid applies after the crossing and neither kind heals on arrival")
+	var fresh := Combat.new()
+	_expect(fresh.resume_checkpoint(game.checkpoint_data()) and fresh.chapter_boss != null
+		and fresh.is_assisted() == boss_aid and fresh.hero.hp == 27,
+		"resuming after traffic preserves the crossing injury and the correct aid")
 
 
 func _return_via_shop(game: Combat) -> void:

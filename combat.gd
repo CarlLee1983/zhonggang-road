@@ -864,7 +864,7 @@ func settled_street_hp() -> int:
 func checkpoint_data() -> Dictionary:
 	var progress := _progress_snapshot()
 	# The walk to the exit remains playable after the next stop is committed.
-	var settled := state == "clear" and station != null and Station.has_segments(stage) and station.cleared == station.waves.size()
+	var settled := state == "clear" and station != null and Station.is_street(stage) and station.cleared == station.waves.size()
 	# Stay on streets with an optional clue until the player walks out.
 	var passed := settled and stage not in [1, 4]
 	var saved_stage := Route.next_stage(stage) if passed else stage
@@ -876,7 +876,8 @@ func checkpoint_data() -> Dictionary:
 			if Station.is_district(stage) or not key.begins_with("has_"):
 				progress[key] = entry[key]
 		progress.rating = entry.rating.duplicate()
-		if is_assisted() and not Station.has_segments(stage):
+		# A defeat resumes as a retry. Live bosses and traffic retain their actual entry HP.
+		if is_assisted() and not Station.has_segments(stage) and (station != null or state == "lost"):
 			progress.hp = progress.max_hp
 	var fallback_stage := checkpoint_stage
 	var fallback := _checkpoint.duplicate(true)
@@ -1019,9 +1020,13 @@ func resume_checkpoint(data: Dictionary) -> bool:
 			_luggage = data.get("luggage", 0)
 			station.resume_segment(data.get("segment_wave", 0), data.get("segment_advance", 0))
 		hero.pos.x = station.segment_left
-		if data.get("street_cleared", false):
+		# Older bridge saves recorded the photo before the player walked out.
+		var answered := stage == Route.BRIDGE_STAGE and has_ticket and has_photo
+		if answered or data.get("street_cleared", false):
 			station.cleared = station.waves.size()
-			hero.pos.x = station.exit_x - 120.0
+			station.assisted = false
+			# The bridge starts with an unscrolled camera. Resume at the encounter.
+			hero.pos.x = station.waves[0].at if answered else station.exit_x - 120.0
 			state = "clear"
 	if Route.STOPS[stage].type == "boss":
 		_boss_entry = _progress_snapshot()
@@ -1057,6 +1062,7 @@ func retry_boss(with_assistance := false) -> void:
 	_restore_progress(_boss_entry)
 	if is_assisted():
 		hero.hp = hero.max_hp
+		_boss_entry.hp = hero.hp
 	_load_encounter(false, traffic != null)
 	if ghost_enemy != null:
 		ghost_enemy.skip_intro()

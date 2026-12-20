@@ -64,7 +64,12 @@ func _initialize() -> void:
 		push_error("Each runner needs all four strides before the dawn ending")
 		quit(1)
 		return
-	var results := _frame(7.6)
+	var dawn := _frame(7.6)
+	if "「走啦，回第二市場！菜頭粿、米腸加蛋，我請！」" not in dawn.labels or "01:02:03" in dawn.labels:
+		push_error("Leave the breakfast invitation on screen before showing statistics")
+		quit(1)
+		return
+	var results := _frame(EndingView.SCORE_REVEAL + 0.5)
 	for label in ["01:02:03", "47", "2", "$605", "R"]:
 		if label not in results.labels:
 			push_error("Missing result or replay prompt: " + label)

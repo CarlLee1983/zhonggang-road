@@ -24,6 +24,28 @@ func _run() -> void:
 		return
 	TestGame.mount(root, scene)
 	scene.set_physics_process(false)
+	for stage in [2, 5]:
+		for explored in [false, true]:
+			await process_frame
+			var game := Combat.new()
+			scene.game = game
+			game.stage = stage
+			game.started = true
+			game._load_encounter()
+			game.has_plaza_shadow = explored if stage == 2 else true
+			game.has_movie = stage == 5 and explored
+			game.hero.pos.x = scene.STALL_X
+			scene._reset_presentation()
+			scene.wait_for_release = false
+			Input.action_press("interact")
+			scene._play_frame(DT)
+			Input.action_release("interact")
+			_expect(scene.receipt.length() <= 22, "shop story fits the opening caption")
+			var hint := "船影" if stage == 2 else "銀幕"
+			var next_stop := "第二市場" if stage == 2 else "科博館"
+			_expect(scene.shopping and scene.receipt.contains(next_stop) and scene.receipt.contains(hint) == explored
+				and (explored or not scene.receipt.contains("電影")),
+				"shop only recalls a clue seen on this run (explored=%s): %s" % [explored, scene.receipt])
 	for stage: int in Station.DISTRICT_STOPS:
 		await _check_hud(stage)
 	print("District HUD: %d routes, %d failures" % [Station.DISTRICT_STOPS.size(), failures])
@@ -150,8 +172,22 @@ func _check_hud(stage: int) -> void:
 			"the hospital exit shows the bridge clue on the slip after the kiosk is gone")
 	if stage in [Station.OUTLET_STOP, 25]:
 		game.enemies.clear()
+		if stage == Station.OUTLET_STOP:
+			street.port_phase = "door"
+			_expect(scene._old_city_notice() == "第 37 號車廂……", "identify the cabin before the doors open")
+			street.port_phase = "case"
+			_expect(not scene._old_city_notice().contains("你們兩個"), "keep the names hidden until the page opens")
+			street.port_phase = "manifest"
+			var page: String = scene._old_city_notice()
+			street.port_phase = "farewell"
+			_expect(page.contains("你們兩個") and page == scene._old_city_notice(), "hold the passenger's revelation")
+		else:
+			street.port_phase = "badge"
+			_expect(scene._old_city_notice().contains("掉了識別證"), "show the dropped badge before pickup")
+			street.port_phase = "flee"
+			_expect(not scene._old_city_notice().contains("到手"), "the son flees before pickup")
 		street.port_phase = "pickup"
-		var clue := "乘客名冊" if stage == Station.OUTLET_STOP else "倉庫識別證"
+		var clue := "乘客名冊上有我和阿凱" if stage == Station.OUTLET_STOP else "倉庫識別證到手"
 		_expect(scene._old_city_notice().contains(clue), "show the clue while picking it up")
 		street.port_phase = ""
 		game.has_manifest = true

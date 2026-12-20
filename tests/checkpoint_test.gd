@@ -8,7 +8,7 @@ var failures := 0
 
 func _initialize() -> void:
 	for test in [_route, _invalid, _ship, _traffic, _assistance, _shop, _third_wave, _segments,
-			_expanded_segments, _museum_passage, _legacy_street, _luggage, _passage]:
+			_expanded_segments, _museum_passage, _legacy_street, _legacy_bridge, _luggage, _passage]:
 		if test.call() != true:
 			failures += 1
 	print("Checkpoints: %d failures" % failures)
@@ -138,12 +138,14 @@ func _traffic() -> bool:
 			_expect(game.traffic != null and game.traffic.passed == 0, "restart at traffic")
 	_expect(game.can_accept_boss_assistance(), "traffic losses persist")
 	game.retry_boss(true)
+	_expect(game.hero.hp == 100, "E heals a low-health traffic attempt")
 	game = _resume(game)
-	_expect(game.is_assisted() and game.used_assistance, "traffic assistance persists")
+	_expect(game.is_assisted() and game.used_assistance and game.hero.hp == 100, "traffic assistance persists")
+	game.hero.hp = 23
 	TrafficTactics.cross(game)
 	game = _resume(game)
 	_expect(game.traffic == null and game.chapter_boss != null and not game.is_assisted()
-		and game.used_assistance, "resume after traffic without transferring aid")
+		and game.used_assistance and game.hero.hp == 23, "resume after traffic without transferring aid")
 	for loss in 3:
 		game.hero.hp = 1
 		for frame in 1200:
@@ -154,8 +156,12 @@ func _traffic() -> bool:
 			game = _resume(game)
 	_expect(game.can_accept_boss_assistance(), "boss losses persist")
 	game.retry_boss(true)
+	_expect(game.hero.hp == 100, "E heals a low-health boss attempt")
 	game = _resume(game)
-	_expect(game.is_assisted(), "boss assistance persists")
+	_expect(game.is_assisted() and game.hero.hp == 100, "the assisted retry starts at full HP on disk")
+	game.state = "lost"
+	game.retry_boss()
+	_expect(game.hero.hp == 100 and _resume(game).hero.hp == 100, "C also saves the full-health retry")
 	return true
 
 
@@ -355,6 +361,43 @@ func _legacy_street() -> bool:
 		data.segment_advance = 50
 		data.luggage = 1
 		_expect(not Combat.valid_checkpoint(data), "luggage belongs to the station only")
+	return true
+
+
+func _legacy_bridge() -> bool:
+	var game := _enter_after(16)
+	game.buy(3)
+	_advance(game)
+	for unversioned in [false, true]:
+		var data := game.checkpoint_data()
+		if unversioned:
+			for key in ["street_layout", "street_cleared", "segment_wave", "segment_advance", "luggage"]:
+				data.erase(key)
+		data.street_assisted = true
+		data.used_assistance = true
+		for ticket in [false, true]:
+			for photo in [false, true]:
+				data.progress.has_ticket = ticket
+				data.progress.has_photo = photo
+				var fresh := Combat.new()
+				_expect(fresh.resume_checkpoint(data) and fresh.stage == Combat.Route.BRIDGE_STAGE,
+					"legacy bridge keeps the saved location")
+				if not (ticket and photo):
+					_expect(fresh.state == "fight" and fresh.station.cleared == 0 and fresh.is_assisted(),
+						"without both ticket and photo the bridge remains playable")
+					continue
+				_expect(fresh.state == "clear" and fresh.enemies.is_empty() and not fresh.station.active
+					and not fresh.is_assisted() and fresh.used_assistance and fresh.hero.pos.x > 70.0
+					and fresh.hero.pos.x < 1210.0, "resume a visible, peaceful bridge without local aid")
+				for frame in 240:
+					fresh.step(DT, Vector2.RIGHT, false, false, false)
+					if fresh.stage != Combat.Route.BRIDGE_STAGE:
+						break
+				_expect(fresh.stage == 18 and fresh.has_photo and fresh.has_ticket and fresh.hero.hp == 80
+					and fresh.supply_damage_scale == 0.8 and fresh.cash == game.cash,
+					"walk out without fighting again or adjusting legacy resources")
+		data.checkpoint_stage = 2
+		_expect(not Combat.new().resume_checkpoint(data), "a bridge photo cannot bypass shop validation")
 	return true
 
 

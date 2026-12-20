@@ -261,7 +261,7 @@ func erase(slot: int) -> bool:
 
 
 func _events(game: Combat) -> Array:
-	var cleared := Combat.Station.has_segments(game.stage) and game.state == "clear"
+	var cleared := Combat.Station.is_street(game.stage) and game.state == "clear"
 	return [game.stage, game.station.segment_wave if game.station != null else 0,
 		game.luggage_count() if game.stage == 0 and game.station != null and game.station.segment_wave == 3 else 0,
 		cleared, game.settled_street_hp(),

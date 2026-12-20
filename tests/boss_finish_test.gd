@@ -107,9 +107,11 @@ func _run() -> void:
 		for tick in 20:
 			scene._physics_process(DT)
 		Input.action_release("east")
-		if stage == 24:
+		if stage in [21, 24]:
 			var hud := await _capture()
-			_expect(scene.finish == null and _mint_text_visible(hud, 164), "Wuqi warning stays visible after control resumes")
+			_expect(scene.finish == null and _mint_text_visible(hud, 207),
+				"coast clue stays visible after control resumes at %d" % stage)
+			_expect(not _mint_text_visible(hud, 164), "coast clue clears the chapter score at %d" % stage)
 		_expect(game.hero.pos.x > 530 if stage < 27 else scene.ending_time > 0, "control or ending resumes")
 		_expect(game.cash == 300 and game.enemies_defeated == 1, "no duplicate payout")
 	# A lethal summon takes over from a charged punch already in flight.

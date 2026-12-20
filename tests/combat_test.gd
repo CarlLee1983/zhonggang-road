@@ -1158,8 +1158,16 @@ func _test_museum_assistance_scope() -> bool:
 			break
 	_expect(health - game.hero.hp == 8, "the mummy deals its full damage while the boss still has assistance")
 	_fight_encounter(game)
+	game.hero.hp = 37
+	var before := game.checkpoint_data()
 	_walk_to_exit(game)
-	_expect(game.stage == 6 and game.is_assisted(), "assistance is retained for the returning museum boss")
+	_expect(game.stage == 6 and game.is_assisted() and game.hero.hp == 37,
+		"returning to the museum restores assistance without healing plaza damage")
+	game.hero.hp = 1
+	for checkpoint in [before, game.checkpoint_data()]:
+		var fresh := Combat.new()
+		_expect(fresh.resume_checkpoint(checkpoint) and fresh.stage == 6 and fresh.is_assisted()
+			and fresh.hero.hp == 37, "both checkpoints retain plaza HP even during the assisted museum fight")
 	return true
 
 

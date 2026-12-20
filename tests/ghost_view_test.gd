@@ -62,15 +62,18 @@ func _initialize() -> void:
 		return
 	var flash := Frame.new()
 	Ending.draw_intro(flash, null, 6.0)
-	if flash.sprites.size() != 3 or "燈塔第四閃　／　第八條線索已記錄" not in flash.labels:
-		push_error("The flash reveals the reunited pair and clue eight")
+	if flash.sprites.size() != 3 or "燈塔第四閃……出貨的暗號！" not in flash.labels:
+		push_error("The fourth flash explains the shipping signal without assuming eight clues")
 		quit(1)
 		return
+	var early := _ending(1.0, false)
 	var port := _ending(3.0, false)
 	var goodbye := _ending(2.88, true)
 	var station := _ending(5.0, true)
 	var bus := _ending(7.2, true)
-	if "阿凱，你還記得船上那些人嗎？" not in port.labels or port.sprites[0][0] != "sea.png" \
+	if "阿凱：回到台中港了。還趕得上早餐吧？" not in early.labels \
+			or "下一站，第二市場。　「我的菜頭粿要加蛋！」" not in bus.labels \
+			or "阿凱，你還記得船上那些人嗎？" not in port.labels or port.sprites[0][0] != "sea.png" \
 			or not is_equal_approx(goodbye.sprites[-1][5], 0.475) \
 			or station.sprites[0][2] != Rect2(3, 474, 830, 464) \
 			or bus.sprites[0][2] != Rect2(839, 474, 830, 464) or bus.sprites.size() != 1:

@@ -12,7 +12,7 @@ const FREE := CUT + 1.12
 const ESCAPE := FREE + 1.28
 const STRIDE := 0.12
 const DAWN := ESCAPE + 14 * STRIDE
-const SCORE_REVEAL := DAWN + 2.2
+const SCORE_REVEAL := DAWN + 6.5
 const FRAME := Rect2(0, 0, 1280, 720)
 const DUSK := Color("131332")
 const CREAM := Color("fff5e0")
@@ -35,7 +35,7 @@ static func draw_full(canvas, font: Font, time: float, run_time: float,
 	_label(canvas, font, "中港直直挵", Vector2(77, 221), 90, CREAM)
 	_label(canvas, font, "全線突破", Vector2(81, 279), 44, GOLD)
 	_label(canvas, font, Route.STOPS[Route.FINAL_STAGE].line, Vector2(84, 332), 23, CREAM)
-	_label(canvas, font, "「走啦，回第二市場吃早餐。我請客！」", Vector2(84, 367), 23, CREAM)
+	_label(canvas, font, "「走啦，回第二市場！菜頭粿、米腸加蛋，我請！」", Vector2(84, 367), 23, CREAM)
 	if show_stats and time >= SCORE_REVEAL:
 		var opacity := smoothstep(SCORE_REVEAL, SCORE_REVEAL + 0.4, time)
 		var seconds := int(run_time)
