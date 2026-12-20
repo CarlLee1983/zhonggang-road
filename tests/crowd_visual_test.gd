@@ -77,6 +77,8 @@ func _run() -> void:
 	await _check("one foe", 0.0)
 	await _check_markers()
 	await _check_driver_entry()
+	await _check_port_guard()
+	await _check_rush_overlap()
 	print("Crowd visuals: %d failures" % failures)
 	quit(int(failures > 0))
 
@@ -142,6 +144,55 @@ func _check_driver_entry() -> void:
 		if image.get_pixelv(center).to_rgba32() != Color("ff644b").to_rgba32():
 			failures += 1
 			printerr("Driver health bar detached from entry at ", feet)
+
+
+func _check_port_guard() -> void:
+	var game: Combat = scene.game
+	game.stage = 25
+	game._load_encounter()
+	game.station.active = true
+	game.hero.pose = "guard"
+	# Port wave 14, before and after the container's shockwave.
+	var first := Combat.Fighter.new(FEET + Vector2(-30, 2), 76, 1, 1, "melee")
+	var second := Combat.Fighter.new(FEET + Vector2(80, 6), 76, 1, -1, "melee")
+	game.enemies.assign([first, second])
+	await _check("port guard between two fighters", FULL)
+	first.pos = FEET + Vector2(18, 2)
+	first.facing = -1
+	second.pos = FEET + Vector2(79, 2)
+	await _check("port guard after getting up", FULL)
+	second.pos.x = FEET.x + 94
+	await _check("port melee dispersing", FULL * 0.5)
+	second.pos.x = FEET.x + 110
+	await _check("port melee out of reach", 0.0)
+
+
+func _check_rush_overlap() -> void:
+	var game: Combat = scene.game
+	# A rusher can stop directly on the guard while other enemies approach.
+	for stage in [0, Combat.Station.MUSEUM_PLAZA_STOP]:
+		game.stage = stage
+		game._load_encounter()
+		game.station.active = true
+		game.hero.pose = "guard"
+		var gap := Vector2(-15, 23) if stage == 0 else Vector2(-13, 4)
+		var rush := Combat.Fighter.new(FEET + gap, 58, 1, 1, "dash")
+		var rear := Combat.Fighter.new(FEET + Vector2(125, -6), 48, 1, -1, "melee")
+		game.enemies.assign([rush, rear])
+		await _check("rush stops in front at %d" % stage, FULL)
+		rush.pos.x = FEET.x - 32
+		await _check("rush moves aside at %d" % stage, FULL * 0.5)
+		rush.pos.x = FEET.x - 50
+		await _check("rush moves clear at %d" % stage, 0.0)
+		rush.pos = FEET + gap
+		for pose in ["launched", "knocked_down"]:
+			rear.pose = pose
+			await _check("rusher with %s rear foe at %d" % [pose, stage], 0.0)
+		rear.pose = "idle"
+		rear.hp = 0
+		await _check("rusher with defeated rear foe at %d" % stage, 0.0)
+		game.enemies.pop_back()
+		await _check("lone rusher at %d" % stage, 0.0)
 
 
 func _frame(area := AREA) -> Image:

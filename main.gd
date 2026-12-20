@@ -1756,8 +1756,8 @@ func _actor_before(a, b) -> bool:
 	return _actor_rank(a) < _actor_rank(b)
 
 
-# Fade in as a second foreground body crosses the hero, only if one is
-# covering his centre. Count from the original foot order, even mid-jump.
+# In a crowd, show the hero through a pile-up or a dash that ends on top of him.
+# Keep the original foot order when checking who is in front.
 func _crowd_overlap(actors: Array) -> float:
 	var hero := game.hero
 	if game.station == null or game.enemies.size() < 2 or hero.hp <= 0 or hero.height > 0.0 \
@@ -1766,13 +1766,19 @@ func _crowd_overlap(actors: Array) -> float:
 		return 0.0
 	var coverage := 0.0
 	var centre := 0.0
+	var rush_overlap := 0.0
+	var active_foes := 0
 	var clear := 1.0
 	for actor in actors:
+		var active: bool = actor is Combat.Fighter and actor != hero and actor.hp > 0 \
+				and actor.pose not in ["knocked_down", "launched"]
+		if active:
+			active_foes += 1
 		var gap: Vector2 = actor.pos - hero.pos
 		if gap.y <= 0.0:
 			continue
 		var dx := absf(gap.x)
-		if not actor is Combat.Fighter or actor.hp <= 0 or actor.pose in ["knocked_down", "launched"]:
+		if not active:
 			# Keep foreground props, projectiles and fallen bodies in front.
 			var margin := 170.0 if hero.pose in ["idle", "guard", "walk", "hurt"] else 220.0
 			clear = minf(clear, smoothstep(margin, margin + 24.0, dx))
@@ -1781,9 +1787,19 @@ func _crowd_overlap(actors: Array) -> float:
 		if actor.pose == "warn" and dx < 120.0:
 			clear = minf(clear, 1.0 - smoothstep(22.0, 34.0, gap.y))
 		var depth := 1.0 - smoothstep(24.0, 65.0, absf(gap.y - actor.height))
-		coverage += depth * (1.0 - smoothstep(62.0, 80.0, dx))
+		var width := 1.0 - smoothstep(62.0, 80.0, dx)
+		# Basic melee fighters stop at 80 px. Keep that stance visible
+		# and fade as they move beyond striking distance.
+		if actor.kind in [1, 2] and actor._style in ["", "melee"]:
+			width = 1.0 - smoothstep(80.0, Station.MELEE_REACH, dx)
+		elif actor.kind == 1 and actor._style == "dash":
+			# A dash can finish on top of the hero and hide an entire guard.
+			rush_overlap = maxf(rush_overlap, depth * (1.0 - smoothstep(16.0, 48.0, dx)))
+		coverage += depth * width
 		centre = maxf(centre, depth * (1.0 - smoothstep(32.0, 54.0, dx)))
-	return minf(clear, minf(centre, maxf(0.0, coverage - 1.0)))
+	if active_foes < 2:
+		return 0.0
+	return minf(clear, minf(centre, maxf(rush_overlap, coverage - 1.0)))
 
 
 func _draw_river_bench(left: float) -> void:
