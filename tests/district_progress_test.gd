@@ -9,11 +9,14 @@ var failures := 0
 
 
 func _initialize() -> void:
+	if Station.DISTRICT_STOPS != STREETS:
+		printerr("District progress tests require all eight stops in travel order.")
+		quit(1)
+		return
 	for stop: int in STREETS:
 		_legacy(stop)
-		if Station.is_district(stop):
-			_layout(stop)
-			_street(stop)
+		_layout(stop)
+		_street(stop)
 	print("District checkpoints: %d enabled, %d failures" % [Station.DISTRICT_STOPS.size(), failures])
 	quit(int(failures > 0))
 
@@ -83,7 +86,7 @@ func _layout(stop: int) -> void:
 		data.segment_wave = wave + 1
 		_expect(not Combat.valid_checkpoint(data), "only segment starts are resumable")
 		data.segment_wave = wave
-		for other: int in Station.DISTRICT_STOPS:
+		for other: int in STREETS:
 			if other == stop:
 				continue
 			data.street_layout = Station.layout_id(other)

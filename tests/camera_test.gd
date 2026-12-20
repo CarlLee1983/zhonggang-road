@@ -85,8 +85,7 @@ func _run() -> void:
 	for hz in [30, 60, 144]:
 		for stop in [Station.SOGO_STOP, 25]:
 			failures += int(not _walk_out(main, hz, stop))
-			if Station.is_district(stop):
-				failures += int(not _guardian_exit(main, hz, stop))
+			failures += int(not _guardian_exit(main, hz, stop))
 	failures += int(not await _segment_camera(main))
 
 	main.queue_free()
@@ -136,8 +135,6 @@ func _walk_out(main: Node, hz: int, stop: int) -> bool:
 	main.camera_x = Station.camera_target(game.hero.pos.x, game.station.world_right)
 	var start_pan: float = main.camera_x
 	var limit: float = game.station.world_right - Station.VIEW_WIDTH
-	# The original port follows at 80.7%, reaching at least x=2100 of 2180.
-	var required_pan := limit - 1.0 if Station.is_district(stop) else 2100.0
 	var previous: float = game.hero.pos.x - main.camera_x
 	var travel := 0.0
 	var min_speed := 345.0
@@ -148,7 +145,7 @@ func _walk_out(main: Node, hz: int, stop: int) -> bool:
 			print("Walk out %d at %d Hz: travel %.2f, min speed %.2f px/s, exit %.3fs" % [
 				stop, hz, travel, min_speed, float(tick + 1) / hz])
 			return game.stage == Station.Route.next_stage(stop) and tick > 0 and min_speed >= 65.0 \
-				and travel >= minf(24.0, 30.0 * tick / hz) and start_pan + travel >= required_pan
+				and travel >= minf(24.0, 30.0 * tick / hz) and start_pan + travel >= limit - 1.0
 		if game.hero.pos.x <= before:
 			return false
 		var screen: float = game.hero.pos.x - main.camera_x

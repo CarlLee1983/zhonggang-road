@@ -22,6 +22,10 @@ func _run() -> void:
 		printerr("District guardian visuals require a renderer.")
 		quit(1)
 		return
+	if Station.DISTRICT_STOPS.size() != 8 or Moves.ROTATIONS.size() != 8 or not Moves.ROTATIONS.has_all(Station.DISTRICT_STOPS):
+		printerr("District guardian visual tests require all eight stops.")
+		quit(1)
+		return
 	root.add_child(canvas)
 	canvas.draw.connect(_draw)
 	for stop: int in Moves.ROTATIONS:
@@ -53,18 +57,17 @@ func _run() -> void:
 		await _check(2)
 		foe.pose = "knocked_down"
 		await _check(1, true, FEET if stop == 29 else FEET - Vector2(0, 96))
-		if Station.is_district(stop):
-			foe.street_move = Moves.ROTATIONS[stop][1]
-			foe.pose = "warn"
-			var before := StationView.guardian_frame(foe, 0.0)
-			effects.defeat(FEET, foe.kind, -1, "", false, stop, 0, "", false, 0.06, true, -1, before)
-			await _check(13)
-			foe.pose = "knocked_down"
-			effects.bursts[0].before_contact = StationView.guardian_frame(foe, 0.0)
-			await _check(2, true)
-			effects.bursts[0].age = 0.55
-			await _check(3, true, FEET - Vector2(80, 0))
-			effects.bursts.clear()
+		foe.street_move = Moves.ROTATIONS[stop][1]
+		foe.pose = "warn"
+		var before := StationView.guardian_frame(foe, 0.0)
+		effects.defeat(FEET, foe.kind, -1, "", false, stop, 0, "", false, 0.06, true, -1, before)
+		await _check(13)
+		foe.pose = "knocked_down"
+		effects.bursts[0].before_contact = StationView.guardian_frame(foe, 0.0)
+		await _check(2, true)
+		effects.bursts[0].age = 0.55
+		await _check(3, true, FEET - Vector2(80, 0))
+		effects.bursts.clear()
 	print("District guardian visuals: %d failures" % failures)
 	quit(int(failures > 0))
 

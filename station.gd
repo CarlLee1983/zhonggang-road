@@ -7,8 +7,6 @@ const CITY_STARTS := [0, 3, 6, 9]
 
 const START_X := 300.0
 const EXIT_X := START_X + 1920.0
-const LONG_EXIT_X := START_X + 2880.0
-const LONG_WORLD_RIGHT := 3460.0
 const WORLD_RIGHT := 2500.0
 const ENEMY_RIGHT := WORLD_RIGHT - 70.0
 const VIEW_WIDTH := 1280.0
@@ -254,29 +252,6 @@ const NIGHT_WAVES := [
 	]},
 ]
 
-const SOGO_WAVES := [
-	{"at": 760.0, "landmark": "入口廣場", "intro": "百貨搬運機", "foes": [
-		[Vector2(1100, 600), 119, LOADER_KIND, "loader"],
-	]},
-	{"at": 1330.0, "landmark": "百貨騎樓", "foes": [
-		[Vector2(1640, 605), 180, ELITE_KIND, "loader"],
-	], "alternates": [
-		[Vector2(1590, 560), 78, 1, "dash"], [Vector2(1590, 645), 81, 2, "heavy"],
-	]},
-	{"at": 1550.0, "landmark": "百貨側門", "foes": [
-		[Vector2(1800, 568), 74, 2, "heavy"],
-	]},
-	{"at": 1770.0, "landmark": "配送車道", "foes": [
-		[Vector2(2010, 643), 76, 2, "melee"],
-	], "roll_bit": 2, "rear": [
-		[Vector2(0, 562), 74, 1, "dash"], [Vector2(0, 642), 77, 2, "melee"],
-	]},
-	{"at": 2030.0, "landmark": "午夜音樂鐘", "intro": "午夜櫥窗女王", "foes": [
-		[Vector2(2250, 600), 105, 1, "mirror", false, "queen"],
-		[Vector2(2290, 568), 72, 1, "dash", false, "mannequin"],
-	]},
-]
-
 const MUSEUM_PLAZA_WAVES := [
 	{"at": 760.0, "surface": "tile", "landmark": "博館廣場", "intro": "繃帶木乃伊", "foes": [
 		[Vector2(1110, 600), 48, 1, "mummy"],
@@ -330,8 +305,6 @@ const MUSEUM_PLAZA_WAVES := [
 	]},
 ]
 
-# Each later street opens with a solo introduction. Roll bits keep split
-# reinforcements and rear arrivals tied to their original choices.
 const LOCAL_UNITS := {
 	"mall_loader": [114, LOADER_KIND, "loader"], "elite_loader": [91, ELITE_KIND, "loader"],
 	"queen": [100, 1, "mirror"], "mannequin": [67, 1, "dash"],
@@ -345,79 +318,10 @@ const LOCAL_UNITS := {
 	"guardian": [123, GUARDIAN_KIND, "melee"],
 	"passenger": [123, PASSENGER_KIND, "dive"],
 	"son": [133, SON_KIND, "flying_kick"],
-	"jelly": [123, JELLY_KIND, "jelly_jump"],
 	"melee": [64, 1, "melee"], "dash": [68, 1, "dash"], "heavy": [86, 2, "heavy"],
 	"shopper": [74, 2, "shopper"], "skater": [62, 1, "skater"],
 	"loader": [85, LOADER_KIND, "loader"], "speaker": [104, SPEAKER_KIND, "pulse"],
 	"stall": [101, STALL_KIND, "stall"], "cart": [100, CART_KIND, "melee"],
-}
-const MID_ANCHORS := [760.0, 1160.0, 1570.0, 1970.0, 2380.0, 2800.0]
-const LATE_ANCHORS := [760.0, 1320.0, 1570.0, 1830.0, 2090.0, 2350.0, 2610.0, 2900.0]
-const LONG_LAYOUTS := {
-	10: {"intro": "保全巡邏機", "local": "patrol", "landmark": "玻璃入口",
-		"groups": [
-			{"landmark": "百貨廣場", "foes": ["heavy", "melee"]},
-			{"landmark": "配送區", "foes": ["patrol", "melee"], "roll_bit": 0, "alternates": ["dash", "loader"]},
-			{"landmark": "配送側門", "foes": ["dash"], "roll_bit": 1, "rear": true},
-			{"landmark": "保全亭", "foes": ["pom", "skater"], "roll_bit": 1, "alternates": ["melee", "dash"]},
-			{"landmark": "候車灣", "foes": ["madam", "guard"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
-		]},
-	CHAOMA_STOP: {"intro": "客運拖車機", "local": "tow", "landmark": "客運大廳",
-		"groups": [
-			{"landmark": "候車棚", "foes": ["dash"], "roll_bit": 0, "rear": true},
-			{"landmark": "客運側門", "foes": ["patrol", "dash"], "roll_bit": 0, "alternates": ["melee", "heavy"]},
-			{"landmark": "聯排月台", "foes": ["tow", "melee"]},
-			{"landmark": "車道口", "foes": ["patrol", "heavy"], "roll_bit": 1, "alternates": ["dash", "loader"]},
-			{"landmark": "第零月台", "foes": ["heavy"], "finale": "ghost_driver", "roll_bit": 2, "alternates": ["melee", "dash"]},
-		]},
-	16: {"intro": "失控運送床", "local": "gurney", "landmark": "急診入口",
-		"groups": [
-			{"landmark": "掛號廳", "foes": ["gurney", "melee"]},
-			{"landmark": "急診車道", "foes": ["tow", "melee"], "roll_bit": 0, "alternates": ["dash", "heavy"]},
-			{"landmark": "接駁廊道", "foes": ["loader"], "roll_bit": 1, "rear": true},
-			{"landmark": "醫院側門", "foes": ["heavy", "melee"], "roll_bit": 1, "alternates": ["patrol", "dash"]},
-			{"landmark": "零號診間", "foes": ["kiosk", "dash"], "roll_bit": 2, "alternates": ["heavy", "loader"]},
-		]},
-	DADU_STOP: {"intro": "暴走外送機", "local": "courier", "landmark": "夜間食街",
-		"groups": [
-			{"landmark": "餐館街", "foes": ["pearl", "melee"]},
-			{"landmark": "窄巷", "foes": ["courier"], "roll_bit": 0, "alternates": ["dash", "melee"], "rear": true},
-			{"landmark": "餐館側門", "foes": ["loader", "gurney", "melee"]},
-			{"landmark": "取餐處", "foes": ["courier", "patrol"], "roll_bit": 1, "alternates": ["loader", "dash"]},
-			{"landmark": "夜間廣場", "foes": ["heavy"], "roll_bit": 2, "alternates": ["patrol", "dash"], "rear": true},
-			{"landmark": "外送亭", "foes": ["tow", "dash", "heavy"]},
-			{"landmark": "商圈出口", "foes": ["jelly", "melee"], "roll_bit": 3, "alternates": ["stall", "heavy"]},
-		]},
-	22: {"intro": "校園廣播機", "local": "broadcast", "landmark": "校門",
-		"groups": [
-			{"landmark": "校園步道", "foes": ["broadcast", "dash"]},
-			{"landmark": "校園側門", "foes": ["patrol"], "roll_bit": 1, "rear": true},
-			{"landmark": "紅磚教室", "foes": ["courier", "patrol"], "roll_bit": 0, "alternates": ["heavy", "melee"]},
-			{"landmark": "教室走道", "foes": ["gurney", "heavy"], "roll_bit": 1, "alternates": ["dash", "loader"]},
-			{"landmark": "廣播廣場", "foes": ["broadcast", "speaker"], "roll_bit": 2, "alternates": ["dash", "melee"]},
-			{"landmark": "山路廣場", "foes": ["melee", "dash", "heavy"]},
-			{"landmark": "蓋夏圖書館", "foes": ["guardian", "melee"], "roll_bit": 3, "alternates": ["tow", "courier"]},
-		]},
-	25: {"intro": "重型貨櫃機", "local": "container", "landmark": "通行閘",
-		"groups": [
-			{"landmark": "等候道", "foes": ["cart"], "roll_bit": 0, "alternates": ["stall", "speaker"], "rear": true},
-			{"landmark": "貨櫃車道", "foes": ["dash", "patrol", "gurney"]},
-			{"landmark": "貨櫃區", "foes": ["container", "melee"], "roll_bit": 2, "alternates": ["dash", "heavy"]},
-			{"landmark": "貨檢側門", "foes": ["broadcast"], "roll_bit": 2, "rear": true},
-			{"landmark": "貨檢區", "foes": ["courier", "tow", "loader"]},
-			{"landmark": "港區車道", "foes": ["broadcast", "cart"], "roll_bit": 1, "alternates": ["patrol", "courier"]},
-			{"landmark": "港區出口", "foes": ["son", "heavy"], "roll_bit": 3, "alternates": ["stall", "tow"]},
-		]},
-	OUTLET_STOP: {"intro": "提袋購物客", "local": "shopper", "landmark": "商場入口",
-		"groups": [
-			{"landmark": "露天步道", "foes": ["skater", "shopper"]},
-			{"landmark": "商場側門", "foes": ["shopper"], "roll_bit": 1, "rear": true},
-			{"landmark": "購物廣場", "foes": ["patrol", "heavy"], "roll_bit": 0, "alternates": ["melee", "skater"]},
-			{"landmark": "購物步道", "foes": ["skater", "skater"], "roll_bit": 1, "alternates": ["melee", "loader"]},
-			{"landmark": "港景迴廊", "foes": ["melee", "skater"], "roll_bit": 2, "alternates": ["dash", "shopper"]},
-			{"landmark": "港景廣場", "foes": ["loader", "shopper", "dash"]},
-			{"landmark": "臨港出口", "foes": ["passenger", "skater"], "roll_bit": 3, "alternates": ["skater", "patrol"]},
-		]},
 }
 
 var exit_x := EXIT_X
@@ -428,7 +332,7 @@ var arena_locked: bool:
 		return active and (not has_segments(stage) or cleared >= waves.size() - 2)
 var enemy_left: float:
 	get:
-		return hero_left() if active else (EDGE_MARGIN if world_right == LONG_WORLD_RIGHT else START_X)
+		return hero_left() if active else START_X
 var enemy_right: float:
 	get:
 		if arena_locked:
@@ -467,9 +371,7 @@ var segment_left := START_X
 var active := false
 var midnight: bool:
 	get:
-		if is_district(stage):
-			return stage == SOGO_STOP and active and waves[cleared].get("midnight", false)
-		return stage == SOGO_STOP and (cleared == waves.size() or (active and cleared == waves.size() - 1))
+		return stage == SOGO_STOP and active and waves[cleared].get("midnight", false)
 var flash := 0.0
 var porter_fall := 0.0
 var attempt := 1
@@ -498,11 +400,6 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 		world_right = exit_x + 300.0
 		enemy_limit = street.limit
 		return
-	if LONG_LAYOUTS.has(stop):
-		exit_x = LONG_EXIT_X
-		world_right = LONG_WORLD_RIGHT
-		waves = _long_waves(LONG_LAYOUTS[stop], roll)
-		return
 	var layout := WAVES
 	if has_segments(stop):
 		exit_x = START_X + 12800.0
@@ -511,7 +408,6 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 	match stop:
 		1: layout = PLAZA_WAVES
 		4: layout = NIGHT_WAVES
-		SOGO_STOP: layout = SOGO_WAVES
 		MUSEUM_PLAZA_STOP: layout = MUSEUM_PLAZA_WAVES
 	waves = layout.duplicate(true)
 	for i in waves.size():
@@ -524,7 +420,7 @@ func _init(stop: int = 0, roll: int = 0) -> void:
 
 
 static func is_street(stop: int) -> bool:
-	return has_segments(stop) or stop in [SOGO_STOP, Route.BRIDGE_STAGE] or LONG_LAYOUTS.has(stop)
+	return has_segments(stop) or stop == Route.BRIDGE_STAGE
 
 
 func _district_waves(layout: Dictionary, roll: int) -> Array:
@@ -555,33 +451,6 @@ func _district_waves(layout: Dictionary, roll: int) -> Array:
 	return result
 
 
-func _long_waves(layout: Dictionary, roll: int) -> Array:
-	var anchors := MID_ANCHORS if layout.groups.size() == MID_ANCHORS.size() - 1 else LATE_ANCHORS
-	var result := [{"at": anchors[0], "landmark": layout.landmark,
-		"intro": layout.intro, "foes": [_spawn(layout.local, anchors[0] + 290.0, 600.0)]}]
-	var lanes := [598.0, 552.0, 648.0]
-	for i in layout.groups.size():
-		var group: Dictionary = layout.groups[i]
-		var at: float = anchors[i + 1]
-		var codes: Array = group.foes.duplicate()
-		var pick: int = (roll >> int(group.get("roll_bit", 0))) & 1
-		if group.has("alternates"):
-			codes.append(group.alternates[pick])
-		if group.has("finale"):
-			codes.append(group.finale)
-		var wave := {"at": at, "landmark": group.landmark, "foes": []}
-		var visible_right := camera_target(at, world_right) + VIEW_WIDTH - EDGE_MARGIN
-		for j in codes.size():
-			var offset: float = 360.0 if codes[j] == "son" else 192.0 + j * 44.0
-			var x := minf(at + offset, visible_right)
-			var elite: bool = i == layout.groups.size() - 1 and j == 0 and (codes[j] == "madam" or LOCAL_UNITS[codes[j]][1] >= CART_KIND)
-			wave.foes.append(_spawn(codes[j], x, lanes[j], elite or codes[j] == group.get("finale", "")))
-		if group.get("rear", false):
-			wave.rear = _spawn("melee" if pick == 0 else "dash", 0.0, 568.0 if pick == 0 else 638.0)
-		result.append(wave)
-	return result
-
-
 func _spawn(code: String, x: float, y: float, elite := false) -> Array:
 	var unit: Array = LOCAL_UNITS[code]
 	var spawn := [Vector2(x, y), unit[0] + (84 if elite else 0) + (12 if stage >= 19 else 5), unit[1], unit[2], elite]
@@ -591,9 +460,7 @@ func _spawn(code: String, x: float, y: float, elite := false) -> Array:
 
 
 static func camera_target(hero_x: float, right: float = WORLD_RIGHT) -> float:
-	if right > LONG_WORLD_RIGHT:
-		return clampf(hero_x - 490.0, 0.0, right - VIEW_WIDTH)
-	var follow := 0.807 if right == LONG_WORLD_RIGHT else 0.70
+	var follow := 1.0 if right > WORLD_RIGHT else 0.70
 	return clampf((hero_x - 490.0) * follow, 0.0, right - VIEW_WIDTH)
 
 
@@ -671,7 +538,7 @@ func arrive(hero_x: float, visible_left := -1.0) -> bool:
 	arena_left = camera_target(hero_x, world_right) if visible_left < 0.0 else keep_hero_visible(visible_left, hero_x)
 	arena_left = reserve_rear_space(arena_left, hero_x)
 	# Park inside the captured view and keep the world position when the camera unlocks.
-	if waves[cleared].get("coach", false) or (stage == CHAOMA_STOP and not is_district(stage) and cleared == waves.size() - 1):
+	if waves[cleared].get("coach", false):
 		coach_x = arena_left + 840.0
 	if segment_wave > 0 and cleared == segment_wave:
 		segment_left = waves[cleared - 1].at
@@ -801,7 +668,7 @@ static func segment_advance_at(stop: int, cleared: int) -> int:
 		return 50 if cleared >= 9 else 0
 	if stop in [1, 4, MUSEUM_PLAZA_STOP]:
 		return 50 if cleared >= 6 else 0
-	return 50 if stop == OUTLET_STOP and is_district(stop) and cleared >= 12 else 0
+	return 50 if stop == OUTLET_STOP and cleared >= 12 else 0
 
 
 # Base payment for the wave just cleared, before the elite and street bonuses.
@@ -811,8 +678,6 @@ static func wave_cash(stop: int, cleared: int) -> int:
 		return street.cash[0 if cleared == 1 else (2 if cleared == street.waves.size() else 1)]
 	if has_segments(stop):
 		return 60 if cleared == 1 else (10 if cleared == WAVES.size() else 20)
-	if LONG_LAYOUTS.has(stop) and cleared == LONG_LAYOUTS[stop].groups.size() + 1:
-		return 60
 	return 60 if cleared == 1 else 30
 
 

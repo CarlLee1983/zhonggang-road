@@ -264,8 +264,7 @@ func _run() -> void:
 	await _unreadable_slot()
 	_layout_recovery()
 	for stage in [7, 19, 29]:
-		if Session.Combat.Station.is_district(stage):
-			_district_exit(stage)
+		_district_exit(stage)
 	if not _street_exits():
 		failed += 1
 	await process_frame

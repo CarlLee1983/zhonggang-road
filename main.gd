@@ -1637,19 +1637,16 @@ func _draw_scenery() -> void:
 		return
 	if game.station != null:
 		var left := roundf(camera_x) - _shake()
-		if game.stage == Station.SOGO_STOP and not Station.is_district(game.stage):
-			DistrictView.draw(scenery, game.stage, left, elapsed, game.station.midnight, elapsed - _midnight_start)
-		else:
-			var reveal := 0.0
-			if game.stage == 1 and game.state == "clear":
-				reveal = smoothstep(0.18, 0.8, Station.PLAZA_LEADER_FALL_TIME - game.station.porter_fall)
-			var movie_age := elapsed - _movie_start if game.stage == 4 and game.state == "clear" else -1.0
-			station_view.street(scenery, left, elapsed, game.stage, false, reveal, movie_age,
-					game.station.midnight, elapsed - _midnight_start)
-			if movie_age >= 0.0 and game.has_movie:
-				station_view.review_movie(scenery, left, movie_age)
-			if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:
-				scenery.draw_rect(Rect2(0, 0, 1280, 720), Color("16134470"))
+		var reveal := 0.0
+		if game.stage == 1 and game.state == "clear":
+			reveal = smoothstep(0.18, 0.8, Station.PLAZA_LEADER_FALL_TIME - game.station.porter_fall)
+		var movie_age := elapsed - _movie_start if game.stage == 4 and game.state == "clear" else -1.0
+		station_view.street(scenery, left, elapsed, game.stage, false, reveal, movie_age,
+				game.station.midnight, elapsed - _midnight_start)
+		if movie_age >= 0.0 and game.has_movie:
+			station_view.review_movie(scenery, left, movie_age)
+		if game.stage == 16 and game.station.cleared >= game.station.waves.size() - 1:
+			scenery.draw_rect(Rect2(0, 0, 1280, 720), Color("16134470"))
 		var taxi := game.station.taxi_x()
 		if taxi != -INF:
 			DistrictView.draw_taxi(scenery, Vector2(taxi - left, 553).round(), Color.WHITE)

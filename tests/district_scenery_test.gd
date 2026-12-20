@@ -25,15 +25,17 @@ func _run() -> void:
 		printerr("District scenery needs a renderer. Run without --headless.")
 		quit(1)
 		return
+	if Station.DISTRICT_STOPS.size() != 8:
+		printerr("District scenery tests require all eight stops.")
+		quit(1)
+		return
 	preload("res://station_cels.gd").prepare()
 	_surface.size = VIEW
 	_surface.transparent_bg = true
 	_surface.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(_surface)
 	_surface.add_child(_canvas)
-	# A new viewport still receives a draw on the frame that requests quit.
-	if not Station.DISTRICT_STOPS.is_empty():
-		_canvas.draw.connect(_draw)
+	_canvas.draw.connect(_draw)
 	for stop: int in Station.DISTRICT_STOPS:
 		_stage = stop
 		await _route(Station.new(stop))

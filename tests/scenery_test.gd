@@ -58,7 +58,7 @@ func _run() -> void:
 	await _check_city_hall()
 	var fingerprints := {}
 	for stage in range(7, Route.STOPS.size()):
-		if stage < 10 and not Station.is_district(stage):
+		if stage in [8, 9]:
 			continue
 		_stage = stage
 		_left = 0
@@ -389,9 +389,6 @@ func _check_street_scale() -> void:
 		var first := await _image()
 		_elapsed = 0.2
 		var next := await _image()
-		# The far sidewalk is behind the traffic lane. Sample each subject in isolation.
-		if not Station.is_district(stage):
-			_expect(_moving_height(first, next, 350, 430) >= 72, "sidewalk walkers read as adults")
 		if stage == 10:
 			_expect(_moving_height(first, next, 440, 810) >= 110, "taxi roof clears the walkers' shoulders")
 		else:
@@ -410,10 +407,10 @@ func _moving_height(first: Image, next: Image, left: int, right: int, top := 365
 
 func _check_music_clock() -> void:
 	_stage = 7
-	_left = 9960 if Station.is_district(7) else 1100
+	_left = 9960
 	_elapsed = 0.1
 	_midnight_age = 0.0
-	var clock := Rect2i(564 if Station.is_district(7) else 590, 310, 68, 38)
+	var clock := Rect2i(564, 310, 68, 38)
 	var doors := (await _image()).get_region(clock)
 	_midnight_age = 0.8
 	_expect(doors.get_data() != (await _image()).get_region(clock).get_data(), "midnight doors open to reveal the band")
@@ -459,10 +456,8 @@ func _draw_scenery() -> void:
 	if _elite != null:
 		StreetEnemiesView.draw_enemy(_canvas, _elite.pos, _elite, 0.0)
 		return
-	if _stage == 7 and Station.is_district(_stage):
+	if _stage == Station.SOGO_STOP:
 		_street.street(_canvas, _left, _elapsed, _stage, false, 0.0, -1.0, _midnight_age >= 0, _midnight_age)
-	elif _stage == 7:
-		DistrictView.draw(_canvas, _stage, _left, _elapsed, true, _midnight_age)
 	elif Route.STOPS[_stage].type == "fight":
 		_street.street(_canvas, _left, _elapsed, _stage)
 	else:

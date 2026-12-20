@@ -7,6 +7,10 @@ var failures := 0
 
 
 func _initialize() -> void:
+	if Station.DISTRICT_STOPS.size() != 8:
+		printerr("District battle tests require all eight stops.")
+		quit(1)
+		return
 	for stage: int in Station.DISTRICT_STOPS:
 		_test_arrivals(stage)
 		_test_low_health(stage)
@@ -22,18 +26,12 @@ func _initialize() -> void:
 				_test_melee_chain(stage, hz)
 			if stage == 22:
 				_test_reserve_spacing(hz)
-	if Station.is_district(10):
-		_test_mirror()
-	if Station.is_district(25):
-		_test_jump()
-	if Station.is_district(19):
-		_test_split()
-	if Station.is_district(22):
-		_test_interrupted_call()
-	if Station.is_district(7):
-		_test_guard()
-	if Station.is_district(16):
-		_test_heal()
+	_test_mirror()
+	_test_jump()
+	_test_split()
+	_test_interrupted_call()
+	_test_guard()
+	_test_heal()
 	print("District battle: ", Station.DISTRICT_STOPS.size(), " active, ", failures, " failed")
 	quit(int(failures > 0))
 

@@ -16,6 +16,11 @@ var failed: int = 0
 
 
 func _initialize() -> void:
+	for stop in [7, 10, 13, 16, 19, 22, 29, 25]:
+		if not Station.is_district(stop):
+			_expect(false, "all eight district streets are active (missing %d)" % stop)
+			quit(1)
+			return
 	var tests: Array[Callable] = [
 		_test_station_first_wave, _test_noodle_alley, _test_arena_edges, _test_rear_at_left_edge, _test_front_at_right_edge,
 		_test_staggered_wave, _test_arrival_capacity, _test_riposte_waits_for_crates,
@@ -1224,9 +1229,8 @@ func _test_sogo_volley() -> bool:
 
 func _enter_sogo_elite(game: Combat, elite_wave: int) -> bool:
 	_fight_encounter(game, false, false, elite_wave - 1)
-	if Station.is_district(7):
-		# Reinforcements keep their distance from the hero. Compare the same approach on retry.
-		game.hero.pos = Vector2(game.station.waves[elite_wave - 1].at, 600)
+	# Reinforcements keep their distance from the hero. Compare the same approach on retry.
+	game.hero.pos = Vector2(game.station.waves[elite_wave - 1].at, 600)
 	_enter_station_wave(game)
 	return game.station.cleared == elite_wave - 1 and not game.enemies.is_empty()
 
@@ -1237,17 +1241,14 @@ func _test_sogo_retry() -> bool:
 		return false
 	var waves := game.station.waves.duplicate(true)
 	var entry_cash := game.cash
-	var entry_hp := game.hero.hp
 	_fight_encounter(game, false, false, 1)
 	_expect(game.cash == entry_cash + 60, "the first wave grants the standard $60")
-	var district := Station.is_district(7)
-	var checkpoint := 3 if district else 0
-	var elite_wave := 5 if district else 2
-	if district:
-		_fight_encounter(game, false, false, checkpoint)
-		entry_hp = game.hero.hp
-		_expect(game.station.cleared == checkpoint and game.cash == entry_cash + 100,
-			"the first SOGO segment banks three wave rewards")
+	var checkpoint := 3
+	var elite_wave := 5
+	_fight_encounter(game, false, false, checkpoint)
+	var checkpoint_hp := game.hero.hp
+	_expect(game.station.cleared == checkpoint and game.cash == entry_cash + 100,
+		"the first SOGO segment banks three wave rewards")
 	if not _enter_sogo_elite(game, elite_wave):
 		return false
 	var elite := game.enemies[0]
@@ -1273,9 +1274,7 @@ func _test_sogo_retry() -> bool:
 		game.step(FRAME, move, false, true, false)
 		if elite.hp == 0 or game.state == "lost":
 			break
-	var bounty_total := 110 + (30 if companion.hp == 0 else 0)
-	if district:
-		bounty_total = 170 + (20 if game.station.cleared == elite_wave else 0)
+	var bounty_total := 170 + (20 if game.station.cleared == elite_wave else 0)
 	_expect(elite.hp == 0 and game.cash == entry_cash + bounty_total,
 		"defeating the elite awards exactly $50 in addition to wave rewards")
 	if game.station.cleared == elite_wave:
@@ -1285,8 +1284,8 @@ func _test_sogo_retry() -> bool:
 	_expect(game.state == "lost", "the attempt can end after earning the elite bounty")
 	game.retry_checkpoint()
 	_expect(game.station.waves == waves, "SOGO retry keeps every wave, including the randomized rear arrivals")
-	_expect(game.stage == 7 and game.cash == entry_cash + (100 if district else 0) and game.station.cleared == checkpoint
-		and game.station.projectiles.is_empty() and game.hero.hp == maxi(70, entry_hp),
+	_expect(game.stage == 7 and game.cash == entry_cash + 100 and game.station.cleared == checkpoint
+		and game.station.projectiles.is_empty() and game.hero.hp == maxi(70, checkpoint_hp),
 		"SOGO retry restores checkpoint cash and health and resets failed waves and projectiles")
 	if not _enter_sogo_elite(game, elite_wave):
 		return false
@@ -1296,8 +1295,8 @@ func _test_sogo_retry() -> bool:
 	var replayed := game.enemies[1]
 	_expect([replayed.kind, replayed.pos] == lineup, "retry preserves the elite-wave companion")
 	_fight_encounter(game)
-	var total := 455 if district else 350
-	_expect(game.state == "clear" and game.cash == entry_cash + total and game.station.cleared == (12 if district else 5),
+	var total := 455
+	_expect(game.state == "clear" and game.cash == entry_cash + total and game.station.cleared == 12,
 		"SOGO pays $%d including a single $50 elite bounty" % total)
 	_walk_to_exit(game)
 	_expect(game.stage == 8 and game.state == "rest" and game.cash == entry_cash + total,
@@ -1344,7 +1343,7 @@ func _test_later_upgrades_and_fight_retry() -> bool:
 	var wallet := game.cash
 	var layout := game.station.waves.duplicate(true)
 	_fight_encounter(game, false, false, 1)
-	_expect(game.station.cleared == 1 and game.cash == wallet + (70 if Station.is_district(10) else 60), "a later street pays the first wave immediately")
+	_expect(game.station.cleared == 1 and game.cash == wallet + 70, "a later street pays the first wave immediately")
 	_enter_station_wave(game)
 	_wait_for_loss(game)
 	_expect(game.stage == 10 and game.state == "lost", "a later street attempt can fail after earning a wave reward")
@@ -1430,7 +1429,7 @@ func _test_late_local_enemies() -> bool:
 	var supported := false
 	# Let the new four-foe formation close in before the broadcast.
 	for frame in 280:
-		university.step(FRAME, Vector2.ZERO if Station.is_district(22) else Vector2.RIGHT, false, false, false)
+		university.step(FRAME, Vector2.ZERO, false, false, false)
 		for enemy: Combat.Fighter in university.enemies:
 			supported = supported or (enemy.kind != Station.BROADCAST_KIND and enemy.boost_time > 0.0)
 		if supported:
@@ -1456,24 +1455,15 @@ func _test_late_local_enemies() -> bool:
 
 func _test_pearl_wave() -> bool:
 	for roll in [0, 1]:
-		var district := Station.is_district(19)
 		# The district alley uses bit 2 for the third wave.
-		var street := Station.new(19, roll << 2 if district else roll)
+		var street := Station.new(19, roll << 2)
 		var restaurant: Dictionary = street.waves[1]
 		var alley: Dictionary = street.waves[2]
-		if district:
-			_expect(restaurant.landmark == "餐館街" and restaurant.foes.size() == 4
-				and restaurant.foes[0][2] == Station.PEARL_KIND and restaurant.foes[0][3] == "pearl"
-				and alley.foes[0][3] == "courier" and alley.foes[1][3] == "heavy"
-				and alley.foes[2][3] == "dash" and alley.rear[3] == ("dash" if roll == 0 else "melee"),
-				"the restaurant opens with pearl and the alley has a rolled ambush %d" % roll)
-			continue
-		_expect(restaurant.landmark == "餐館街" and restaurant.foes.size() == 2
+		_expect(restaurant.landmark == "餐館街" and restaurant.foes.size() == 4
 			and restaurant.foes[0][2] == Station.PEARL_KIND and restaurant.foes[0][3] == "pearl"
-			and alley.foes[0][3] == "courier"
-			and alley.foes[1][3] == ("dash" if roll == 0 else "melee")
-			and alley.rear[3] == ("melee" if roll == 0 else "dash"),
-			"the fixed pearl machine leads the restaurant, and the courier and roll %d pair follow in the next wave" % roll)
+			and alley.foes[0][3] == "courier" and alley.foes[1][3] == "heavy"
+			and alley.foes[2][3] == "dash" and alley.rear[3] == ("dash" if roll == 0 else "melee"),
+			"the restaurant opens with pearl and the alley has a rolled ambush %d" % roll)
 	return true
 
 
@@ -1583,7 +1573,7 @@ func _restaurant_wave() -> Combat:
 	_fight_encounter(game, false, false, 1)
 	_enter_station_wave(game)
 	var machine := game.enemies[0]
-	var count := 4 if Station.is_district(19) else 2
+	var count := 4
 	_wait_for_station_foes(game, count, 2500.0)
 	_expect(game.enemies.size() == count and machine.kind == Station.PEARL_KIND,
 		"the restaurant machine enters before its companion")
@@ -1635,7 +1625,7 @@ func _test_skater_charge() -> bool:
 		var foe := game.enemies[0]
 		_expect(foe.kind == 1 and foe._style == "skater" and not foe.elite,
 			"Outlet wave two opens with an ordinary skater")
-		var count := 4 if Station.is_district(29) else 2
+		var count := 4
 		_wait_for_station_foes(game, count, 2500.0)
 		_expect(game.enemies.size() == count, "the skater's companions enter before isolating the charge")
 		game.enemies.assign([foe])
@@ -1666,7 +1656,6 @@ func _test_skater_charge() -> bool:
 func _test_full_campaign() -> bool:
 	var district_waves := {7: 12, 10: 13, 13: 14, 16: 14, 19: 15, 22: 15, 29: 15, 25: 15}
 	var district_rewards := {7: 455, 10: 533, 13: 533, 16: 533, 19: 611, 22: 611, 29: 546, 25: 611}
-	var even_wave_rewards := {10: 410, 13: 410, 16: 410, 19: 470, 22: 470, 25: 470, 29: 420}
 	var game := Combat.new()
 	var rest_stages := [2, 5, 8, 11, 14, 17, 20, 23, 26]
 	var boss_stages := [3, 6, 9, 12, 15, 18, 21, 24, 27]
@@ -1674,8 +1663,8 @@ func _test_full_campaign() -> bool:
 		_expect(game.stage == stage and game.hero.hp > 0, "the campaign reaches stop %d alive" % stage)
 		if game.stage != stage:
 			return false
-		if stage in [28, 29] or Station.is_district(stage):
-			var wave_count: int = district_waves[stage] if Station.is_district(stage) else (12 if stage == 28 else 8)
+		if stage == 28 or district_waves.has(stage):
+			var wave_count: int = 12 if stage == 28 else district_waves[stage]
 			_expect(game.station != null and game.station.waves.size() == wave_count,
 				"stop %d opens a street with %d waves" % [stage, wave_count])
 		if stage in rest_stages:
@@ -1707,12 +1696,9 @@ func _test_full_campaign() -> bool:
 			_expect(game.state == outcome and game.hero.hp > 0, "stop %d can be defeated without shopping (%s at %d HP)" % [stage, game.state, game.hero.hp])
 			if game.state != outcome:
 				return false
-			if Station.is_district(stage):
+			if district_rewards.has(stage):
 				_expect(game.cash == entry_cash + district_rewards[stage] and game.station.cleared == district_waves[stage],
 					"stop %d pays the full guaranteed total for all district waves" % stage)
-			elif even_wave_rewards.has(stage):
-				_expect(game.cash == entry_cash + even_wave_rewards[stage],
-					"stop %d keeps its original total with a full reward for the last, unpaired wave" % stage)
 		if stage != 27:
 			_walk_to_exit(game)
 	game.retry_checkpoint()

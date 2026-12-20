@@ -58,7 +58,8 @@ func _run() -> void:
 	# The madam replaced the elite patrol. Keep its shield and defeat art under test.
 	_add_spawn(Station.new(10, 0)._spawn("patrol", 0, 0, true))
 	# The king still uses his original jelly poses while jumping and splitting.
-	_add_spawn(Station.new(19, 0)._spawn("jelly", 0, 0, true))
+	var king: Array = Station.new(19, 0).waves.back().foes[0]
+	_add_spawn([Vector2.ZERO, king[1], king[2], "jelly_jump", king[4]])
 	_keys = _cases.keys()
 	_keys.sort()
 	for key in STREET_HUMANS:

@@ -26,6 +26,7 @@ func _initialize() -> void:
 			var advanced := cleared >= (9 if stop == 0 else 6)
 			_expect(Station.segment_advance_at(stop, cleared) == (50 if advanced else 0),
 				"chapter one advance at %d after %d" % [stop, cleared])
+	_expect(Station.DISTRICT_STOPS == STOPS.keys(), "all eight districts in travel order")
 	for stop: int in STOPS:
 		var signs: Array = Station.SEGMENT_NAMES[stop]
 		_expect(signs.size() == 4, "four district signs at stop %d" % stop)
@@ -33,9 +34,9 @@ func _initialize() -> void:
 			_expect(sign_text.length() in range(2, 7), "short street sign at %d" % stop)
 		var layout := "district-%d-%d" % [stop, STOPS[stop][0][3] + 3]
 		if not Station.is_district(stop):
-			_expect(not Station.has_segments(stop) and Station.layout_id(stop) == "old-city-12"
-				and not Station.known_layout(layout), "inactive street stays on its legacy layout")
+			_expect(false, "district %d must be active" % stop)
 			continue
+		_expect(Station.has_segments(stop), "district %d has four sections" % stop)
 		_expect(Station.layout_id(stop) == layout and Station.known_layout(layout), "version %s" % layout)
 		_test_street(stop)
 		_test_local_encounters(Station.new(stop))

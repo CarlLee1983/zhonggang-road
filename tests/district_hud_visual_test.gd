@@ -18,6 +18,10 @@ func _run() -> void:
 		printerr("District HUD needs a renderer")
 		quit(1)
 		return
+	if Station.DISTRICT_STOPS.size() != 8:
+		printerr("District HUD tests require all eight stops.")
+		quit(1)
+		return
 	TestGame.mount(root, scene)
 	scene.set_physics_process(false)
 	for stage: int in Station.DISTRICT_STOPS:

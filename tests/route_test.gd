@@ -13,8 +13,8 @@ const CHAPTER_STOPS := [
 	["三井Outlet", "台中港入口", "海港倉庫", "貨櫃碼頭"],
 ]
 
-const STREET_TOTALS := {0: 35, 1: 35, 4: 36, 7: 8, 10: 14, 13: 14, 16: 14, 19: 21, 22: 20, 25: 21, 28: 35, 29: 20, 30: 1}
-const REAR_TOTALS := {0: 4, 1: 2, 4: 3, 7: 1, 10: 1, 13: 1, 16: 1, 19: 2, 22: 1, 25: 2, 28: 1, 29: 1}
+const STREET_TOTALS := {0: 35, 1: 35, 4: 36, 28: 35, 30: 1}
+const REAR_TOTALS := {0: 4, 1: 2, 4: 3, 28: 1}
 
 # Total arrivals per wave include the rear fighter and any delayed support.
 const DISTRICT_COUNTS := {
@@ -158,21 +158,21 @@ func _test_stops() -> void:
 
 
 func _test_streets() -> void:
+	_expect(Station.DISTRICT_STOPS == DISTRICT_COUNTS.keys(), "all eight districts in travel order")
 	for index in Route.STOPS.size():
 		var stop: Dictionary = Route.STOPS[index]
+		var district := DISTRICT_COUNTS.has(index)
+		if district:
+			_expect(Station.is_district(index), "district %d must be active" % index)
 		_expect(Station.is_street(index) == (stop.type == "fight"), "%s uses the scrolling street only for street fights" % stop.name)
 		if stop.type != "fight" or not Station.is_street(index):
 			continue
 		var station := Station.new(index, 0)
-		var count := 5 if stop.chapter <= 2 else (6 if stop.chapter <= 5 else 8)
-		var limit := 5 if stop.chapter == 1 else 2
-		if Station.is_district(index):
+		var count := 1 if index == Route.BRIDGE_STAGE else 12
+		var limit := 2 if index == Route.BRIDGE_STAGE else 5
+		if district:
 			count = DISTRICT_COUNTS[index].size()
 			limit = DISTRICT_COUNTS[index][-2]
-		elif stop.chapter == 1:
-			count = 12
-		elif index == Route.BRIDGE_STAGE:
-			count = 1
 		_expect(station.waves.size() == count, "%s has %d waves" % [stop.name, count])
 		_expect(station.attack_limit == 1 and station.enemy_limit == limit, "%s limits simultaneous pressure" % stop.name)
 		var reroll := Station.new(index, 15)
@@ -182,18 +182,14 @@ func _test_streets() -> void:
 			_expect(station.waves[0].foes[0][2] == Station.GHOST_KIND, "女鬼學姊 waits alone on the bridge")
 		elif index != 0:
 			_expect(station.waves != reroll.waves, "%s rerolls its reinforcements between runs" % stop.name)
-		if Station.is_district(index):
+		if district:
 			for roll in 16:
 				_test_district(Station.new(index, roll), roll)
 		else:
 			for lineup in [station, reroll]:
 				_test_street_roster(lineup, stop.name)
-		var exit := 2220.0 if stop.chapter <= 2 else 3180.0
-		if Station.is_district(index):
-			exit = {12: 13100.0, 13: 14200.0, 14: 15300.0, 15: 16400.0}[count]
-		elif stop.chapter == 1:
-			exit = 13100.0
-		_test_street_boundaries(station, stop.name, 1440.0 if index == Route.BRIDGE_STAGE else exit)
+		var exit: float = {1: 1440.0, 12: 13100.0, 13: 14200.0, 14: 15300.0, 15: 16400.0}[count]
+		_test_street_boundaries(station, stop.name, exit)
 
 
 func _test_street_roster(station: Station, name: String) -> void:
@@ -310,6 +306,8 @@ func _role(spawn: Array) -> Array:
 
 
 func _test_street_boundaries(station: Station, name: String, exit: float) -> void:
+	var segmented := station.stage != Route.BRIDGE_STAGE
+	var district := DISTRICT_COUNTS.has(station.stage)
 	var previous_landmark := Station.START_X
 	var lineup: Array = station.waves.duplicate(true)
 	_expect(station.waves[0].at == 760.0, "%s starts its first encounter at 760 px" % name)
@@ -318,13 +316,13 @@ func _test_street_boundaries(station: Station, name: String, exit: float) -> voi
 			"%s keeps separate landmarks at %s" % [name, wave.landmark])
 		_expect(not station.arrive(wave.at - 1.0) and station.arrive(wave.at),
 			"%s starts its encounter on reaching %s" % [name, wave.landmark])
-		var left := Station.camera_target(wave.at, station.world_right)
-		if Station.has_segments(station.stage) and station.cleared == station.waves.size() - 2 and wave.has("rear"):
+		# The bridge locks at x=189. Longer streets follow 490 px behind until the exit.
+		var left := minf(wave.at - 490.0, exit - 980.0) if segmented else 189.0
+		if segmented and station.cleared == station.waves.size() - 2 and wave.has("rear"):
 			left = wave.at - 450.0 - Station.EDGE_MARGIN
-		if Station.is_district(station.stage) and wave.has("rear"):
+		if district and wave.has("rear"):
 			_expect(station.rear_pending and station.rear_from_left(wave.at)
 				and wave.at - station.hero_left() >= 450.0, "%s leaves room behind at %s" % [name, wave.landmark])
-		var segmented: bool = Route.STOPS[station.stage].chapter == 1 or Station.is_district(station.stage)
 		if segmented and station.cleared < station.waves.size() - 2:
 			_expect(not station.arena_locked and station.hero_left() == Station.START_X and station.forward_limit() > wave.at,
 				"the station allows free movement before the finale")
@@ -332,7 +330,7 @@ func _test_street_boundaries(station: Station, name: String, exit: float) -> voi
 			_expect(station.arena_locked and station.hero_left() == left + 70 and station.forward_limit() == left + 1210,
 				"%s uses the visible street at %s" % [name, wave.landmark])
 		for spawn: Array in wave.foes:
-			if Station.is_district(station.stage):
+			if district:
 				var gap := 600.0 if spawn[3] in ["loader", "pearl"] else 350.0
 				_expect(spawn[0].x - wave.at >= gap, "%s keeps front clearance at %s" % [name, wave.landmark])
 			_expect(spawn[0].x > wave.at and spawn[0].x <= left + Station.VIEW_WIDTH - 60.0,
@@ -394,27 +392,6 @@ func _test_landmark_encounters() -> void:
 					legacy[[spawn[2], spawn[3]]] = true
 		for role in [[Station.STALL_KIND, "stall"], [1, "dash"], [2, "heavy"], [1, "melee"], [2, "melee"]]:
 			_expect(legacy.has(role), "night market roll %d preserves %s" % [roll, role])
-	if not Station.is_district(7):
-		_expect(Station.new(7, 0).waves[1].foes[0][2] == Station.ELITE_KIND, "廣三SOGO opens its second wave with an elite loader")
-	if not Station.is_district(16):
-		for roll in range(8):
-			var finale: Dictionary = Station.new(16, roll).waves.back()
-			_expect(finale.landmark == "零號診間" and finale.foes[0][2] == Station.KIOSK_KIND,
-				"the registration kiosk opens room zero for hospital roll %d" % roll)
-	if not Station.is_district(19):
-		var food_lane: Dictionary = Station.new(19, 0).waves[1]
-		_expect(food_lane.landmark == "餐館街" and food_lane.foes[0][2] == Station.PEARL_KIND,
-			"東海商圈 introduces the pearl machine at 餐館街")
-	if not Station.is_district(13):
-		var platform: Dictionary = Station.new(13, 0).waves.back()
-		var driver: Array = platform.foes.back()
-		_expect(platform.landmark == "第零月台" and driver.size() >= 6 and driver[4] and driver[5] == "ghost_driver",
-			"the elite ghost driver closes the final wave at platform zero")
-	for stage in [10, 16, 19, 22, 25]:
-		if Station.is_district(stage):
-			continue
-		var waves := Station.new(stage, 0).waves
-		_expect(waves.back().foes[0][4], "%s leads with an elite in the final wave" % Route.STOPS[stage].name)
 
 
 func _expect(condition: bool, description: String) -> void:

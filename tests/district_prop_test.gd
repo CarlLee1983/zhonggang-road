@@ -15,7 +15,11 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for stage: int in Station.DISTRICT_STOPS:
+	if Station.DISTRICT_STOPS.size() != 8 or FIXTURES.size() != 8 or not FIXTURES.has_all(Station.DISTRICT_STOPS):
+		printerr("District prop tests require all eight stops.")
+		quit(1)
+		return
+	for stage: int in FIXTURES:
 		for wave: int in [2, 8]:
 			var game := _arrive(stage, wave)
 			var overshoot := _arrive(stage, wave, 880.0)
@@ -28,26 +32,19 @@ func _run() -> void:
 				_expect(prop.pos.x > game.hero.pos.x + 145 and prop.pos.x < game.station.enemy_right - 100
 					and prop.pos.y == 600 and game.enemies[0].pos.distance_to(prop.pos) >= 120, "clear approach")
 	for stage: int in [7, 29, 25]:
-		if Station.is_district(stage):
-			_test_supply(stage)
+		_test_supply(stage)
 	for stage: int in [29, 25]:
-		if Station.is_district(stage):
-			for same_frame in [true, false]:
-				_test_supply_save(stage, 8, 52, same_frame)
-				_test_supply_save(stage, 8, 65, same_frame)
-				_test_supply_save(stage, 2, 65, same_frame)
-	if Station.is_district(10):
-		_test_throw(10, false)
-		_test_flight()
-	if Station.is_district(22):
-		_test_throw(22, false)
-		_test_throw(22, true)
-	if Station.is_district(16):
-		_test_water()
-	if Station.is_district(19):
-		_test_sign()
-	if Station.is_district(13):
-		_test_scooter()
+		for same_frame in [true, false]:
+			_test_supply_save(stage, 8, 52, same_frame)
+			_test_supply_save(stage, 8, 65, same_frame)
+			_test_supply_save(stage, 2, 65, same_frame)
+	_test_throw(10, false)
+	_test_flight()
+	_test_throw(22, false)
+	_test_throw(22, true)
+	_test_water()
+	_test_sign()
+	_test_scooter()
 	print("District props: %d active, %d failed" % [Station.DISTRICT_STOPS.size(), failed])
 	quit(int(failed > 0))
 
