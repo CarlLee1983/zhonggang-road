@@ -2,7 +2,7 @@
 
 [在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · [官方網站](https://zhonggang.gravito.dev/) · [讀台中](https://zhonggang.gravito.dev/taichung)
 
-遊戲使用桌面鍵盤操作，請等候遊戲畫面出現。
+網頁版支援手機橫向觸控與電腦鍵盤。請等候遊戲畫面出現。
 
 每回阿豪搭火車回台中，總有人從背後敲兩下他的行李箱。叩、叩。「我在這啦！」這次舊站前的人都走光了，阿凱還沒來。明早還約了要去第二市場吃菜頭粿，這傢伙到底跑去哪了？
 
@@ -11,6 +11,14 @@
 ## 開始遊戲
 
 在這台 Mac 上雙擊 Play.command。其他電腦可用 Godot 4.8 匯入 project.godot 後按 F5。遊戲內建[繁體中文字型子集](assets/fonts/README.md)。在標題畫面按 ↑、↓ 選擇，J 確認，Esc 返回。選「開始遊戲」後用 ←、→ 選一欄，再按 J 開始。「繼續遊戲」直接讀取最近遊玩且還沒達成結局的存檔。
+
+### 手機操作
+
+將手機轉成橫向。若還沒看到按鈕，先輕點畫面。用左下方向盤上下選單、左右選存檔，點右下確認。已有進度時，在標題選「繼續遊戲」就能讀取最近一欄。
+
+- 左手按住方向移動，滑動換方向，快速連點兩下左或右可衝刺。右手可以同時出拳、踢、跳、抓取或按住防禦。
+- 點拳出快拳，長按到金光亮起再放開出衝拳。點必殺可爆氣，長按看段數，放開施放。想取消蓄力就滑出按鈕。
+- 點右上暫停，能調音量或回標題。戰敗後點接關。按鈕會隨商店、對話、競速和射氣球切換。
 
 ### 存檔與續玩
 
@@ -346,6 +354,7 @@ godot --headless --script tests/district_prop_test.gd
 godot --headless --script tests/street_events_test.gd
 godot --headless --fixed-fps 60 --script tests/session_test.gd
 godot --headless --fixed-fps 60 --script tests/menu_test.gd
+godot --headless --fixed-fps 60 --script tests/touch_input_test.gd
 godot --headless --script tests/run_records_test.gd
 godot --headless --script tests/camera_test.gd
 godot --headless --script tests/route_test.gd
@@ -477,7 +486,7 @@ godot --mute-audio --disable-vsync --script tests/baseball_visual_test.gd
 
 ## GitHub Pages
 
-原始碼在 main，公開網站使用 gh-pages 分支根目錄。請使用 Godot 4.8 stable 與對應的 Web 匯出範本。網頁使用單執行緒與 WebGL 2，建議使用桌面瀏覽器。
+原始碼在 main，公開網站使用 gh-pages 分支根目錄。請使用 Godot 4.8 stable 與對應的 Web 匯出範本。網頁使用單執行緒與 WebGL 2，手機請橫向遊玩。
 
 ```sh
 mkdir -p build/web
@@ -495,6 +504,6 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
 
 載入畫面使用 `web_shell.html` 內嵌的「中港直直挵」向量字標，並附上配樂署名與授權連結；TDK、Open Graph 與 Twitter Card 中繼資料同樣維護於 `web_shell.html`，Favicon 與社群預覽圖資產位於 `web/`。Web 匯出保留 12 站共 72 條守關分軌。已替換的舊音樂與僅供測試或歷史比對的舊圖保留在專案，由 [Web 匯出設定](export_presets.cfg) 逐檔排除。新增動態載入路徑時，記得從實際匯出包確認檔案仍可讀取。
 
-在瀏覽器開啟 http://127.0.0.1:8080/，確認載入進度、繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 繼續。暫時阻擋 `index.js` 後重新整理，應顯示失敗提示。解除阻擋並重試應能進入遊戲。
+在瀏覽器開啟 http://127.0.0.1:8080/，確認載入進度、繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 或點觸控按鈕繼續。手機版另用兩指同時移動與蓄力，交換放開順序，再試滑出、旋轉和切換分頁，確認沒有卡鍵或誤放招。戰敗後接關，重新整理後從標題續玩。暫時阻擋 `index.js` 後重新整理，應顯示失敗提示。解除阻擋並重試應能進入遊戲。
 
 發布版沿用 `gh-pages` 首頁的分片載入流程。將測過的 `index.pck` 依序切成每片小於 95,000,000 位元組的檔案，各片依 SHA-256 命名。在匯出首頁寫入新的分片順序和長度，保留分頁鎖及重試。先依清單串回並核對完整 PCK 雜湊，再測分片版網站。部署時保留舊版 `index.pck` 以支援快取中的舊首頁。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。

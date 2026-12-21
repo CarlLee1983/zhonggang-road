@@ -172,6 +172,7 @@ var _jump_ticks: int:
 		return roundi(_air_time * HeroView.PUNCH_FPS)
 var _dash_facing := 0
 var _full_charge_time := 0.0
+var _touch := preload("res://touch_controls.gd").new()
 var _attack_tap := ""
 var _parcel_down := false
 var _parcel_grab_tapped := false
@@ -227,6 +228,7 @@ func _ready() -> void:
 			event.physical_keycode = code
 			InputMap.action_add_event(action, event)
 	session = RunSession.new(save_directory)
+	add_child(_touch)
 	_apply_preferences(session.settings)
 	if menu.page == "title":
 		sound.set_scene(1, "station")
@@ -251,6 +253,7 @@ func _notification(what: int) -> void:
 
 
 func _pause_on_focus_loss() -> void:
+	_touch.cancel_all()
 	if menu.page == "egg":
 		menu.egg.pause_on_focus_loss(self)
 		return
@@ -262,6 +265,25 @@ func _pause_on_focus_loss() -> void:
 		if race != null:
 			_clear_race_input()
 			_race_audio.update(race, true)
+
+
+# A canceled release must not cash in a charge or finish a double tap.
+func cancel_touch(action: String) -> void:
+	match action:
+		"special":
+			_special_hold = -1.0
+		"punch":
+			_punch_hold = 0.0
+			_charge_released = false
+			buffered.punch = 0.0
+		"race_drift":
+			if race != null:
+				race.p.drift = 0.0
+				race.p.charge = 0.0
+		"west", "east":
+			_clear_dash_input()
+	if _attack_tap == action:
+		_attack_tap = ""
 
 
 func _reset_combat_input() -> void:
@@ -289,12 +311,13 @@ func _clear_dash_input() -> void:
 
 func _track_dash(event: InputEventKey) -> void:
 	# Changing lanes between horizontal presses is walking, even while charging.
-	if event.is_action_pressed("north") or event.is_action_pressed("south"):
+	if event.get_meta("touch", "") == "slide" or event.is_action_pressed("north") or event.is_action_pressed("south"):
 		_first_tap = null
 		return
 	# Aliases share a movement action, but a double tap must use the same key.
 	var same_key := _first_tap != null and event.device == _first_tap.device \
-		and event.physical_keycode == _first_tap.physical_keycode
+		and event.physical_keycode == _first_tap.physical_keycode \
+		and event.has_meta("touch") == _first_tap.has_meta("touch")
 	if event.is_action_released("west") or event.is_action_released("east"):
 		if same_key:
 			_tap_released = true
@@ -2855,7 +2878,8 @@ func _hud() -> void:
 			var y := HeroFeedback.above_heart(game, point.y - 127, 12)
 			_label("完美防禦", Vector2(clampf(point.x - 45, 12, 1168), y - age * 14), 23, GOLD)
 	elif game.hero.pose == "guard":
-		_center("按住 Shift 防禦      放開後按 AA / DD 左右衝刺", 696, 20, MINT)
+		var hint := "按住防禦      放開後連按兩次 ← 或 → 衝刺" if _touch.visible else "按住 Shift 防禦      放開後按 AA / DD 左右衝刺"
+		_center(hint, 696, 20, MINT)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
 		var destination: String = SHIP_ROOMS[game.ghost_room + 1] if game.ghost_room >= 0 else Route.STOPS[Route.next_stage(game.stage)].name
 		_right("往%s  →" % destination, 1250 + sin(elapsed * 6) * 9, 221, 29, GOLD)

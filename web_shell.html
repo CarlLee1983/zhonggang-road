@@ -2,10 +2,10 @@
 <html lang="zh-Hant-TW">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=contain">
   <meta name="theme-color" content="#0c1025">
   <title>$GODOT_PROJECT_NAME｜台中中港路八章橫向像素動作遊戲</title>
-  <meta name="description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 31 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與九人棒球隊大招「全員出擊！」，支援桌面鍵盤即開即玩。">
+  <meta name="description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 31 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與九人棒球隊大招「全員出擊！」，支援桌面鍵盤與手機橫向觸控。">
   <meta name="keywords" content="中港直直挵,中港路,台灣大道,台中遊戲,台中車站,台中港,像素動作遊戲,清版動作遊戲,橫向卷軸,網頁遊戲,免費線上遊戲,Godot,獨立遊戲,Beat 'em up">
   <meta name="author" content="CarlLee1983">
   <meta name="application-name" content="中港直直挵">
@@ -16,7 +16,7 @@
   <meta property="og:locale" content="zh_TW">
   <meta property="og:url" content="https://carllee1983.github.io/zhonggang-road/">
   <meta property="og:title" content="中港直直挵｜台中中港路八章橫向像素動作遊戲">
-  <meta property="og:description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 31 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與棒球隊大招，桌面鍵盤即開即玩。">
+  <meta property="og:description" content="從台中車站出發，沿中港路（台灣大道）一路西行打到台中港！免費免安裝的八章 31 站像素清版動作網頁遊戲，含九場頭目戰、蓄力衝拳、綠川機車賽與棒球隊大招，桌面鍵盤與手機橫向觸控。">
   <meta property="og:image" content="https://carllee1983.github.io/zhonggang-road/og-image.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
   <meta property="og:image:alt" content="《中港直直挵》像素風遊戲主視覺，呈現台中車站鐘樓、夜市天際線與中港直直挵金色字標">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="中港直直挵｜台中中港路八章橫向像素動作遊戲">
-  <meta name="twitter:description" content="從台中車站沿中港路一路打到台中港！八章 31 站免費像素清版動作網頁遊戲，桌面鍵盤即開即玩。">
+  <meta name="twitter:description" content="從台中車站沿中港路一路打到台中港！八章 31 站免費像素清版動作網頁遊戲，桌面鍵盤與手機橫向觸控。">
   <meta name="twitter:image" content="https://carllee1983.github.io/zhonggang-road/og-image.png">
   <meta name="twitter:image:alt" content="《中港直直挵》像素風遊戲主視覺">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -41,7 +41,24 @@
       font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
     }
     body { margin: 0; background: var(--background); color: #fff3cf; }
-    #canvas { position: fixed; inset: 0; display: block; touch-action: none; outline: none; }
+    #canvas { position: fixed; inset: 0; display: block; max-width: 100vw; touch-action: none; -webkit-touch-callout: none; outline: none; }
+    .controls-hint { margin: 16px 0 0; font-size: .9rem; color: #fff3cf; }
+    .rotate-hint { display: none; }
+    @media (orientation: portrait) and (any-pointer: coarse) {
+      .rotate-hint {
+        display: block;
+        position: fixed;
+        inset: 14vh 0 auto; font-size: 4.5vw;
+        text-align: center;
+        color: var(--amber);
+        font-weight: bold;
+        pointer-events: none;
+      }
+    }
+    @media (any-pointer: coarse) and (max-height: 450px) {
+      .splash { width: 90vh; }
+      #boot, .credits, .controls-hint { margin-top: 12px; }
+    }
     #loader {
       position: fixed;
       inset: 0;
@@ -104,6 +121,7 @@
 <body>
   <canvas id="canvas" aria-label="中港直直挵遊戲畫面">瀏覽器不支援遊戲畫面。</canvas>
 
+  <p class="rotate-hint">將手機轉成橫向，方便雙手操作</p>
   <main id="loader" aria-labelledby="game-title">
     <div class="splash">
       <h1 id="game-title" aria-label="中港直直挵">
@@ -170,6 +188,7 @@
           <span id="percentage" aria-hidden="true">—</span>
         </div>
       </div>
+      <p class="controls-hint">手機橫向觸控 · 左手選方向，右手確認<br>鍵盤用方向鍵選擇，J 確認</p>
         <div class="error" id="error" hidden>
           <p id="error-message" role="alert"></p>
           <a class="retry" href="">重新載入</a>
