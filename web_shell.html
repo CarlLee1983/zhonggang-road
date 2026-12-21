@@ -206,6 +206,7 @@
   <script defer src="$GODOT_URL"></script>
   <script>
     const GODOT_CONFIG = $GODOT_CONFIG;
+    const PACK_PARTS = [];
     const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 
     document.addEventListener('DOMContentLoaded', async () => {
@@ -245,8 +246,67 @@
         }
 
         async function start() {
-          const engine = new Engine(GODOT_CONFIG);
-          await engine.startGame({ canvas: document.getElementById('canvas'), onProgress: showProgress });
+          if (!PACK_PARTS.length) {
+            const engine = new Engine(GODOT_CONFIG);
+            await engine.startGame({ canvas: document.getElementById('canvas'), onProgress: showProgress });
+            loader.remove();
+            return;
+          }
+
+          const sizes = GODOT_CONFIG.fileSizes;
+          const packSize = sizes['index.pck'];
+          const wasmSize = sizes['index.wasm'];
+          let wasmLoaded = 0;
+          let offset = 0;
+          const update = () => showProgress(wasmLoaded + offset, wasmSize + packSize);
+          const engine = new Engine({
+            ...GODOT_CONFIG,
+            canvas: document.getElementById('canvas'),
+            onProgress(current) { wasmLoaded = current; update(); }
+          });
+
+          async function loadPack() {
+            const pack = new Uint8Array(packSize);
+            for (const [url, size] of PACK_PARTS) {
+              const start = offset;
+              for (let attempt = 1; ; attempt++) {
+                try {
+                  const response = await fetch(url);
+                  if (!response.ok) throw new Error(`${url} HTTP ${response.status}`);
+                  const reader = response.body.getReader();
+                  while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    if (offset + value.length > start + size) throw new Error(`Invalid size for ${url}`);
+                    pack.set(value, offset);
+                    offset += value.length;
+                    update();
+                  }
+                  if (offset !== start + size) throw new Error(`Invalid size for ${url}`);
+                  break;
+                } catch (err) {
+                  if (attempt === 4) throw err;
+                  offset = start;
+                  update();
+                  await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+              }
+            }
+            if (offset !== packSize) throw new Error('Incomplete pack');
+            return pack.buffer;
+          }
+
+          await Promise.all([
+            Engine.load(GODOT_CONFIG.executable, wasmSize).then(() => engine.init(GODOT_CONFIG.executable)),
+            loadPack()
+          ]).then(([, buffer]) => {
+            // Godot 4.8 synchronously copies the ArrayBuffer into MEMFS. Release
+            // the download before startup, or let it fall out of scope on older browsers.
+            engine.copyToFS('index.pck', buffer);
+            buffer.transfer?.(0);
+          });
+          showProgress(1, 1);
+          await engine.start({ args: ['--main-pack', 'index.pck', ...GODOT_CONFIG.args] });
           loader.remove();
         }
 

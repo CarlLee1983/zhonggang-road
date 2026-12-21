@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const PortView = preload("res://port_view.gd")
 const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
@@ -13,12 +14,12 @@ const HeroView = preload("res://hero_view.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 # 0–3 primary attack, 4–7 secondary, 8–9 charge, 10 dizzy, 11 hit, 12–15 enrage.
 const EFFECTS := {
-	3: preload("res://assets/fx/spirit_vfx.png"),
-	4: preload("res://assets/fx/mechanic_vfx.png"),
-	5: preload("res://assets/fx/boxer_vfx.png"),
-	6: preload("res://assets/fx/spirit_vfx.png"),
-	7: preload("res://assets/fx/captain_vfx.png"),
-	8: preload("res://assets/fx/crane_vfx.png"),
+	3: "res://assets/fx/spirit_vfx.png",
+	4: "res://assets/fx/mechanic_vfx.png",
+	5: "res://assets/fx/boxer_vfx.png",
+	6: "res://assets/fx/spirit_vfx.png",
+	7: "res://assets/fx/captain_vfx.png",
+	8: "res://assets/fx/crane_vfx.png",
 }
 const INK := Color("20182b")
 const WHITE := Color("fff6d8")
@@ -129,7 +130,7 @@ static func draw_jam_intro(canvas: CanvasItem, feet: Vector2, facing: int, time:
 		ChaomaView.draw(canvas, feet, facing, 4, frame, Color.WHITE, scale)
 	var flash := 1.0 - absf(time - MERGE) / 0.15
 	if flash > 0.0:
-		BossVfx.draw(canvas, EFFECTS[4], feet - Vector2(0, 81), 11, facing, 0.0,
+		BossVfx.draw(canvas, Textures.art(EFFECTS[4]), feet - Vector2(0, 81), 11, facing, 0.0,
 			Vector2.ONE * (2.0 + flash), Color(WHITE, flash))
 
 
@@ -319,7 +320,7 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 	var feet: Vector2 = boss.pos - offset + Vector2(pose.x, pose.y)
 	var frame := int(pose.z)
 	var facing: int = boss.facing
-	var sheet: Texture2D = EFFECTS[battle.chapter]
+	var sheet: Texture2D = Textures.art(EFFECTS[battle.chapter])
 	var weight := _progress(battle)
 	var tick := int(battle.time * 12.0)
 	match battle.phase:
@@ -345,7 +346,7 @@ static func draw_effects(canvas: CanvasItem, battle: Battle, boss, hero, offset:
 static func _cow_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vector2) -> void:
 	var feet: Vector2 = boss.pos - offset
 	var facing: int = boss.facing
-	var sheet: Texture2D = EFFECTS[5]
+	var sheet: Texture2D = Textures.art(EFFECTS[5])
 	var tick := int(battle.time * 12)
 	match battle.phase:
 		"warn":
@@ -378,7 +379,7 @@ static func _beast_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vec
 	var feet: Vector2 = boss.pos - offset
 	var facing: int = boss.facing
 	var tick := int(battle.time * 12)
-	var sheet: Texture2D = EFFECTS[4]
+	var sheet: Texture2D = Textures.art(EFFECTS[4])
 	match battle.phase:
 		"warn":
 			var point := Vector2(130, -94) if battle.move == "traffic_charge" else Vector2(102, -274)
@@ -405,7 +406,7 @@ static func _beast_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vec
 
 static func _swan_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vector2) -> void:
 	var feet: Vector2 = boss.pos - offset
-	var sheet: Texture2D = EFFECTS[3]
+	var sheet: Texture2D = Textures.art(EFFECTS[3])
 	var tick := int(battle.time * 12)
 	match battle.phase:
 		"warn":
@@ -438,7 +439,7 @@ static func _coast_effects(canvas: CanvasItem, battle: Battle, boss, offset: Vec
 		for index in 3:
 			var angle := battle.time * 6.0 + index * TAU / 3.0
 			var star := feet + Vector2(cos(angle) * 35, -239 + sin(angle) * 9)
-			BossVfx.draw(canvas, EFFECTS[7], star, 10, facing)
+			BossVfx.draw(canvas, Textures.art(EFFECTS[7]), star, 10, facing)
 	if battle.phase == "warn" and battle.move == "anchor":
 		CoastView.draw(canvas, CoastView.EXTRAS, 6, feet + Vector2(67 * facing, -95), facing, Color.WHITE, 0.5)
 	if battle.phase != "active":
@@ -659,7 +660,7 @@ static func _falling_cargo(canvas: CanvasItem, mark: Rect2, many: bool, due: flo
 			var power := 1.0 - due / 0.42
 			var frame := mini(3, int(due / 0.105))
 			var scale := 0.65 if many else 1.0
-			BossVfx.draw(canvas, EFFECTS[8], point - Vector2(0, 55 * scale), 4 + frame, 1, 0.0, Vector2.ONE * scale)
+			BossVfx.draw(canvas, Textures.art(EFFECTS[8]), point - Vector2(0, 55 * scale), 4 + frame, 1, 0.0, Vector2.ONE * scale)
 			Props.item(canvas, Props.Gear.CONTAINER, point - Vector2(0, 31), size,
 				0.0, 1, Color(Color.WHITE, power))
 
@@ -685,7 +686,7 @@ static func _feedback(canvas: CanvasItem, battle: Battle, hero, offset: Vector2)
 	if battle.result == "hit":
 		var power := battle.result_time / 0.27
 		var point := center - Vector2(0, 81)
-		BossVfx.draw(canvas, EFFECTS[battle.chapter], point, 11, hero.facing, 0.0, Vector2.ONE * power)
+		BossVfx.draw(canvas, Textures.art(EFFECTS[battle.chapter]), point, 11, hero.facing, 0.0, Vector2.ONE * power)
 	else:
 		var power := battle.result_time / 0.39
 		var facing: int = hero.facing

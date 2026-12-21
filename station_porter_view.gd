@@ -28,8 +28,8 @@ static func _cutout(sheet: Texture2D) -> ImageTexture:
 
 static func prepare() -> void:
 	if poses == null and DisplayServer.get_name() != "headless":
-		poses = _cutout(preload("res://assets/characters/station_porter.png"))
-		falls = _cutout(preload("res://assets/characters/station_porter_fall.png"))
+		poses = _cutout(load("res://assets/characters/station_porter.png"))
+		falls = _cutout(load("res://assets/characters/station_porter_fall.png"))
 
 
 static func draw(canvas: CanvasItem, feet: Vector2, foe: Combat.Fighter, time: float) -> void:

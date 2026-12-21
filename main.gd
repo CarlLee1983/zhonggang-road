@@ -23,13 +23,17 @@ const SHIP_ROOMS := ["甲板", "鏡廊", "舞廳", "機房", "船長室", "台�
 const EndingView = preload("res://ending_view.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
 const StationView = preload("res://station_view.gd")
-const RIVER = preload("res://assets/river.png")
-const MARKET = preload("res://assets/market.png")
-const OLD_CITY_DISTRICTS := preload("res://assets/district0.png")
+static var RIVER: Texture2D:
+	get: return DistrictTextures.art("res://assets/river.png")
+static var MARKET: Texture2D:
+	get: return DistrictTextures.art("res://assets/market.png")
+static var OLD_CITY_DISTRICTS: Texture2D:
+	get: return DistrictTextures.art("res://assets/district0.png")
 const Route = preload("res://route.gd")
 const OBJECTS := preload("res://assets/props/objects.png")
 const NOODLE_FRAMES := [Rect2(62, 71, 326, 317), Rect2(464, 71, 327, 317), Rect2(868, 71, 326, 317)]
-const VENDOR = preload("res://assets/vendor.png")
+static var VENDOR: Texture2D:
+	get: return DistrictTextures.art("res://assets/vendor.png")
 const SpecialChargeFx = preload("res://special_charge_fx.gd")
 const UltimateFx = preload("res://ultimate_fx.gd")
 const ThrowFx = preload("res://throw_fx.gd")
@@ -1463,6 +1467,7 @@ func _enter_race() -> void:
 
 func _leave_race() -> void:
 	_race_audio.stop()
+	_race_view.release_riders()
 	race = null
 	race_album = false
 	_clear_race_input()
@@ -1728,7 +1733,17 @@ func _shake() -> float:
 		return roundf(strength * cos(time * 145.0) * maxf(0.0, 1.0 - time / 0.11))
 	return roundf(sin(impact * 160) * impact * 25)
 
+
+# A checkpoint can restore a different stage after reset. Both canvases can draw first.
+func _sync_textures() -> void:
+	var mode := "race" if race != null else ""
+	if menu.page != "" and session.active == 0:
+		mode = "egg" if menu.page == "egg" else "menu"
+	DistrictTextures.sync_stage(game.stage, mode)
+
+
 func _draw_scenery() -> void:
+	_sync_textures()
 	if menu.page != "" and session.active == 0:
 		station_view.street(scenery, 100, elapsed + 5, 0, true)
 		# The illuminated panels above the station entrance are part of the panorama.
@@ -1952,6 +1967,7 @@ func _draw_port_ending() -> void:
 
 
 func _draw() -> void:
+	_sync_textures()
 	if menu.page != "" and session.active == 0:
 		_draw_hero(self, game.hero.pos)
 	else:

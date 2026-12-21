@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const PortView = preload("res://port_view.gd")
 const CoastView = preload("res://coast_view.gd")
 const TunghaiView = preload("res://tunghai_view.gd")
@@ -45,24 +46,27 @@ const FOLIAGE_FRAMES := [
 const STEMS := [381, 385, 387, 386]
 const BLOCK_WIDTH := 2524.0
 const OVERLAP := 32.0
-const PLAZA = preload("res://assets/plaza-street.png")
+const PLAZA := "res://assets/plaza-street.png"
 const PLAZA_BLOCKS := [
 	PLAZA,
-	preload("res://assets/plaza-neon.png"),
-	preload("res://assets/plaza-overpass.png"),
-	preload("res://assets/plaza-stage.png"),
+	"res://assets/plaza-neon.png",
+	"res://assets/plaza-overpass.png",
+	"res://assets/plaza-stage.png",
 ]
-const NIGHT = preload("res://assets/night-street.png")
-const MOVIE := preload("res://assets/props/night_movie.png")
+const NIGHT := "res://assets/night-street.png"
+static var MOVIE: Texture2D:
+	get: return Textures.art("res://assets/props/night_movie.png")
 const MOVIE_PERIOD := 5.25
 const NIGHT_BLOCKS := [
 	NIGHT,
-	preload("res://assets/night-stalls.png"),
-	preload("res://assets/night-alley.png"),
-	preload("res://assets/night-cinema.png"),
+	"res://assets/night-stalls.png",
+	"res://assets/night-alley.png",
+	"res://assets/night-cinema.png",
 ]
-const SPEAKER = preload("res://assets/neon-speaker.png")
-const STALL = preload("res://assets/runaway-stall.png")
+static var SPEAKER: Texture2D:
+	get: return Textures.art("res://assets/neon-speaker.png")
+static var STALL: Texture2D:
+	get: return Textures.art("res://assets/runaway-stall.png")
 const CART = preload("res://assets/luggage-cart.png")
 const TRAFFIC = preload("res://assets/station-traffic.png")
 const PARCEL = preload("res://assets/loader-parcel.png")
@@ -291,7 +295,7 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 		for i in blocks.size():
 			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
 			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
-				_station_block(canvas, blocks[i], x, i > 0)
+				_station_block(canvas, Textures.art(blocks[i]), x, i > 0)
 				if i == blocks.size() - 1:
 					if stop == 1 and reveal > 0.0:
 						_plaza_reflection(canvas, x, reveal)
@@ -307,7 +311,8 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 		var start := floorf((offset - 20) / DistrictView.CITY_STEP) * DistrictView.CITY_STEP
 		for i in 2:
 			var x := start + i * DistrictView.CITY_STEP - offset
-			DistrictView.city_block(canvas, NIGHT, x, Rect2(Vector2.ZERO, NIGHT.get_size()))
+			var night := Textures.art(NIGHT)
+			DistrictView.city_block(canvas, night, x, Rect2(Vector2.ZERO, night.get_size()))
 			_sign_lights(canvas, Vector2(218 + x, 263), Color("ffe46a"), time)
 			_sign_lights(canvas, Vector2(1935 + x, 314), Color("ffc870"), time + 0.7)
 	# Keep sidewalk traffic behind cars as they cross.
@@ -335,7 +340,7 @@ static func prepare() -> void:
 	StationHumansView.prepare()
 	if _foliage.is_empty() and DisplayServer.get_name() != "headless":
 		_loader_fall = preload("res://station_cels.gd")._cutout(
-				preload("res://assets/characters/station_loader_fall.png"), LOADER_FALL_FRAMES)
+				load("res://assets/characters/station_loader_fall.png"), LOADER_FALL_FRAMES)
 		_foliage = preload("res://station_cels.gd")._cutout(
 				preload("res://assets/props/station_branches.png"), FOLIAGE_FRAMES)
 
@@ -444,7 +449,7 @@ func _plaza_reflection(canvas: CanvasItem, x: float, reveal: float) -> void:
 			var rect := Rect2(pane.x, row.x, pane.y - pane.x, row.y - row.x)
 			var crop := Rect2(liner.position + (rect.position - Vector2(1255, 180)) * ratio, rect.size * ratio)
 			rect.position.x += x
-			canvas.draw_texture_rect_region(preload("res://assets/ghost-ship/sea.png"), rect, crop, tint)
+			canvas.draw_texture_rect_region(Textures.art("res://assets/ghost-ship/sea.png"), rect, crop, tint)
 
 
 func _sign_lights(canvas: CanvasItem, at: Vector2, tint: Color, time: float) -> void:

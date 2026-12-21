@@ -1,8 +1,8 @@
 extends RefCounted
 ## Approved whole-body frames, in order: queen, mannequin, heir, developer.
 const SHEETS := [
-	preload("res://assets/characters/midnight_window.png"),
-	preload("res://assets/characters/city_family.png"),
+	"res://assets/characters/midnight_window.png",
+	"res://assets/characters/city_family.png",
 ]
 # Source crop and destination relative to the feet, in game pixels.
 const FRAMES := [
@@ -48,10 +48,11 @@ const FRAMES := [
 	],
 ]
 
+const Textures = preload("res://district_textures.gd")
 
 static func draw(canvas: CanvasItem, feet: Vector2, facing: int, actor: int, frame: int,
 		tint := Color.WHITE, angle := 0.0) -> void:
 	var cel: Array = FRAMES[actor][frame]
 	canvas.draw_set_transform(feet.round(), angle, Vector2(facing, 1))
-	canvas.draw_texture_rect_region(SHEETS[actor >> 1], cel[1], cel[0], tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[actor >> 1]), cel[1], cel[0], tint)
 	canvas.draw_set_transform(Vector2.ZERO)

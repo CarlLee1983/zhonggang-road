@@ -32,9 +32,9 @@ static var _walker: Array[ImageTexture] = []
 static func prepare() -> void:
 	if not _bags.is_empty() or DisplayServer.get_name() == "headless":
 		return
-	_bags = _cutout(preload("res://assets/props/station_luggage.png"), LUGGAGE)
-	_traveler = _cutout(preload("res://assets/characters/station_traveler.png"), TRAVELER)
-	_walker = _cutout(preload("res://assets/characters/station_walker.png"), WALKER)
+	_bags = _cutout(load("res://assets/props/station_luggage.png"), LUGGAGE)
+	_traveler = _cutout(load("res://assets/characters/station_traveler.png"), TRAVELER)
+	_walker = _cutout(load("res://assets/characters/station_walker.png"), WALKER)
 
 
 # Separate textures preserve the preview's nearest-neighbor sampling at half pixels.

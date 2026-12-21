@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const CELL := Vector2(360, 288)
 const FEET := Vector2(176, 272)
 const COLUMNS := 4
@@ -16,9 +17,9 @@ const RECOVER := 14
 const HURT := 15
 
 const SHEETS := {
-	3: preload("res://assets/bosses/market_boss.png"),
-	6: preload("res://assets/bosses/museum_boss.png"),
-	27: preload("res://assets/bosses/crane_boss.png"),
+	3: "res://assets/bosses/market_boss.png",
+	6: "res://assets/bosses/museum_boss.png",
+	27: "res://assets/bosses/crane_boss.png",
 }
 # Locomotion fps tuned to each boss's weight and approach speed.
 const WALK_FPS := {
@@ -42,7 +43,7 @@ static func has_sheet(stage: int) -> bool:
 
 
 static func sheet_for(stage: int) -> Texture2D:
-	return SHEETS[stage]
+	return Textures.art(SHEETS[stage])
 
 
 static func frame_region(frame: int) -> Rect2:
@@ -73,5 +74,5 @@ static func socket(stage: int, frame: int, feet: Vector2, facing: int, tilt: flo
 static func draw(canvas: CanvasItem, stage: int, feet: Vector2, frame: int,
 		facing: int, tilt: float, tint: Color) -> void:
 	canvas.draw_set_transform_matrix(Transform2D(tilt * facing, Vector2(facing, 1.0), 0.0, feet.round()))
-	canvas.draw_texture_rect_region(SHEETS[stage], Rect2(-FEET, CELL), frame_region(frame), tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[stage]), Rect2(-FEET, CELL), frame_region(frame), tint)
 	canvas.draw_set_transform(Vector2.ZERO)

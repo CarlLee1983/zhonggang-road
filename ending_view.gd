@@ -1,9 +1,12 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 # ImageGen: 16-bit Taichung container harbor at dawn, two friends at the open
 # container on the right, dark water and sky on the left for the game's text.
-const HARBOR = preload("res://assets/harbor-dawn.png")
-const PORT = preload("res://assets/harbor-street.png")
+static var HARBOR: Texture2D:
+	get: return Textures.art("res://assets/harbor-dawn.png")
+static var PORT: Texture2D:
+	get: return Textures.art("res://assets/harbor-street.png")
 const HERO = preload("res://assets/hero-actions.png")
 const PortView = preload("res://port_view.gd")
 const Route = preload("res://route.gd")

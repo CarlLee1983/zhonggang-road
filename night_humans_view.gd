@@ -1,15 +1,17 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const HumanFx = preload("res://mob_human_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
-const SANDAL := preload("res://assets/characters/kid_sandal.png")
+static var SANDAL: Texture2D:
+	get: return Textures.art("res://assets/characters/kid_sandal.png")
 const SHEETS := {
-	15: preload("res://assets/characters/night_15.png"),
-	16: preload("res://assets/characters/night_16.png"),
-	17: preload("res://assets/characters/night_17.png"),
-	18: preload("res://assets/characters/night_18.png"),
+	15: "res://assets/characters/night_15.png",
+	16: "res://assets/characters/night_16.png",
+	17: "res://assets/characters/night_17.png",
+	18: "res://assets/characters/night_18.png",
 }
 const CELL := Vector2(256, 192)
 const DEFEAT_TIME := 0.86
@@ -38,7 +40,7 @@ static func variant(stop: int, kind: int, style: String) -> int:
 static func _body(canvas: CanvasItem, feet: Vector2, facing: int, frame: int, tint: Color, id: int) -> void:
 	var source := Rect2(Vector2(frame % 4, floori(frame / 4.0)) * CELL, CELL)
 	canvas.draw_set_transform(feet.round(), 0.0, Vector2(facing, 1))
-	canvas.draw_texture_rect_region(SHEETS[id], Rect2(CELL * Vector2(-0.5, -1), CELL), source, tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[id]), Rect2(CELL * Vector2(-0.5, -1), CELL), source, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

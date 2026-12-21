@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const PASSENGER := 0
 const SON := 1
 const TITAN := 2
@@ -7,12 +8,12 @@ const GOLD := 3
 const EXTRAS := 4
 const FLEE := 5
 const SHEETS := [
-	preload("res://assets/characters/port_passenger.png"),
-	preload("res://assets/characters/port_son.png"),
-	preload("res://assets/bosses/port_titan.png"),
-	preload("res://assets/bosses/port_gold.png"),
-	preload("res://assets/props/port_extras.png"),
-	preload("res://assets/characters/port_flee.png"),
+	"res://assets/characters/port_passenger.png",
+	"res://assets/characters/port_son.png",
+	"res://assets/bosses/port_titan.png",
+	"res://assets/bosses/port_gold.png",
+	"res://assets/props/port_extras.png",
+	"res://assets/characters/port_flee.png",
 ]
 const FRAMES := [
 	[ # passenger
@@ -102,7 +103,7 @@ static func draw(canvas, sheet: int, frame: int, feet: Vector2, facing: int) -> 
 		var scale := dest.size / src.size
 		for strip: Rect2 in GOLD_STRIPS[frame]:
 			var start := dest.position + (strip.position - src.position) * scale
-			canvas.draw_texture_rect_region(SHEETS[sheet], Rect2(start, strip.size * scale), strip)
+			canvas.draw_texture_rect_region(Textures.art(SHEETS[sheet]), Rect2(start, strip.size * scale), strip)
 	else:
-		canvas.draw_texture_rect_region(SHEETS[sheet], cel[1], cel[0])
+		canvas.draw_texture_rect_region(Textures.art(SHEETS[sheet]), cel[1], cel[0])
 	canvas.draw_set_transform(Vector2.ZERO)

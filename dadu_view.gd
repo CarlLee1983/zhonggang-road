@@ -1,14 +1,16 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const KING := 0
 const WIND := 1
 const EXTRAS := 2
-const NIGHT := preload("res://assets/dadu-night.png")
+static var NIGHT: Texture2D:
+	get: return Textures.art("res://assets/dadu-night.png")
 const FONT := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
 const SHEETS := [
-	preload("res://assets/characters/jelly_king.png"),
-	preload("res://assets/bosses/dadu_wind.png"),
-	preload("res://assets/props/dadu.png"),
+	"res://assets/characters/jelly_king.png",
+	"res://assets/bosses/dadu_wind.png",
+	"res://assets/props/dadu.png",
 ]
 const FRAMES := [
 	[ # king
@@ -51,7 +53,7 @@ static func draw(canvas: CanvasItem, sheet: int, frame: int, pos: Vector2, facin
 		tint := Color.WHITE, scale := 1.0) -> void:
 	var cel: Array = FRAMES[sheet][frame]
 	canvas.draw_set_transform(pos.round(), 0.0, Vector2(-facing * scale, scale))
-	canvas.draw_texture_rect_region(SHEETS[sheet], cel[1], cel[0], tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[sheet]), cel[1], cel[0], tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 	if sheet == EXTRAS and frame == 3:
 		canvas.draw_string(FONT, pos.round() + Vector2(9 * facing - 60, 26), "買十送一",

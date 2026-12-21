@@ -1,8 +1,12 @@
 extends RefCounted
 
-const MARKET := preload("res://assets/fx/market_vfx.png")
-const MARKET_HEAVY := preload("res://assets/fx/market_vfx_heavy.png")
-const MUSEUM := preload("res://assets/fx/museum_vfx.png")
+const Textures = preload("res://district_textures.gd")
+static var MARKET: Texture2D:
+	get: return Textures.art("res://assets/fx/market_vfx.png")
+static var MARKET_HEAVY: Texture2D:
+	get: return Textures.art("res://assets/fx/market_vfx_heavy.png")
+static var MUSEUM: Texture2D:
+	get: return Textures.art("res://assets/fx/museum_vfx.png")
 const CELL := Vector2(256, 192)
 const PIVOT := Vector2(128, 96)
 const COLUMNS := 4

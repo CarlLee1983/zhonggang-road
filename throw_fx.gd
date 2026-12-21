@@ -36,7 +36,7 @@ var impacts: Array[Dictionary] = []
 
 static func prepare() -> void:
 	if supply.is_empty() and DisplayServer.get_name() != "headless":
-		supply = preload("res://station_cels.gd")._cutout(preload("res://assets/props/station_supply.png"), SUPPLY)
+		supply = preload("res://station_cels.gd")._cutout(load("res://assets/props/station_supply.png"), SUPPLY)
 		crates = preload("res://station_cels.gd")._cutout(preload("res://assets/props/station_crates.png"), CRATES)
 
 

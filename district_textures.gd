@@ -14,6 +14,7 @@ const FIRST_LOAD := 0.12
 const INTERVAL := 0.09
 
 static var _stage := -1
+static var _mode := ""
 static var _load_frame := -1
 static var _next_at := FIRST_LOAD
 static var _textures: Dictionary[String, Texture2D] = {}
@@ -21,9 +22,22 @@ static var _textures: Dictionary[String, Texture2D] = {}
 
 static func begin_visit(stage: int) -> void:
 	_next_at = FIRST_LOAD
-	if stage != _stage:
+	sync_stage(stage)
+
+
+static func sync_stage(stage: int, mode := "") -> void:
+	if stage != _stage or mode != _mode:
+		_mode = mode
+		_next_at = FIRST_LOAD
 		_stage = stage
 		_textures.clear()
+
+
+# Shared alongside the scheduled district panels, without changing their loading cadence.
+static func art(path: String) -> Texture2D:
+	if not _textures.has(path):
+		_textures[path] = load(path)
+	return _textures[path]
 
 
 static func texture(stage: int, path: String) -> Texture2D:

@@ -7,7 +7,7 @@ const Cart := preload("res://market_cart.gd")
 const SIZE := Vector2i(1080, 800)
 const FIRST := 1377.0
 const LAST := 1980.0
-const RIDERS := preload("res://assets/race/riders.png")
+const RIDERS := "res://assets/race/riders.png"
 
 var viewport: SubViewport
 var camera: Camera3D
@@ -51,7 +51,6 @@ func attach(canvas: Node2D) -> void:
 	viewport.add_child(camera)
 	for k in 3:
 		var rider:=Sprite3D.new()
-		rider.texture=RIDERS
 		rider.region_enabled=true
 		rider.pixel_size=2.28/106.0
 		rider.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST

@@ -1,7 +1,9 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Race = preload("res://race.gd")
-const START = preload("res://assets/race/start.png")
+static var START: Texture2D:
+	get: return Textures.art("res://assets/race/start.png")
 const INK := Color("#151428")
 const CREAM := Color("#fff5d9")
 const SUN := Color("#ffdc4b")

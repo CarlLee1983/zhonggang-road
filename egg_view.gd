@@ -1,13 +1,22 @@
 extends RefCounted
 
-const PLATE = preload("res://assets/fengchia/plate.png")
-const SHEET = preload("res://assets/fengchia/sheet.png")
-const BURSTS = preload("res://assets/fengchia/bursts.png")
-const IDLE = preload("res://assets/fengchia/couple-v1.png")
-const NERVOUS = preload("res://assets/fengchia/nervous.png")
-const GOLDEN = preload("res://assets/fengchia/golden.png")
-const MISS = preload("res://assets/fengchia/miss.png")
-const PERFECT = preload("res://assets/fengchia/perfect.png")
+const Textures = preload("res://district_textures.gd")
+static var PLATE: Texture2D:
+	get: return Textures.art("res://assets/fengchia/plate.png")
+static var SHEET: Texture2D:
+	get: return Textures.art("res://assets/fengchia/sheet.png")
+static var BURSTS: Texture2D:
+	get: return Textures.art("res://assets/fengchia/bursts.png")
+static var IDLE: Texture2D:
+	get: return Textures.art("res://assets/fengchia/couple-v1.png")
+static var NERVOUS: Texture2D:
+	get: return Textures.art("res://assets/fengchia/nervous.png")
+static var GOLDEN: Texture2D:
+	get: return Textures.art("res://assets/fengchia/golden.png")
+static var MISS: Texture2D:
+	get: return Textures.art("res://assets/fengchia/miss.png")
+static var PERFECT: Texture2D:
+	get: return Textures.art("res://assets/fengchia/perfect.png")
 const SCREEN := Rect2(0, 0, 1280, 720)
 const BOARD := Rect2(297, 192, 690, 320)
 const CREAM := Color("ffedbc")

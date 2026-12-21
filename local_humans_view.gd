@@ -1,15 +1,24 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
-const MUMMY = preload("res://assets/mob-mummy.png")
-const SHOPPER = preload("res://assets/mob-shopper.png")
-const SKATER = preload("res://assets/mob-skater.png")
-const JADE = preload("res://assets/mob-jade.png")
-const VIOLET = preload("res://assets/mob-violet.png")
-const BRUISER = preload("res://assets/mob-bruiser.png")
-const SUN = preload("res://assets/mob-sun.png")
-const PLUM = preload("res://assets/mob-plum.png")
+static var MUMMY: Texture2D:
+	get: return Textures.art("res://assets/mob-mummy.png")
+static var SHOPPER: Texture2D:
+	get: return Textures.art("res://assets/mob-shopper.png")
+static var SKATER: Texture2D:
+	get: return Textures.art("res://assets/mob-skater.png")
+static var JADE: Texture2D:
+	get: return Textures.art("res://assets/mob-jade.png")
+static var VIOLET: Texture2D:
+	get: return Textures.art("res://assets/mob-violet.png")
+static var BRUISER: Texture2D:
+	get: return Textures.art("res://assets/mob-bruiser.png")
+static var SUN: Texture2D:
+	get: return Textures.art("res://assets/mob-sun.png")
+static var PLUM: Texture2D:
+	get: return Textures.art("res://assets/mob-plum.png")
 const CELL := Vector2(288, 180)
 const SOLE := Vector2(102, 174)
 const COLUMNS := 4

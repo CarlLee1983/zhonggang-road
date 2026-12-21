@@ -157,7 +157,7 @@ func _check_prop(shot: Image, source: Rect2i, area: Rect2i, label: String) -> vo
 func _validate_sheets() -> void:
 	var expected_size := Vector2i(int(BaseballView.CELL.x) * BaseballView.COLUMNS, int(BaseballView.CELL.y) * 4)
 	for i in BaseballView.ROSTER.size():
-		var tex: Texture2D = BaseballView.ROSTER[i]
+		var tex: Texture2D = BaseballView.player_texture(i)
 		var img := tex.get_image()
 		_expect(img.get_size() == expected_size, "roster %d size is %s" % [i, expected_size])
 		var opaque_colors := {}

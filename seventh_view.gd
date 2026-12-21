@@ -1,9 +1,9 @@
 extends RefCounted
 ## Whole-body frames in order: madam, guard, Pomeranian, cygnet, swan.
 const SHEETS := [
-	preload("res://assets/characters/seventh_people.png"),
-	preload("res://assets/characters/seventh_pets.png"),
-	preload("res://assets/bosses/black_swan.png"),
+	"res://assets/characters/seventh_people.png",
+	"res://assets/characters/seventh_pets.png",
+	"res://assets/bosses/black_swan.png",
 ]
 # Source crop and destination relative to the feet, in game pixels.
 const FRAMES := [
@@ -59,10 +59,11 @@ const FRAMES := [
 	],
 ]
 
+const Textures = preload("res://district_textures.gd")
 
 static func draw(canvas: CanvasItem, feet: Vector2, facing: int, actor: int, frame: int,
 		tint := Color.WHITE, scale := 1.0) -> void:
 	var cel: Array = FRAMES[actor][frame]
 	canvas.draw_set_transform(feet.round(), 0.0, Vector2(facing * scale, scale))
-	canvas.draw_texture_rect_region(SHEETS[actor >> 1], cel[1], cel[0], tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[actor >> 1]), cel[1], cel[0], tint)
 	canvas.draw_set_transform(Vector2.ZERO)

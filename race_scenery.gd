@@ -1,9 +1,13 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Race = preload("res://race.gd")
-const ROAD := preload("res://assets/props/road.png")
-const FIXTURES := preload("res://assets/props/fixtures.png")
-const STREET := preload("res://assets/race/street.png")
+static var ROAD: Texture2D:
+	get: return Textures.art("res://assets/props/road.png")
+static var FIXTURES: Texture2D:
+	get: return Textures.art("res://assets/props/fixtures.png")
+static var STREET: Texture2D:
+	get: return Textures.art("res://assets/race/street.png")
 const STREET_SIZES := [Vector2(120, 142), Vector2(104, 130), Vector2(56, 118), Vector2(144, 43), Vector2(120, 104)]
 const INK := Color("#231d36")
 const CREAM := Color("#fff2cd")

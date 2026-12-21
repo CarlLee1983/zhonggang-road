@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const DistrictScenery := preload("res://district_scenery.gd")
 const CoastView = preload("res://coast_view.gd")
 const DaduView = preload("res://dadu_view.gd")
@@ -7,32 +8,35 @@ const TunghaiView = preload("res://tunghai_view.gd")
 const StationSidewalk := preload("res://station_sidewalk.gd")
 const Station := preload("res://station.gd")
 const Route := preload("res://route.gd")
-const SOGO := preload("res://assets/sogo-night.png")
-const REST := preload("res://assets/dinghecuo-night.png")
+static var SOGO: Texture2D:
+	get: return Textures.art("res://assets/sogo-night.png")
+static var REST: Texture2D:
+	get: return Textures.art("res://assets/dinghecuo-night.png")
 const LANDMARKS := [
-	preload("res://assets/district1.png"), preload("res://assets/district2.png"),
-	preload("res://assets/district3.png"), preload("res://assets/district4.png"),
-	preload("res://assets/district5.png"),
+	"res://assets/district1.png", "res://assets/district2.png",
+	"res://assets/district3.png", "res://assets/district4.png",
+	"res://assets/district5.png",
 ]
 # The two plazas share an atlas. The other street textures are full panoramas.
-const PLAZAS := preload("res://assets/museum-outlet.png")
+const PLAZAS := "res://assets/museum-outlet.png"
 const MUSEUM_BLOCKS := [
-	PLAZAS, preload("res://assets/museum-walk.png"),
-	preload("res://assets/museum-clock.png"), preload("res://assets/museum-gate.png"),
+	PLAZAS, "res://assets/museum-walk.png",
+	"res://assets/museum-clock.png", "res://assets/museum-gate.png",
 ]
 const PANORAMAS := {
 	Station.MUSEUM_PLAZA_STOP: PLAZAS,
 	Station.OUTLET_STOP: PLAZAS,
-	10: preload("res://assets/shinkong-street.png"),
-	13: preload("res://assets/chaoma-street.png"),
-	16: preload("res://assets/chengching-street.png"),
-	19: preload("res://assets/tunghai-market-street.png"),
+	10: "res://assets/shinkong-street.png",
+	13: "res://assets/chaoma-street.png",
+	16: "res://assets/chengching-street.png",
+	19: "res://assets/tunghai-market-street.png",
 	Route.PROVIDENCE: CoastView.NIGHT,
-	25: preload("res://assets/harbor-street.png"),
+	25: "res://assets/harbor-street.png",
 }
 const TRAFFIC := preload("res://assets/station-traffic.png")
 const TAXI_FRAME := Rect2(74, 292, 730, 373)
-const STREET := preload("res://assets/props/street.png")
+static var STREET: Texture2D:
+	get: return Textures.art("res://assets/props/street.png")
 const OBJECTS := preload("res://assets/props/objects.png")
 const WALKERS := [
 	[Rect2(111, 47, 200, 327), Rect2(554, 46, 137, 327), Rect2(931, 48, 202, 327)],
@@ -44,9 +48,11 @@ const CLOCK := [Rect2(33, 430, 361, 398), Rect2(441, 430, 363, 398), Rect2(830, 
 
 static func draw_district(canvas: CanvasItem, stage: int, left: float, elapsed: float,
 		sidewalk: StationSidewalk, midnight: bool, midnight_age: float, broadcast: int) -> void:
+	# Standalone draws must switch caches before the first panel is queued.
+	Textures.sync_stage(stage)
 	var sky := roundf(100.0 + (left - 100.0) * 0.7)
 	var road := roundf(left)
-	var original: Texture2D = SOGO if stage == Station.SOGO_STOP else PANORAMAS[stage]
+	var original: Texture2D = SOGO if stage == Station.SOGO_STOP else Textures.art(PANORAMAS[stage])
 	DistrictScenery.draw(canvas, stage, original, sky, road)
 	_district_lights(canvas, stage, sky, elapsed, broadcast)
 	DistrictScenery.weather(canvas, stage, sky, road, elapsed)
@@ -181,14 +187,14 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 		TunghaiView.draw_bridge(canvas, offset)
 		_reflections(canvas, Rect2(805 - offset, 402, 155, 62), Color("79ffff"), elapsed)
 		return
-	var backdrop: Texture2D = PANORAMAS[stage]
+	var backdrop: Texture2D = Textures.art(PANORAMAS[stage])
 	canvas.draw_set_transform(Vector2(-offset, 0))
 	if stage == Station.MUSEUM_PLAZA_STOP:
 		for i in MUSEUM_BLOCKS.size():
 			var x := i * CITY_STEP
 			if x - 12 > offset + Station.VIEW_WIDTH or x + CITY_STEP + 20 < offset:
 				continue
-			var art: Texture2D = MUSEUM_BLOCKS[i]
+			var art: Texture2D = Textures.art(MUSEUM_BLOCKS[i])
 			var source := Rect2(0, 0, 1672, 466) if i == 0 else Rect2(Vector2.ZERO, art.get_size())
 			city_block(canvas, art, x, source)
 			_breeze(canvas, Rect2(x + 25, 351, 2390, 133), Color("e8f299"), elapsed)
@@ -251,7 +257,7 @@ static func draw_street(canvas: CanvasItem, stage: int, left: float, elapsed: fl
 
 static func _draw_landmark(canvas: Node2D, stage: int, left: float, elapsed: float) -> void:
 	var offset := roundf(left)
-	var atlas: Texture2D = LANDMARKS[stage / 4 - 2]
+	var atlas: Texture2D = Textures.art(LANDMARKS[stage / 4 - 2])
 	var tile := atlas.get_size() / 2
 	var source := Rect2(Vector2(stage % 2, (stage % 4) / 2) * tile, tile).grow(-3)
 	# Keep the original City Hall framing with the restored atlas tile.

@@ -1,9 +1,9 @@
 extends RefCounted
 ## Whole-body frames in order: driver, coach, taxi, truck, traffic beast.
 const SHEETS := [
-	preload("res://assets/characters/chaoma_driver.png"),
-	preload("res://assets/characters/chaoma_traffic.png"),
-	preload("res://assets/bosses/traffic_beast.png"),
+	"res://assets/characters/chaoma_driver.png",
+	"res://assets/characters/chaoma_traffic.png",
+	"res://assets/bosses/traffic_beast.png",
 ]
 # Source crop and destination relative to the feet, in game pixels.
 const FRAMES := [
@@ -46,10 +46,11 @@ const FRAMES := [
 	],
 ]
 
+const Textures = preload("res://district_textures.gd")
 
 static func draw(canvas: CanvasItem, feet: Vector2, facing: int, actor: int, frame: int,
 		tint := Color.WHITE, scale := 1.0) -> void:
 	var cel: Array = FRAMES[actor][frame]
 	canvas.draw_set_transform(feet.round(), 0.0, Vector2(facing * scale, scale))
-	canvas.draw_texture_rect_region(SHEETS[[0, 1, 1, 1, 2][actor]], cel[1], cel[0], tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[[0, 1, 1, 1, 2][actor]]), cel[1], cel[0], tint)
 	canvas.draw_set_transform(Vector2.ZERO)

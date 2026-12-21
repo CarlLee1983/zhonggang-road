@@ -1,17 +1,18 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Ink = preload("res://strike_ink.gd")
 const ROSTER = [
-	preload("res://assets/baseball/slugger_a.png"),
-	preload("res://assets/baseball/slugger_b.png"),
-	preload("res://assets/baseball/batter_a.png"),
-	preload("res://assets/baseball/batter_b.png"),
-	preload("res://assets/baseball/batter_c.png"),
-	preload("res://assets/baseball/batter_d.png"),
-	preload("res://assets/baseball/pitcher.png"),
-	preload("res://assets/baseball/pitcher_2.png"),
-	preload("res://assets/baseball/pitcher_3.png"),
+	"res://assets/baseball/slugger_a.png",
+	"res://assets/baseball/slugger_b.png",
+	"res://assets/baseball/batter_a.png",
+	"res://assets/baseball/batter_b.png",
+	"res://assets/baseball/batter_c.png",
+	"res://assets/baseball/batter_d.png",
+	"res://assets/baseball/pitcher.png",
+	"res://assets/baseball/pitcher_2.png",
+	"res://assets/baseball/pitcher_3.png",
 ]
 const COLUMNS := 4
 const CELL := Vector2(304, 240)
@@ -33,6 +34,10 @@ class Player extends RefCounted:
 	var swing := 0.0
 	var ball_height := 0.0
 	var trail: Vector2
+
+
+static func player_texture(role: int) -> Texture2D:
+	return Textures.art(ROSTER[role])
 
 
 static func update_actors(actors: Array, game: Combat, camera_x: float) -> void:
@@ -150,7 +155,7 @@ static func draw_player(c: CanvasItem, player: Player, offset: Vector2) -> void:
 	c.draw_set_transform(feet, 0, Vector2(1, 0.19))
 	c.draw_circle(Vector2.ZERO, 44, Color("16143175"))
 	c.draw_set_transform(feet.round(), 0, Vector2(player.facing, 1))
-	c.draw_texture_rect_region(ROSTER[player.role], Rect2(-FEET, CELL), source)
+	c.draw_texture_rect_region(player_texture(player.role), Rect2(-FEET, CELL), source)
 	if player.swing > 0:
 		Ink.sweep(c, Vector2(53, -68), Vector2(93, -54), Vector2(138, -93),
 			10 if player.role < 2 else 6, GOLD, CREAM, player.swing)

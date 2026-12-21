@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const IMPACT := 0.78
 const FINISH := 1.80
 const STAGGER := 0.16
@@ -122,7 +123,7 @@ static func draw(canvas: CanvasItem, stage: int, feet: Vector2, facing: int, dir
 	if not BODIES.has(stage):
 		return
 	var body: Array = BODIES[stage]
-	var texture: Texture2D = body[0]
+	var texture: Texture2D = Textures.art(body[0])
 	var source: Rect2 = body[1]
 	var target: Rect2 = body[2]
 	var pivot := Vector2(0, target.get_center().y)

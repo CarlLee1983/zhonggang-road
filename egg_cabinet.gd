@@ -1,9 +1,13 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Records = preload("res://egg_records.gd")
-const EMPTY := preload("res://assets/fengchia/empty.png")
-const KING := preload("res://assets/fengchia/300.png")
-const CROWN := preload("res://assets/fengchia/480.png")
+static var EMPTY: Texture2D:
+	get: return Textures.art("res://assets/fengchia/empty.png")
+static var KING: Texture2D:
+	get: return Textures.art("res://assets/fengchia/300.png")
+static var CROWN: Texture2D:
+	get: return Textures.art("res://assets/fengchia/480.png")
 const SCREEN := Rect2(0, 0, 1280, 720)
 const SHELVES := [Rect2(170, 456, 200, 120), Rect2(405, 415, 198, 161),
 	Rect2(633, 391, 200, 185), Rect2(875, 395, 224, 181), Rect2(460, 107, 360, 277)]

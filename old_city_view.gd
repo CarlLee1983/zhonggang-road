@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const HumanFx = preload("res://mob_human_fx.gd")
@@ -15,13 +16,13 @@ const SHEETS := {
 	"pom": SeventhView.SHEETS[1],
 	"queen": NightView.SHEETS[0],
 	"mannequin": NightView.SHEETS[0],
-	"commuter": preload("res://assets/characters/commuter.png"),
-	"tourist": preload("res://assets/characters/tourist.png"),
-	"dancer": preload("res://assets/characters/dancer.png"),
-	"chef": preload("res://assets/characters/chef.png"),
-	"ghost": preload("res://assets/characters/ghost.png"),
-	"midnight": preload("res://assets/characters/midnight.png"),
-	"general": preload("res://assets/characters/general.png"),
+	"commuter": "res://assets/characters/commuter.png",
+	"tourist": "res://assets/characters/tourist.png",
+	"dancer": "res://assets/characters/dancer.png",
+	"chef": "res://assets/characters/chef.png",
+	"ghost": "res://assets/characters/ghost.png",
+	"midnight": "res://assets/characters/midnight.png",
+	"general": "res://assets/characters/general.png",
 }
 # Right-facing highlights from frame zero through contact, relative to the soles.
 const CONTACT := {
@@ -38,7 +39,7 @@ const Cels = preload("res://station_cels.gd")
 # The briefcase and backpack shift the silhouette. Anchor each cel at the belt line's x.
 const FALLS := {
 	"commuter": {
-		"sheet": preload("res://assets/characters/commuter_fall.png"),
+		"sheet": "res://assets/characters/commuter_fall.png",
 		"frames": [
 			Rect2i(142, 74, 274, 372), Rect2i(602, 74, 324, 366), Rect2i(1097, 60, 355, 336),
 			Rect2i(68, 596, 364, 315), Rect2i(536, 613, 418, 295), Rect2i(1070, 613, 375, 327),
@@ -47,7 +48,7 @@ const FALLS := {
 		"hips": [148, 163, 185, 197, 220, 208, 220, 231, 242],
 	},
 	"tourist": {
-		"sheet": preload("res://assets/characters/tourist_fall.png"),
+		"sheet": "res://assets/characters/tourist_fall.png",
 		"frames": [
 			Rect2i(126, 94, 251, 356), Rect2i(598, 85, 298, 365), Rect2i(1096, 85, 355, 324),
 			Rect2i(80, 613, 333, 278), Rect2i(546, 641, 412, 266), Rect2i(1073, 663, 379, 265),
@@ -64,7 +65,7 @@ static func prepare_falls() -> void:
 	if not _falls.is_empty() or DisplayServer.get_name() == "headless":
 		return
 	for id in FALLS:
-		_falls[id] = Cels._cutout(FALLS[id].sheet, FALLS[id].frames)
+		_falls[id] = Cels._cutout(load(FALLS[id].sheet), FALLS[id].frames)
 
 
 static func entry_feet(feet: Vector2, foe: Combat.Fighter) -> Vector2:
@@ -212,7 +213,7 @@ static func _body(canvas: CanvasItem, feet: Vector2, facing: int, id: String, fr
 		angle := 0.0, tint := Color.WHITE) -> void:
 	var source := Rect2(Vector2(frame % 4, floori(frame / 4.0)) * CELL, CELL)
 	canvas.draw_set_transform(feet.round(), angle, Vector2(facing, 1))
-	canvas.draw_texture_rect_region(SHEETS[id], Rect2(Vector2(-128, -208), CELL), source, tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[id]), Rect2(Vector2(-128, -208), CELL), source, tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

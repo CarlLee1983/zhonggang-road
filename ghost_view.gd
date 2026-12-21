@@ -1,27 +1,30 @@
 extends RefCounted
 
-const SEA = preload("res://assets/ghost-ship/sea.png")
-const END = preload("res://assets/ghost-ship/end.png")
+const Textures = preload("res://district_textures.gd")
+static var SEA: Texture2D:
+	get: return Textures.art("res://assets/ghost-ship/sea.png")
+static var END: Texture2D:
+	get: return Textures.art("res://assets/ghost-ship/end.png")
 const SCREEN := Rect2(0, 0, 1280, 720)
 const RIGHT := ["hero-run", "hero-actions", "museum_boss", "city_family", "black_swan",
 	"tunghai_cow", "plaza_dancer", "port_extras"]
 const SHEETS := {
-	"city_family": preload("res://assets/characters/city_family.png"),
-	"port_titan": preload("res://assets/bosses/port_titan.png"),
-	"port_passenger": preload("res://assets/characters/port_passenger.png"),
-	"port_extras": preload("res://assets/props/port_extras.png"),
-	"black_swan": preload("res://assets/bosses/black_swan.png"),
-	"traffic_beast": preload("res://assets/bosses/traffic_beast.png"),
-	"tunghai_cow": preload("res://assets/bosses/tunghai_cow.png"),
-	"tunghai_clues": preload("res://assets/props/tunghai_clues.png"),
-	"dadu_wind": preload("res://assets/bosses/dadu_wind.png"),
-	"wuqi_aunt": preload("res://assets/bosses/wuqi_aunt.png"),
-	"museum_boss": preload("res://assets/bosses/museum_boss.png"),
-	"plaza_dancer": preload("res://assets/characters/plaza_dancer.png"),
-	"hero-run": preload("res://assets/hero-run.png"),
-	"hero-actions": preload("res://assets/hero-actions.png"),
-	"captain": preload("res://assets/ghost-ship/captain.png"),
-	"wrath": preload("res://assets/ghost-ship/wrath.png"),
+	"city_family": "res://assets/characters/city_family.png",
+	"port_titan": "res://assets/bosses/port_titan.png",
+	"port_passenger": "res://assets/characters/port_passenger.png",
+	"port_extras": "res://assets/props/port_extras.png",
+	"black_swan": "res://assets/bosses/black_swan.png",
+	"traffic_beast": "res://assets/bosses/traffic_beast.png",
+	"tunghai_cow": "res://assets/bosses/tunghai_cow.png",
+	"tunghai_clues": "res://assets/props/tunghai_clues.png",
+	"dadu_wind": "res://assets/bosses/dadu_wind.png",
+	"wuqi_aunt": "res://assets/bosses/wuqi_aunt.png",
+	"museum_boss": "res://assets/bosses/museum_boss.png",
+	"plaza_dancer": "res://assets/characters/plaza_dancer.png",
+	"hero-run": "res://assets/hero-run.png",
+	"hero-actions": "res://assets/hero-actions.png",
+	"captain": "res://assets/ghost-ship/captain.png",
+	"wrath": "res://assets/ghost-ship/wrath.png",
 }
 
 # Keep the preview's crops and foot offsets where they differ from earlier chapters.
@@ -128,7 +131,7 @@ static func draw(canvas, key: String, frame: int, feet: Vector2, facing: int = -
 	var zoom := 1.17 if key == "plaza_dancer" else 1.0
 	var direction := facing if key in RIGHT else -facing
 	canvas.draw_set_transform(feet.round(), 0.0, Vector2(direction, 1) * zoom)
-	canvas.draw_texture_rect_region(SHEETS[key], dest, src, Color(1, 1, 1, opacity))
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[key]), dest, src, Color(1, 1, 1, opacity))
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

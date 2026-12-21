@@ -1,7 +1,9 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const OPTIONS := ["逢甲射氣球", "重看教學", "獎品收藏"]
-const NOTICE = preload("res://assets/fengchia/empty.png")
+static var NOTICE: Texture2D:
+	get: return Textures.art("res://assets/fengchia/empty.png")
 const NOTICE_REGION := Rect2(504, 4, 666, 116)
 const REVEAL := 2.65
 const SCENE_END := REVEAL + 4.0

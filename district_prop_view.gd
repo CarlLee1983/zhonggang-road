@@ -1,11 +1,15 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Prop = preload("res://district_prop.gd")
 const ThrowFx = preload("res://throw_fx.gd")
-const SHEET = preload("res://assets/props/district_fixtures.png")
-const ROAD = preload("res://assets/props/road.png")
-const BASKET = preload("res://assets/props/port_extras.png")
+static var SHEET: Texture2D:
+	get: return Textures.art("res://assets/props/district_fixtures.png")
+static var ROAD: Texture2D:
+	get: return Textures.art("res://assets/props/road.png")
+static var BASKET: Texture2D:
+	get: return Textures.art("res://assets/props/port_extras.png")
 const WOOD = preload("res://assets/props/station_crates.png")
 const ROW := {"vending": 0, "scooter": 1, "hydrant": 2, "sign": 3, "bin": 4}
 const SHADOW := {"vending": 55, "scooter": 63, "hydrant": 25, "sign": 30, "bin": 47,

@@ -1,11 +1,14 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Race = preload("res://race.gd")
 const Hud = preload("res://race_hud.gd")
 const Scenery = preload("res://race_scenery.gd")
 const MarketWorld = preload("res://market_world.gd")
-const RIDERS := preload("res://assets/race/riders.png")
-const SKY := preload("res://assets/race/sky.png")
+static var RIDERS: Texture2D:
+	get: return Textures.art(MarketWorld.RIDERS)
+static var SKY: Texture2D:
+	get: return Textures.art("res://assets/race/sky.png")
 
 const HALF := 6.4
 const HORIZON := 197.0
@@ -42,6 +45,14 @@ func _init() -> void:
 
 func attach(canvas: Node2D) -> void:
 	_market.attach(canvas)
+	for rider in _market.riders:
+		rider.texture = RIDERS
+
+
+func release_riders() -> void:
+	# The market viewport survives between races.
+	for rider in _market.riders:
+		rider.texture = null
 
 
 func draw(canvas: Node2D, font: Font, race: Race, paused: bool, album: bool, reduced: bool, shake_enabled := true) -> void:

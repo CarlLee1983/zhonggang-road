@@ -4,12 +4,13 @@ const KIOSK := 0
 const GHOST := 1
 const COW := 2
 const PROPS := 3
-const BRIDGE := preload("res://assets/ghost-bridge.png")
+static var BRIDGE: Texture2D:
+	get: return Textures.art("res://assets/ghost-bridge.png")
 const SHEETS := [
-	preload("res://assets/characters/registration_kiosk.png"),
-	preload("res://assets/characters/bridge_ghost.png"),
-	preload("res://assets/bosses/tunghai_cow.png"),
-	preload("res://assets/props/tunghai_clues.png"),
+	"res://assets/characters/registration_kiosk.png",
+	"res://assets/characters/bridge_ghost.png",
+	"res://assets/bosses/tunghai_cow.png",
+	"res://assets/props/tunghai_clues.png",
 ]
 const FRAMES := [
 	[ # kiosk
@@ -58,12 +59,13 @@ const FRAMES := [
 	],
 ]
 
+const Textures = preload("res://district_textures.gd")
 
 static func draw(canvas: CanvasItem, sheet: int, frame: int, pos: Vector2, facing: int,
 		tint := Color.WHITE, scale := 1.0) -> void:
 	var cel: Array = FRAMES[sheet][frame]
 	canvas.draw_set_transform(pos.round(), 0.0, Vector2(facing * scale, scale))
-	canvas.draw_texture_rect_region(SHEETS[sheet], cel[1], cel[0], tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[sheet]), cel[1], cel[0], tint)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

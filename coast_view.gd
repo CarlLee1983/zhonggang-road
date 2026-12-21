@@ -1,13 +1,14 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const GUARDIAN := 0
 const AUNT := 1
 const EXTRAS := 2
-const NIGHT := preload("res://assets/providence-night.png")
+const NIGHT := "res://assets/providence-night.png"
 const SHEETS := [
-	preload("res://assets/characters/library_guardian.png"),
-	preload("res://assets/bosses/wuqi_aunt.png"),
-	preload("res://assets/props/coast.png"),
+	"res://assets/characters/library_guardian.png",
+	"res://assets/bosses/wuqi_aunt.png",
+	"res://assets/props/coast.png",
 ]
 const FRAMES := [
 	[ # guardian
@@ -52,5 +53,5 @@ static func draw(canvas: CanvasItem, sheet: int, frame: int, pos: Vector2, facin
 	if (sheet == GUARDIAN and frame == 5) or (sheet == EXTRAS and frame in [3, 4, 5]):
 		facing = -facing
 	canvas.draw_set_transform(pos.round(), 0.0, Vector2(-facing * scale, scale))
-	canvas.draw_texture_rect_region(SHEETS[sheet], cel[1], cel[0], tint)
+	canvas.draw_texture_rect_region(Textures.art(SHEETS[sheet]), cel[1], cel[0], tint)
 	canvas.draw_set_transform(Vector2.ZERO)
