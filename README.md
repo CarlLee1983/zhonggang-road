@@ -1,6 +1,6 @@
 # 中港直直挵
 
-[在瀏覽器遊玩](https://carllee1983.github.io/zhonggang-road/) · [官方網站](https://zhonggang.gravito.dev/) · [讀台中](https://zhonggang.gravito.dev/taichung)
+[在瀏覽器遊玩](https://zhonggang.gravito.dev/play/) · [官方網站](https://zhonggang.gravito.dev/) · [讀台中](https://zhonggang.gravito.dev/taichung)
 
 網頁版支援手機橫向觸控與電腦鍵盤。請等候遊戲畫面出現。
 
@@ -479,11 +479,21 @@ godot --mute-audio --disable-vsync --script tests/baseball_visual_test.gd
 
 ## 官方網站
 
-[官網](https://zhonggang.gravito.dev/)和 [GitHub Pages 備用入口](https://carllee1983.github.io/zhonggang-road/site/)共用 `main` 的 `web/site/`。兩個「開始遊戲」都連回原本的遊戲網址，讓同一瀏覽器的玩家可以沿用存檔。
+[官網](https://zhonggang.gravito.dev/)與[遊戲](https://zhonggang.gravito.dev/play/)共用網域。瀏覽器依來源分開保存進度。曾用舊網址遊玩的玩家請從原書籤或瀏覽紀錄開啟舊入口續玩，兩邊的進度不會自動同步。
 
-先把 `web/site/` 的靜態檔同步到 `gh-pages` 的 `site/`，略過 Cloudflare 專用的 `_redirects`。確認實機影片可以拖曳後，再將同一提交的 `web/site/`（含 `_redirects`）直接上傳到 Cloudflare Pages 的 `zhonggang-road` 專案根目錄。自訂網域 `zhonggang.gravito.dev` 使用開啟代理的 CNAME 指向 `zhonggang-road.pages.dev`。
+Cloudflare Pages 專案 `zhonggang-road` 以 `web/site/` 提供官網。部署時將 `web/cloudflare/` 的 Worker 和路由放在發布目錄根部，僅代理遊戲及預告片。遊戲包與 WASM 超過 Pages 靜態單檔限制，影片需要支援分段讀取才能拖曳。不要用外部轉址，也不要把 Worker 檔案同步到公開的 `gh-pages` 分支。
 
-[Cloudflare Pages 會對分段請求回傳整個檔案](https://developers.cloudflare.com/pages/configuration/serving-pages/)，實測 Chrome 無法拖曳影片。因此只將 `/media/trailer.mp4` 暫時轉址到支援分段讀取的 GitHub Pages 同一支影片。更新遊戲時保留 `site/`，更新官網時保留遊戲首頁與所有分片。分別檢查兩站的海報、八章、文化文章、影音與遊戲入口。
+先同步 `web/site/` 到 `gh-pages` 的 `site/`，只更新有變動的檔案。保留遊戲根目錄、既有分片及舊版存檔入口。更新遊戲時沿用下節的匯出流程，若增加遊戲檔案種類，同步調整 Worker 的允許清單。確認來源站已發布正確版本，再從乾淨的 main 建立官網部署目錄。
+
+```sh
+pnpm node --test tests/web_pack.test.mjs tests/web_domain.test.mjs
+out=$(mktemp -d)
+cp -R web/site/. "$out/"
+cp web/cloudflare/_worker.js web/cloudflare/_routes.json "$out/"
+pnpm dlx --allow-build=esbuild --allow-build=workerd wrangler@4.176.0 pages deploy "$out" --project-name zhonggang-road --branch main --commit-hash "$(git rev-parse HEAD)"
+```
+
+發布後檢查首頁兩個遊戲按鈕、海報、八章、文化文章、影片拖曳、遊戲啟動及重新載入。確認所有遊戲和影音請求都在官網網域內，影片分段回應為 206。若需回復，從 Cloudflare Pages 選取上一次成功部署，並核對該版與來源站檔案相容。
 
 ## GitHub Pages
 

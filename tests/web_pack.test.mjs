@@ -77,3 +77,13 @@ test('split export still starts without ArrayBuffer.transfer', async t => {
   assert.equal(result.bytesAtStart, 8);
   assert.equal(Buffer.from(result.pack.copy).toString(), 'abcdefgh');
 });
+
+test('public game links and share metadata stay on the official domain', () => {
+  const play = 'https://zhonggang.gravito.dev/play/';
+  const site = readFileSync('web/site/index.html', 'utf8');
+  assert.equal(site.split(`href="${play}"`).length - 1, 2);
+  assert.ok(html.includes(`rel="canonical" href="${play}"`));
+  assert.ok(html.includes(`property="og:url" content="${play}"`));
+  assert.equal(html.split(`content="${play}og-image.png"`).length - 1, 2);
+  assert.doesNotMatch(site + html, /github\.io/i);
+});
