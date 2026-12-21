@@ -76,12 +76,39 @@ func _initialize() -> void:
 		_expect(score.get_sync_stream_volume(Sound.SCORE_PULSE) < -40, stop + " cleared")
 	_test_finales(sound, street)
 	_test_district_foley(sound)
+	_test_hero_feedback(sound)
 	main.queue_free()
 	await process_frame
 	OS.delay_msec(120)
 	await process_frame
 	print("Station audio: %d failures" % failures)
 	quit(int(failures > 0))
+
+
+func _test_hero_feedback(sound: Sound) -> void:
+	sound.set_scene(1, "station", true)
+	for id: String in ["hurt", "guard_chip", "continue", "power_up"]:
+		sound.cue(id)
+		var player := sound.get_node_or_null(id) as AudioStreamPlayer
+		_expect(player != null and player.playing and player.bus == &"Combat", id + " uses combat volume")
+		if player == null:
+			continue
+		var clip := player.stream as AudioStreamWAV
+		_expect(clip != null and clip.loop_mode == AudioStreamWAV.LOOP_DISABLED, id + " plays once")
+		if id == "hurt":
+			_expect(player.volume_db >= sound.get_node("punch").volume_db
+				and player.stream.get_length() >= 0.18 and player.stream.get_length() <= 0.24,
+				"direct damage has a brief, prominent impact")
+		elif id == "guard_chip":
+			_expect(player.volume_db < sound.get_node("hurt").volume_db and player.stream.get_length() < 0.15,
+				"guard chip is shorter and quieter than direct damage")
+		else:
+			_expect(player.volume_db > sound.get_node("punch_ready").volume_db and player.stream.get_length() < 0.4,
+				id + " stands out above a charged punch without lingering")
+		sound.set_quiet(true)
+		sound.cue(id)
+		_expect(not player.playing, id + " respects mute")
+		sound.set_quiet(false)
 
 
 func _test_finales(sound: Sound, street: AudioStreamPlayer) -> void:

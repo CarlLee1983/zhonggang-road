@@ -194,7 +194,7 @@ static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter
 		silhouette: Silhouette = null, charge := 0.0, trail := Vector2.ZERO,
 		punch_lead := 0.0, dash_facing := 0, dashing := false,
 		dash_path: PackedVector2Array = PackedVector2Array(), jump_ticks: int = 7,
-		special_light := Color.WHITE) -> void:
+		special_light := Color.WHITE, special_rim := Color.TRANSPARENT) -> void:
 	var frame := GUARD
 	var facing := fighter.facing
 	var spin_tick := -1
@@ -338,16 +338,21 @@ static func draw_hero(canvas: CanvasItem, feet: Vector2, fighter: Combat.Fighter
 			canvas.draw_set_transform_matrix(ghost)
 			_draw_frame(canvas, frame, Color(Color("8cfff0"), fade * (0.44 - i * 0.10)))
 		canvas.draw_set_transform(Vector2.ZERO)
+	var rim_color := special_rim
+	var rim_width := 3.0
 	if charge >= 0.2:
 		var energy := Color("ffce38") if charge >= 1.0 else Color("36edff")
 		var pulse := (0.5 + 0.5 * sin(elapsed * 17.0)) * charge
 		_gather(canvas, origin - Vector2(0, 83), elapsed, charge, energy)
+		rim_color = Color(energy * 4.0, 0.45 * charge)
+		rim_width = 2.0 + roundf(3.0 * pulse)
+		tint = tint.lerp(Color(energy * 2.0, 1.0), 0.48 * pulse)
+	if rim_color.a > 0.0:
 		for direction in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 			var rim := placement
-			rim.origin += direction * (2.0 + roundf(3.0 * pulse))
+			rim.origin += direction * rim_width
 			canvas.draw_set_transform_matrix(rim)
-			_draw_frame(canvas, frame, Color(energy * 4.0, 0.45 * charge))
-		tint = tint.lerp(Color(energy * 2.0, 1.0), 0.48 * pulse)
+			_draw_frame(canvas, frame, rim_color)
 	canvas.draw_set_transform_matrix(placement)
 	if frame >= SPIN_KICK_FIRST and spin_tick >= 4 and spin_tick < 11:
 		var power := 1.0 - smoothstep(6.0, 11.0, spin_tick)

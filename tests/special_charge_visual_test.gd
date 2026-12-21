@@ -39,8 +39,19 @@ func _run() -> void:
 
 	game.energy = Combat.ENERGY_BAR
 	_press_i(true)
-	_advance(66)
+	_advance(5)
+	var bar := Vector2i(game.hero.pos.round()) + Vector2i(12, -173)
+	if (await _frame()).get_pixelv(bar).to_rgba32() == scene.MINT.to_rgba32():
+		failures += 1
+		printerr("A quick tap must not flash the charge badge")
+	_advance(1)
+	if (await _frame()).get_pixelv(bar).to_rgba32() != scene.MINT.to_rgba32():
+		failures += 1
+		printerr("The first tier must be legible after 0.10 seconds")
+	_advance(60)
 	await _check_charge(1)
+	game.energy = Combat.TEAM_COST
+	await _check_charge(2)
 	game.energy = 0
 	_advance(1)
 	_press_i(false)
@@ -103,9 +114,32 @@ func _check_wave_flash(game: Combat) -> void:
 		printerr("Expected the jab to clear wave one and freeze the power timer")
 	game.power_time = 0.0
 	var plain := await _frame()
-	if between.get_region(HERO_AREA).get_data() != plain.get_region(HERO_AREA).get_data():
+	_check_aura(between, plain)
+
+
+func _cyan_pixels(frame: Image, base: Image, rect: Rect2i) -> int:
+	var cyan := 0
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			var color := frame.get_pixel(x, y)
+			if color.g8 > 170 and color.b8 > color.r8 + 40 and color.g8 > base.get_pixel(x, y).g8 + 40:
+				cyan += 1
+	return cyan
+
+
+func _flare_pixels(frame: Image, base: Image) -> int:
+	# The opening burst reaches beyond the close currents and their sparks.
+	var feet := Vector2i(scene.game.hero.pos.round()) - Vector2i(roundi(scene.camera_x), 0)
+	return _cyan_pixels(frame, base, Rect2i(feet + Vector2i(92, -220), Vector2i(40, 220))) \
+		+ _cyan_pixels(frame, base, Rect2i(feet - Vector2i(132, 220), Vector2i(40, 220)))
+
+
+func _check_aura(frame: Image, base: Image) -> void:
+	var feet := Vector2i(scene.game.hero.pos.round()) - Vector2i(roundi(scene.camera_x), 0)
+	var close := Rect2i(feet - Vector2i(80, 155), Vector2i(160, 145))
+	if _cyan_pixels(frame, base, close) < 250 or _flare_pixels(frame, base) > 0:
 		failures += 1
-		printerr("The flash must fade between waves even when the power timer stops")
+		printerr("The outward flash must fade while the close aura remains visible")
 
 
 func _check_power(game: Combat) -> void:
@@ -130,17 +164,34 @@ func _check_power(game: Combat) -> void:
 	if flash.get_region(POWER_HUD).get_data() == base.get_region(POWER_HUD).get_data():
 		failures += 1
 		printerr("The first playable boss tick must show the power timer immediately")
-	var cyan := 0
-	for y in range(HERO_AREA.position.y, HERO_AREA.end.y):
-		for x in range(HERO_AREA.position.x, HERO_AREA.end.x):
-			var color := flash.get_pixel(x, y)
-			if color.g8 > 170 and color.b8 > color.r8 + 40 and color.g8 > base.get_pixel(x, y).g8 + 40:
-				cyan += 1
+	var cyan := _cyan_pixels(flash, base, HERO_AREA)
 	print("Power release: %d cyan pixels" % cyan)
 	if cyan < 100:
 		failures += 1
 		printerr("Expected a brief cyan flare around the hero")
-	_advance(358)
+	_advance(6)
+	var burst := await _frame()
+	remaining = game.power_time
+	game.power_time = 0.0
+	var quiet := await _frame()
+	game.power_time = remaining
+	var feet := Vector2i(game.hero.pos.round())
+	if _flare_pixels(burst, quiet) < 10:
+		failures += 1
+		printerr("Release must expand beyond the steady aura")
+	var segments := Rect2i(feet - Vector2i(36, 180), Vector2i(72, 14))
+	var meter := Rect2i(21, 147, 190, 4)
+	if _cyan_pixels(flash, base, segments) < 200 or _cyan_pixels(flash, base, meter) < 400:
+		failures += 1
+		printerr("The first playable tick needs both a hero indicator and full HUD meter")
+	_advance(173)
+	var middle := await _frame()
+	var half := _cyan_pixels(middle, base, meter)
+	var lit := _cyan_pixels(middle, base, segments)
+	if half < 150 or half > 400 or lit < 80 or lit >= 200:
+		failures += 1
+		printerr("Both indicators must shrink as power runs out")
+	_advance(179)
 	var last := await _frame()
 	remaining = game.power_time
 	game.power_time = 0.0
@@ -149,14 +200,19 @@ func _check_power(game: Combat) -> void:
 	if last.get_region(POWER_HUD).get_data() == without_power.get_region(POWER_HUD).get_data():
 		failures += 1
 		printerr("The last boosted tick must still show a timer")
-	if last.get_region(HERO_AREA).get_data() != without_power.get_region(HERO_AREA).get_data():
+	_check_aura(last, without_power)
+	if last.get_region(segments).get_data() == without_power.get_region(segments).get_data() \
+			or _cyan_pixels(last, without_power, segments) > 0:
 		failures += 1
-		printerr("The release flare must fade while the timer is active")
+		printerr("The final second must switch the hero indicator away from cyan")
 	_advance(1)
 	var expired := await _frame()
 	if expired.get_region(POWER_HUD).get_data() != without_power.get_region(POWER_HUD).get_data() or game.power_time != 0.0:
 		failures += 1
 		printerr("The boosted timer must disappear when power expires")
+	if _cyan_pixels(expired, without_power, HERO_AREA) > 0 or scene._shake() != 0.0:
+		failures += 1
+		printerr("Power must expire quietly without a lingering aura")
 
 
 func _check_rise(tier: int) -> void:
@@ -203,6 +259,19 @@ func _check_charge(tier: int) -> void:
 	scene._special_hold = -1.0
 	var idle := await _image()
 	scene._special_hold = held
+	var feet := Vector2i(scene.game.hero.pos.round()) - Vector2i(roundi(scene.camera_x), 0) - HERO_AREA.position
+	var accent: Color = scene.SPECIAL_COLORS[tier - 1]
+	# The three rising bars must be countable even with sound off and colors muted.
+	var lit := 0
+	for i in 3:
+		var p := feet + Vector2i(12 + i * 8, -173)
+		if charged.get_pixel(p.x, p.y).to_rgba32() == accent.to_rgba32():
+			lit += 1
+	if lit != tier:
+		failures += 1
+		printerr("Expected %d lit bars over the hero, found %d" % [tier, lit])
+	# Exclude the badge, head and floor. Both flanks should carry the charge.
+	var flanks := [0, 0]
 	var counts := [0, 0, 0]
 	for y in HERO_AREA.size.y:
 		for x in HERO_AREA.size.x:
@@ -210,13 +279,23 @@ func _check_charge(tier: int) -> void:
 			var base := idle.get_pixel(x, y)
 			if absi(color.r8 - base.r8) + absi(color.g8 - base.g8) + absi(color.b8 - base.b8) < 60:
 				continue
+			var band := 0
 			if color.g8 >= 170 and color.b8 > color.r8 + 40 and color.g8 > color.r8 + 40:
-				counts[0] += 1
+				band = 1
 			elif color.r8 >= 190 and color.r8 > color.b8 + 70:
 				if color.g8 > color.b8 + 60 and color.g8 >= color.r8 - 65:
-					counts[1] += 1
+					band = 2
 				elif color.g8 < color.r8 - 65:
-					counts[2] += 1
+					band = 3
+			if band > 0:
+				counts[band - 1] += 1
+			var dx := absi(x - feet.x)
+			if band == tier and dx >= 43 and dx < 105 and y > feet.y - 150 and y <= feet.y - 24:
+				flanks[int(x > feet.x)] += 1
+	print("Tier %d light on each flank: %s, bars: %d" % [tier, flanks, lit])
+	if flanks.min() < 1000:
+		failures += 1
+		printerr("Expected a continuous tier %d glow on both sides of the body" % tier)
 	print("Tier %d at %.2fs, changed cyan/gold/orange pixels: %s" % [tier, held, counts])
 	if counts[tier - 1] < 100 or counts[tier - 1] != counts.max():
 		failures += 1

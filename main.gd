@@ -53,7 +53,9 @@ const RACE_KEYS := ["west", "east", "north", "south", "punch", "kick", "hop",
 const HeroView = preload("res://hero_view.gd")
 const TeamFx = preload("res://team_fx.gd")
 const BaseballView = preload("res://baseball_view.gd")
-const SHEET = preload("res://assets/fighters.png")
+const HeroFeedback = preload("res://hero_feedback.gd")
+const SHEET = HeroFeedback.SHEET
+const ContinueView = preload("res://continue_view.gd")
 const VOLUME_LABELS := ["主音量", "背景音樂", "戰鬥音效", "環境音效"]
 const INK = Color("151831")
 const GOLD = Color("ffda52")
@@ -88,6 +90,8 @@ var street_reward_time := 0.0
 var _basket_gain := 0
 var _basket_gain_time := 0.0
 var _basket_launch := -1.0
+var _damage: Combat.HeroDamage
+var _damage_age := 0.0
 var font := preload("res://assets/fonts/noto-sans-tc-800-subset.ttf")
 var paused := false
 var quiet := false
@@ -98,6 +102,7 @@ var run_time := 0.0
 var failed_attempt_time := 0.0
 var _attempt_started_at := 0.0
 var ending_time := 0.0
+var defeat_time := 0.0
 var _deck_started_at := 0.0
 var _fallen: Combat.Fighter
 var intro: BossIntro
@@ -428,6 +433,7 @@ func _reset_camera() -> void:
 
 
 func _reset_street_view() -> void:
+	_damage = null
 	_basket_gain_time = 0.0
 	_basket_launch = -1.0
 	station_view.reset()
@@ -437,6 +443,7 @@ func _reset_street_view() -> void:
 func _reset_presentation() -> void:
 	_movie_start = elapsed
 	ending_time = 0.0
+	defeat_time = 0.0
 	_fallen = null
 	_clear_intro()
 	finish = null
@@ -576,8 +583,7 @@ func _play_frame(dt: float) -> void:
 	var boss_retry := game.can_retry_boss()
 	var assisted_retry := (game.can_accept_street_assistance() or game.can_accept_boss_assistance()) \
 		and Input.is_action_just_pressed("interact")
-	var retry := assisted_retry or (Input.is_action_just_pressed("checkpoint") and game.state == "lost"
-		and (boss_retry or game.checkpoint_stage > 0 or game.station != null))
+	var retry := assisted_retry or (Input.is_action_just_pressed("checkpoint") and game.can_retry())
 	var return_to_shop := boss_retry and Input.is_action_just_pressed("return_to_shop")
 	if retry or return_to_shop:
 		if return_to_shop:
@@ -591,6 +597,8 @@ func _play_frame(dt: float) -> void:
 			game.retry_checkpoint(assisted_retry)
 		_reset_presentation()
 		_set_scene_music(true)
+		if not return_to_shop:
+			sound.cue("continue")
 		return
 	var pause_requested := Input.is_action_just_pressed("pause_game")
 	if not shopping or paused:
@@ -685,6 +693,12 @@ func _play_frame(dt: float) -> void:
 		_shop_input()
 		return
 	elapsed += dt
+	if game.state == "lost":
+		defeat_time += dt
+	if _damage != null:
+		_damage_age += dt
+		if _damage_age >= HeroFeedback.DURATION:
+			_damage = null
 	station_view.tick(dt)
 	_throw_fx.tick(dt)
 	street_reward_time = maxf(0.0, street_reward_time - dt)
@@ -866,7 +880,9 @@ func _play_frame(dt: float) -> void:
 	var was_cart := game.cargo_is_cart
 	var was_carrying := game.carrying_parcel
 	game.step(dt, move, punch, kick, jump, camera_x, charged, holding and _punch_hold > 0.0, repeat_kick, controls)
-	if game.hero.pose in ["dodge", "hurt", "knocked_down"] or game.hero.hp < hp or stage != game.stage:
+	# A pickup can restore more HP than the hit removed in this same step.
+	var damage := game.hero_damage
+	if game.hero.pose in ["dodge", "hurt", "knocked_down"] or damage != null or stage != game.stage:
 		_dash_direction = 0
 	var crossed := crossing and game.traffic == null
 	if room != game.ghost_room:
@@ -919,7 +935,7 @@ func _play_frame(dt: float) -> void:
 		buffered.kick = 0.0
 		_kick_blocked = Input.is_action_pressed("kick")
 		sound.cue("perfect_dodge")
-	if game.guard_flash > guard_flash:
+	if game.guard_flash > guard_flash and damage == null:
 		sound.cue("station_dodge" if game.perfect_guard else "museum_impact")
 	if not dodging and game.hero.pose == "dodge":
 		sound.cue("station_whoosh")
@@ -960,6 +976,7 @@ func _play_frame(dt: float) -> void:
 	if (stage != game.stage or crossed or room != game.ghost_room) and game.state == "fight":
 		_attempt_started_at = run_time
 	if previous == "fight" and game.state == "lost":
+		_clear_intro()
 		_basket_gain_time = 0.0
 		failed_attempt_time += run_time - _attempt_started_at
 		run_time = _attempt_started_at
@@ -1061,9 +1078,9 @@ func _play_frame(dt: float) -> void:
 			and not _combo_taps.is_empty() and _combo_taps.back() == "punch":
 		# Takeoff discards the ground combo, but a held J can still start charging.
 		_punch_hold = dt
-	if game.remaining_ground_hits() == 0 or game.hero.hp < hp or stage != game.stage or game.state != "fight":
+	if game.remaining_ground_hits() == 0 or damage != null or stage != game.stage or game.state != "fight":
 		_combo_taps.clear()
-	if game.hero.hp < hp or stage != game.stage or game.state not in ["fight", "clear"]:
+	if damage != null or stage != game.stage or game.state not in ["fight", "clear"]:
 		_punch_hold = 0.0
 	if _special_hold >= 0.0 and (stage != game.stage or not game.can_special()):
 		_special_hold = -1.0
@@ -1130,17 +1147,19 @@ func _play_frame(dt: float) -> void:
 			station_view.puppet_exit(game.street_events.puppet_stop_pos, game.street_events.puppet_broken)
 			if game.street_events.puppet_broken:
 				sound.cue("station_defeat")
-	if game.hero.hp < hp:
-		_kick_landed = false
-		if game.guard_flash <= 0.0:
-			var contact := game.hero.pos + Vector2(game.hero.facing * 38, -92)
-			if room >= 0:
-				contact = Vector2(previous_x, game.hero.pos.y - 88 - game.hero.height)
-			_hit(game.hero, "hurt", dt, contact)
 	if first_step and game.started or stage != game.stage:
 		_set_scene_music()
+	# Switching to the defeat score stops active players, including the final hit.
 	if previous != game.state and game.state == "lost":
 		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
+	if damage != null:
+		_damage = damage
+		_damage_age = 0.0
+		_kick_landed = false
+		if damage.blocked:
+			sound.cue("guard_chip")
+		else:
+			_hit(game.hero, "hurt", dt, damage.contact)
 	if game.state == "dialogue":
 		_photo_exchange = -1.0
 		_reset_combat_input()
@@ -1598,21 +1617,24 @@ func _draw_hero(canvas: CanvasItem, feet: Vector2, silhouette: HeroView.Silhouet
 	var tier := _held_tier()
 	var origin := feet - Vector2(0, roundf(game.hero.height))
 	var light := Color.WHITE
+	var rim := Color.TRANSPARENT
 	if tier > 0:
 		var accent: Color = SPECIAL_COLORS[tier - 1]
-		SpecialChargeFx.behind(canvas, origin, tier, _special_hold, accent)
 		var pulse := 0.24 + tier * 0.05 + 0.07 * sin(_special_hold * 18.0)
 		light = Color(1.0 + accent.r * pulse, 1.0 + accent.g * pulse, 1.0 + accent.b * pulse)
-	elif game.power_time > 0.0 and _power_flash_start >= 0.0:
+		rim = Color(accent * 9.0, (0.4 + pulse) * smoothstep(SpecialChargeFx.HOLD_NOTICE, 0.18, _special_hold))
+	elif game.power_time > 0.0 and game.state == "fight" and game.team_time < 0.0:
 		# The animation clock keeps moving between waves and stops on pause.
-		var age := elapsed - _power_flash_start
+		var age := elapsed - _power_flash_start if _power_flash_start >= 0.0 else 1.0
+		SpecialChargeFx.aura(canvas, origin, elapsed, MINT, age)
+		SpecialChargeFx.countdown(canvas, origin, game.power_time, MINT)
 		SpecialChargeFx.power(canvas, origin, age, MINT)
 		var pulse := 0.42 * (1.0 - smoothstep(0.0, 0.23, age))
 		light = Color(1.0, 1.0 + pulse, 1.0 + pulse)
 	if game.hero.dash_jump_direction != 0 and _jump_trail.size() > 2:
 		HeroView.draw_jump_trail(canvas, origin, game.hero.dash_jump_direction, _jump_trail)
 	HeroView.draw_hero(canvas, feet, game.hero, elapsed, silhouette, _punch_hold / CHARGE_TIME,
-		trail, punch_lead, facing, game.dashing, _dash_path, _jump_ticks, light)
+		trail, punch_lead, facing, game.dashing, _dash_path, _jump_ticks, light, rim)
 	if tier > 0:
 		SpecialChargeFx.front(canvas, origin, tier, _special_hold, SPECIAL_COLORS[tier - 1])
 	_draw_punch_power(canvas, feet)
@@ -2000,11 +2022,17 @@ func _draw_game() -> void:
 	if game.super_kind == "ultimate":
 		UltimateFx.backdrop(self, game.super_time, game.hero.facing, game.super_origin - offset,
 			game.hero.pos - offset, game.super_impact_time())
+	# Draw the tall flames behind the whole melee, including enemies one lane up.
+	var tier := _held_tier()
+	var charge_feet := game.hero.pos.round() - offset - Vector2(0, roundf(game.hero.height))
+	if tier > 0:
+		SpecialChargeFx.behind(self, charge_feet, tier, _special_hold, SPECIAL_COLORS[tier - 1])
 	# At one depth, draw the mast, then its box, then the hero.
 	actors.sort_custom(_actor_before)
 	var airborne: HeroView.Silhouette
 	var crowd: HeroView.Silhouette
 	var foreground_markers: Dictionary[Combat.Fighter, Vector2] = {}
+	var windups: Array[Vector2] = []
 	var overlap := _crowd_overlap(actors)
 	for actor in actors:
 		if actor is BaseballView.Player:
@@ -2019,7 +2047,7 @@ func _draw_game() -> void:
 			var tint := Color(1, 1, 1, 0.58) if covers_hero else Color.WHITE
 			ChaomaView.draw(self, feet, -1, actor.actor, 2 if actor.hit else int(actor.moving), tint)
 			if not actor.moving and actor == game.traffic.cars[game.traffic.passed]:
-				_label("!", feet - Vector2(6, 190 if actor.actor == 3 else 155), 38, GOLD)
+				_windup_label(feet - Vector2(6, 190 if actor.actor == 3 else 155), windups, 38)
 			continue
 		if actor is Dictionary:
 			if actor.has("held_guardian"):
@@ -2149,11 +2177,11 @@ func _draw_game() -> void:
 		if crowd != null and crowd.bounds.intersects(Rect2(feet_on_screen - Vector2(90, 260), Vector2(180, 260))):
 			foreground_markers[fighter] = feet_on_screen
 		else:
-			_draw_street_marker(fighter, feet_on_screen)
+			_draw_street_marker(fighter, feet_on_screen, windups)
 	if crowd != null:
 		crowd.draw_over_crowd(self, overlap)
 		for fighter in foreground_markers:
-			_draw_street_marker(fighter, foreground_markers[fighter])
+			_draw_street_marker(fighter, foreground_markers[fighter], windups)
 	if game.station != null and game.station.port_phase != "":
 		station_view.draw_port(self, game.station, offset.x)
 	if game.parcel_direction != 0:
@@ -2199,16 +2227,12 @@ func _draw_game() -> void:
 		elif spark_progress >= 0.0:
 			var point := _strike_spark if _air_punch_hit else spark
 			StrikeInk.hero_hit(self, point - offset, _hit_facing, _hit_kind, spark_progress)
-	elif impact > 0:
-		var center := spark - offset
-		var strength := clampf(impact / 0.18, 0.0, 1.0)
-		var inner_radius := lerpf(49.0, 20.0, strength)
-		var outer_radius := lerpf(56.0, 53.0, strength)
-		var width := lerpf(1.0, 3.0, strength)
-		for i in 9:
-			var ray := Vector2.RIGHT.rotated(i * TAU / 9.0)
-			var color := Color(GOLD if i % 2 else Color.WHITE, sqrt(strength))
-			draw_line(center + ray * inner_radius, center + ray * outer_radius, color, width, true)
+	if tier > 0 and _special_hold >= SpecialChargeFx.HOLD_NOTICE - 1e-9:
+		var center := charge_feet - Vector2(0, 164 if _punch_hold >= 0.12 else 178)
+		SpecialChargeFx.badge(self, font, center, tier, SPECIAL_COLORS[tier - 1], windups)
+	if intro == null and finish == null and game.team_time < 0.0 and game.super_time < 0.0 \
+			and (game.state != "lost" or defeat_time < ContinueView.REVEAL):
+		HeroFeedback.world(self, font, game, offset, elapsed, _damage, _damage_age, boss_hit_direction)
 	var push := game.can_push_cargo()
 	var pickup := game.can_pick_parcel()
 	if push or pickup:
@@ -2445,7 +2469,12 @@ func _center(value: String, baseline: int, size: int, color := Color.WHITE) -> v
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	_label(value, Vector2(roundf(640 - width / 2), baseline), size, color)
 
-func _draw_street_marker(fighter: Combat.Fighter, feet: Vector2) -> void:
+func _windup_label(baseline: Vector2, windups: Array[Vector2], size := 36) -> void:
+	_label("!", baseline, size, GOLD)
+	windups.append(baseline + Vector2(7, -14))
+
+
+func _draw_street_marker(fighter: Combat.Fighter, feet: Vector2, windups: Array[Vector2]) -> void:
 	if fighter.kind >= Station.CART_KIND:
 		var speaker := StationView.PlazaSpeakerView.applies(game.stage, fighter.kind, fighter._style)
 		var night_stall := StationView.NightStallView.applies(game.stage, fighter.kind)
@@ -2462,13 +2491,13 @@ func _draw_street_marker(fighter: Combat.Fighter, feet: Vector2) -> void:
 		if fighter.boost_time > 0.0:
 			_draw_boost(bar)
 		if (speaker or night_stall) and fighter.pose == "warn":
-			_label("!", bar + Vector2(31, -5), 36, GOLD)
+			_windup_label(bar + Vector2(31, -5), windups)
 		elif fighter.pose == "entry":
 			_label("ELITE", bar + Vector2(7, -9), 22, GOLD)
 		return
 	var old_city := StationView.OldCityView.SHEETS.has(fighter.old_city)
 	if StationView.PlazaKingpinView.applies(game.stage, fighter.kind, fighter._style):
-		_draw_kingpin_bar(feet, fighter)
+		_draw_kingpin_bar(feet, fighter, windups)
 		return
 	var bar := feet + Vector2(-38, -201 if old_city else -187)
 	if fighter.old_city == "pom":
@@ -2478,7 +2507,7 @@ func _draw_street_marker(fighter: Combat.Fighter, feet: Vector2) -> void:
 	if fighter.boost_time > 0.0:
 		_draw_boost(bar)
 	if fighter.pose == "warn":
-		_label("!", bar + Vector2(31, -5), 36, GOLD)
+		_windup_label(bar + Vector2(31, -5), windups)
 
 
 func _draw_boost(bar: Vector2) -> void:
@@ -2486,7 +2515,7 @@ func _draw_boost(bar: Vector2) -> void:
 	_label("強化", Vector2(x, bar.y + 12), 18, MINT)
 
 
-func _draw_kingpin_bar(feet: Vector2, foe: Combat.Fighter) -> void:
+func _draw_kingpin_bar(feet: Vector2, foe: Combat.Fighter, windups: Array[Vector2]) -> void:
 	var origin := feet.round() - Vector2(80, 198)
 	origin.x = clampf(origin.x, 8, 1112)
 	draw_rect(Rect2(origin, Vector2(160, 13)), INK)
@@ -2494,7 +2523,7 @@ func _draw_kingpin_bar(feet: Vector2, foe: Combat.Fighter) -> void:
 	draw_rect(Rect2(origin + Vector2(2, 2), Vector2(156.0 * foe.hp / foe.max_hp, 9)), GOLD)
 	_label("第一廣場扛霸子", origin + Vector2(3, -6), 22, GOLD)
 	if foe.pose == "warn":
-		_label("!", origin + Vector2(73, -34), 36, GOLD)
+		_windup_label(origin + Vector2(73, -34), windups)
 
 
 const POWER_PERCENT := roundi((Combat.POWER_SCALE - 1.0) * 100)
@@ -2680,20 +2709,17 @@ func _boss_lane_hint() -> String:
 
 
 func _hud() -> void:
-	draw_rect(Rect2(21, 20, 74, 74), INK)
-	draw_rect(Rect2(25, 24, 66, 66), MINT)
-	draw_texture_rect_region(SHEET, Rect2(25, 24, 66, 66), Rect2(87, 7, 181, 181))
-	_label("阿豪", Vector2(108, 49), 26)
-	if game.attack_bonus > 0:
-		_label("攻擊 +%d" % game.attack_bonus, Vector2(172, 48), 17, MINT)
-	_label("$ %d" % game.cash, Vector2(261, 49), 24, GOLD)
-	draw_rect(Rect2(106, 60, 242, 26), INK)
-	for i in 10:
-		var x := 111 + 23 * i
-		draw_rect(Rect2(x, 65, 21, 16), Color("53364c"))
-		var fill := clampf(game.hero.hp * 10.0 / game.hero.max_hp - i, 0, 1)
-		draw_rect(Rect2(x, 65, fill * 21, 16), Color("ff473b"))
-		draw_rect(Rect2(x, 65, fill * 21, 4), Color("ffa376"))
+	if game.state == "lost":
+		if menu.page != "":
+			return
+		if paused:
+			_overlay(Route.STOPS[game.stage])
+		elif defeat_time < ContinueView.REVEAL:
+			HeroFeedback.vitals(self, font, game, elapsed, _damage, _damage_age)
+		else:
+			ContinueView.draw(self, game, defeat_time, SHIP_ROOMS)
+		return
+	HeroFeedback.vitals(self, font, game, elapsed, _damage, _damage_age)
 	var stop: Dictionary = Route.STOPS[game.stage]
 	if game.ghost_room >= 0:
 		_right("9-%d  %s" % [game.ghost_room + 1, SHIP_ROOMS[game.ghost_room]], 1251, 50, 30)
@@ -2708,11 +2734,17 @@ func _hud() -> void:
 		_label("+%d HP" % _basket_gain, Vector2(108, 202), 22, MINT)
 	if game.started and game.state in ["fight", "clear"]:
 		_draw_rating()
-	if game.power_time > 0.0:
-		var seconds := maxi(1, ceili(game.power_time - 1e-9))
-		draw_rect(Rect2(21, 122, 327, 28), Color("10152bf2"))
-		draw_rect(Rect2(21, 122, 4, 28), MINT)
-		_label("爆氣 攻擊 +%d%%  %d 秒" % [POWER_PERCENT, seconds], Vector2(31, 143), 18, MINT)
+	if game.power_time > 0.0 and game.state == "fight":
+		var seconds := SpecialChargeFx.power_seconds(game.power_time)
+		var accent := Color.WHITE if seconds == 1 else MINT
+		var width := 190 if game.noodle_time > 0.0 else 327
+		draw_rect(Rect2(21, 122, 327, 29), INK)
+		draw_rect(Rect2(21, 122, 43, 29), accent)
+		draw_string(font, Vector2(25, 145), str(seconds), HORIZONTAL_ALIGNMENT_LEFT, -1, 28, INK)
+		draw_string(font, Vector2(44, 143), "秒", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, INK)
+		_label("爆氣 攻擊 +%d%%" % POWER_PERCENT, Vector2(70, 142), 18, MINT)
+		draw_rect(Rect2(21, 147, width, 4), Color("31516a"))
+		draw_rect(Rect2(21, 147, width * game.power_time / Combat.POWER_DURATION, 4), accent)
 		if game.noodle_time > 0.0:
 			_right("炒麵 +%d  %d 秒" % [Combat.NOODLE_BONUS, ceili(game.noodle_time)], 340, 143, 18, GOLD)
 	elif game.noodle_time > 0.0:
@@ -2803,7 +2835,7 @@ func _hud() -> void:
 		draw_rect(Rect2(314, 697, 652 * game.grab_remaining / Combat.GRAB_TIME, 5), accent)
 	elif game.dodge_counter_time > 0.0:
 		var center := clampf(game.hero.pos.x - roundf(camera_x), 110, 1170)
-		var y := game.hero.pos.y - 245
+		var y := HeroFeedback.above_heart(game, game.hero.pos.y - 245, 22)
 		var left := center - 85
 		draw_rect(Rect2(left - 4, y - 28, 178, 43), Color("11142bea"))
 		_label("完美閃避", Vector2(left + 3, y - 2), 21, MINT)
@@ -2820,7 +2852,8 @@ func _hud() -> void:
 			var start := point + Vector2(side * 48, 0) + ray * (5 + 32 * age)
 			draw_line(start, start + ray * (22 - 17 * age), Color(accent, 1.0 - age), 3)
 		if game.perfect_guard or game.counter_time > 0.0:
-			_label("完美防禦", Vector2(clampf(point.x - 45, 12, 1168), point.y - 127 - age * 14), 23, GOLD)
+			var y := HeroFeedback.above_heart(game, point.y - 127, 12)
+			_label("完美防禦", Vector2(clampf(point.x - 45, 12, 1168), y - age * 14), 23, GOLD)
 	elif game.hero.pose == "guard":
 		_center("按住 Shift 防禦      放開後按 AA / DD 左右衝刺", 696, 20, MINT)
 	elif game.station == null and game.state in ["clear", "rest"] and not shopping:
@@ -2852,7 +2885,7 @@ func _hud() -> void:
 		_center(line, top + 30, 22)
 	if shopping and not paused:
 		_draw_shop()
-	if paused or game.state == "lost":
+	if paused:
 		_overlay(stop)
 	elif game.state == "won":
 		EndingView.fade_out_battle(self, ending_time)
@@ -3160,34 +3193,14 @@ func _draw_route(stop: Dictionary) -> void:
 
 func _overlay(stop: Dictionary) -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color("090c23c8"))
-	if paused:
-		_center("中港直直挵", 203 if game.ghost_room >= 0 else 117, 54, GOLD)
-		if game.ghost_room >= 0:
-			_center("第 9 章    有去無回     /     " + SHIP_ROOMS[game.ghost_room], 263, 28)
-			_center("  →  ".join(SHIP_ROOMS), 345, 23, MINT)
-		else:
-			_draw_route(stop)
-		_draw_volume_menu()
-		_center("P  繼續      M  %s      R  從車站重玩" % ("解除靜音" if quiet else "靜音"), 635, 22, MINT)
+	_center("中港直直挵", 203 if game.ghost_room >= 0 else 117, 54, GOLD)
+	if game.ghost_room >= 0:
+		_center("第 9 章    有去無回     /     " + SHIP_ROOMS[game.ghost_room], 263, 28)
+		_center("  →  ".join(SHIP_ROOMS), 345, 23, MINT)
 	else:
-		_center("再來一場！", 346, 56, GOLD)
-		var hint := "R  從車站開始"
-		if game.can_retry_boss():
-			var back: String = "甲板" if game.ghost_room >= 0 else Route.STOPS[game.checkpoint_stage].name + "補給"
-			_center("C  立即再戰     B  返回%s     R  從車站開始" % back, 408, 26)
-			if game.can_accept_boss_assistance():
-				_center("E  接受援助   /   滿血再戰、本場減傷 15%", 461, 23, MINT)
-			return
-		if game.station != null:
-			var retry_label := "C  援助重試" if game.station.assisted else "C  重試本站"
-			if game.station.segment_wave > 0 and not game.station.assisted:
-				retry_label = "C  從第 %d 波重試" % (game.station.segment_wave + 1)
-			hint = retry_label + "     " + hint
-		elif game.checkpoint_stage > 0:
-			hint = "C  回%s重新補給     " % Route.STOPS[game.checkpoint_stage].name + hint
-		_center(hint, 408, 26)
-		if game.can_accept_street_assistance():
-			_center("E  接受援助   /   滿血重試、本站減傷 15%", 461, 23, MINT)
+		_draw_route(stop)
+	_draw_volume_menu()
+	_center("P  繼續      M  %s      R  從車站重玩" % ("解除靜音" if quiet else "靜音"), 635, 22, MINT)
 
 
 func _draw_volume_menu() -> void:

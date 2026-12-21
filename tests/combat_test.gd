@@ -22,6 +22,7 @@ func _initialize() -> void:
 			quit(1)
 			return
 	var tests: Array[Callable] = [
+		_test_hero_damage, _test_hero_damage_defense, _test_hero_damage_loss,
 		_test_station_first_wave, _test_noodle_alley, _test_arena_edges, _test_rear_at_left_edge, _test_front_at_right_edge,
 		_test_staggered_wave, _test_arrival_capacity, _test_riposte_waits_for_crates,
 		_test_station_exploration, _test_station_retry_health,
@@ -37,6 +38,75 @@ func _initialize() -> void:
 			_expect(false, "%s completed" % test.get_method())
 	print("Combat: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+func _test_hero_damage() -> bool:
+	for direction in [-1, 1]:
+		var game := Combat.new()
+		_enter_station_wave(game)
+		var origin := game.hero.pos
+		game.hero.hp = 50
+		game.supply_damage_scale = 0.8
+		game.noodle_alley = origin
+		game.station.projectiles.append({"pos": origin, "direction": direction, "remaining": 100.0})
+		game.step(FRAME, Vector2.ZERO, false, false, false)
+		var hit := game.hero_damage
+		_expect(game.hero.hp == 62 and game.hero.pos.x != origin.x, "box damage precedes the noodle heal")
+		_expect(hit != null and hit.hp_before == 50 and hit.hp_after == 42 and not hit.blocked
+			and hit.direction == direction and hit.contact == origin - Vector2(0, 88),
+			"record mitigated loss and contact before knockback and same-step healing")
+	return true
+
+
+func _test_hero_damage_defense() -> bool:
+	for defense in ["block", "break", "perfect", "dodge", "invulnerable"]:
+		var game := Combat.new()
+		_enter_station_wave(game)
+		var controls := Combat.Controls.new()
+		controls.guard_held = defense in ["block", "break", "perfect"]
+		controls.guard_pressed = defense == "perfect"
+		if defense == "invulnerable":
+			game.hero.invuln = 0.5
+		if defense == "dodge":
+			controls.dash_direction = -1
+		game.station.projectiles.append({"pos": game.hero.pos, "direction": -1,
+			"remaining": 100.0, "quake": defense == "break"})
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		var hit := game.hero_damage
+		_expect(game.station.projectiles.is_empty(), "%s encounters the projectile" % defense)
+		match defense:
+			"block":
+				_expect(game.hero.pose == "guard" and hit != null and hit.blocked
+					and hit.hp_before == 100 and hit.hp_after == 95, "a standing block records chip damage")
+				game.step(FRAME, Vector2.ZERO, false, false, false)
+				_expect(game.hero_damage == null, "the next step clears chip damage")
+			"break":
+				_expect(game.hero.pose == "knocked_down" and hit != null and not hit.blocked
+					and hit.hp_after == 84, "a quake breaks guard and deals full damage")
+			_:
+				_expect(game.hero.hp == 100 and hit == null, "%s records no damage" % defense)
+	return true
+
+
+func _test_hero_damage_loss() -> bool:
+	for guarded in [false, true]:
+		var game := Combat.new()
+		_enter_station_wave(game)
+		game.hero.hp = 3
+		var controls := Combat.Controls.new()
+		controls.guard_held = guarded
+		game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
+		game.step(FRAME, Vector2.ZERO, false, false, false, -1, false, false, false, controls)
+		var hit := game.hero_damage
+		_expect(game.state == "lost" and game.deaths == 1 and hit != null and hit.blocked == guarded
+			and hit.hp_before == 3 and hit.hp_after == 0, "lethal loss retains block status and clamps HP")
+		if guarded:
+			game.step(FRAME, Vector2.ZERO, false, false, false)
+			_expect(game.hero_damage == null, "stepping while lost clears the lethal hit")
+		else:
+			game.retry_checkpoint()
+			_expect(game.state == "fight" and game.hero_damage == null, "retry clears the lethal hit")
+	return true
 
 
 func _test_station_first_wave() -> bool:

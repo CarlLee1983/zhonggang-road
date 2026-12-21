@@ -159,6 +159,14 @@ class Controls extends RefCounted:
 	var kick_pressed := false
 
 
+class HeroDamage extends RefCounted:
+	var hp_before: int
+	var hp_after: int
+	var blocked: bool
+	var direction: int
+	var contact: Vector2
+
+
 class Fighter extends RefCounted:
 	signal contact_evaded
 
@@ -298,7 +306,7 @@ var basket_age := 0.0
 var basket_heal := 0
 var basket_dropper: Fighter
 var _basket_dropped := false
-var _hero_damaged := false
+var hero_damage: HeroDamage
 var _pile_origin_x := 0.0
 var district_prop: DistrictProp
 var prop_cues: Array[String] = []
@@ -453,6 +461,7 @@ func reset() -> void:
 
 
 func _load_encounter(street_retry := false, enter_traffic := false) -> void:
+	hero_damage = null
 	_reset_basket()
 	district_prop = null
 	street_events = StreetEvents.new()
@@ -523,6 +532,7 @@ func _load_encounter(street_retry := false, enter_traffic := false) -> void:
 func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		visible_left: float = -1.0, charged: bool = false, charging: bool = false,
 		repeat_kick: bool = false, controls: Controls = null) -> void:
+	hero_damage = null
 	basket_heal = 0
 	basket_dropper = null
 	prop_cues.clear()
@@ -544,7 +554,6 @@ func step(dt: float, move: Vector2, punch: bool, kick: bool, jump: bool,
 		return
 	if station != null and _station_entry.is_empty():
 		_station_entry = _progress_snapshot()
-	_hero_damaged = false
 	var basket_visible := healing_basket != Vector2.ZERO and not dashing and hero.pose != "dodge"
 	if team_time >= 0.0 or super_time >= 0.0:
 		dt = _step_team(dt) if team_time >= 0.0 else _step_super(dt)
@@ -1061,6 +1070,10 @@ func is_assisted() -> bool:
 	if station != null:
 		return station.assisted
 	return boss_assisted and Route.STOPS[stage].type == "boss"
+
+
+func can_retry() -> bool:
+	return state == "lost" and (station != null or checkpoint_stage > 0 or can_retry_boss())
 
 
 func can_retry_boss() -> bool:
@@ -2245,7 +2258,7 @@ func _drop_basket(enemy: Fighter) -> void:
 
 func _step_basket(dt: float) -> void:
 	basket_age += dt
-	if basket_age < BASKET_DROP_TIME or _hero_damaged or hero.height > 0.0 or hero.hp >= hero.max_hp:
+	if basket_age < BASKET_DROP_TIME or hero_damage != null or hero.height > 0.0 or hero.hp >= hero.max_hp:
 		return
 	if hero.pos.distance_to(healing_basket) <= 45.0:
 		basket_heal = _heal_from_pickup(BASKET_HEAL)
@@ -3315,11 +3328,6 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 		if is_assisted():
 			scale *= 0.85
 		damage = roundi(damage * scale)
-		if hero.hp > 0 and damage > 0:
-			_hero_damaged = true
-			rating.damaged()
-		if hero.hp > 0 and damage >= hero.hp:
-			deaths += 1
 	elif target.district >= 0:
 		target._follow = ""
 		target.mirror_pos = Vector2.ZERO
@@ -3329,7 +3337,18 @@ func _receive_hit(target: Fighter, damage: int, knockback: float, direction: int
 				station.projectiles.remove_at(i)
 	elif target.old_city == "queen":
 		_command_mannequin(0.0)
-	target.hp = maxi(0, target.hp - damage)
+	var hp_before := target.hp
+	target.hp = maxi(0, hp_before - damage)
+	if target == hero and hero.hp < hp_before:
+		hero_damage = HeroDamage.new()
+		hero_damage.hp_before = hp_before
+		hero_damage.hp_after = hero.hp
+		hero_damage.blocked = blocked
+		hero_damage.direction = direction
+		hero_damage.contact = hero.pos - Vector2(0, 88 + hero.height)
+		rating.damaged()
+		if hero.hp == 0:
+			deaths += 1
 	target.invuln = immunity
 	if blocked and target.hp > 0:
 		return false

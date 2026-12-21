@@ -45,6 +45,8 @@ func _run() -> void:
 	game.power_time = 1.0
 	scene._power_flash_start = scene.elapsed
 	await _check("power flash", FULL)
+	scene._power_flash_start = -1.0
+	await _check("active power", FULL)
 	game.power_time = 0.0
 	game.hero.pose = "walk"
 	game.hero.walk_weight = 1.0

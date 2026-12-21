@@ -183,6 +183,7 @@ func _run() -> void:
 	await _dodge_queued_combo(game, 8)
 	await _shield_keys(main, game)
 	await _defense_keys(main, game)
+	await _hero_damage_feedback(main, game)
 	await _dodge_keys(game)
 	await _moving_charge(game)
 	await _kick_during_full_charge(game)
@@ -404,6 +405,68 @@ func _shield_keys(main: Node, game: Combat) -> void:
 		"the shield impact follows the incoming hit at the captive before knockback")
 
 
+func _hero_damage_feedback(main: Node, game: Combat) -> void:
+	var hurt := main.sound.get_node_or_null("hurt") as AudioStreamPlayer
+	var chip := main.sound.get_node_or_null("guard_chip") as AudioStreamPlayer
+	var lost := main.sound.get_node_or_null("lost") as AudioStreamPlayer
+	var retry := main.sound.get_node_or_null("continue") as AudioStreamPlayer
+	if not _expect(hurt != null and chip != null and lost != null and retry != null,
+			"damage and continue cues exist"):
+		return
+	var ordinary_stop := 0.0
+	for scenario in ["perfect", "direct", "noodles", "fatal", "fatal_guard"]:
+		if await _fresh_encounter(game) == null:
+			return
+		# Fixed-rate simulation can outrun the audio mixer between encounters.
+		hurt.stop()
+		chip.stop()
+		retry.stop()
+		game.hero.hp = 3 if scenario in ["fatal", "fatal_guard"] else 50
+		if scenario == "noodles":
+			game.noodle_alley = game.hero.pos
+		if scenario in ["perfect", "fatal_guard"]:
+			_key(KEY_SHIFT, true)
+		if scenario == "fatal_guard":
+			for tick in 12:
+				await physics_frame
+		game.station.projectiles.append({"pos": game.hero.pos, "direction": -1, "remaining": 100.0})
+		await physics_frame
+		match scenario:
+			"perfect":
+				_key(KEY_SHIFT, false)
+				_expect(game.perfect_guard and not hurt.playing and not chip.playing,
+					"a perfect guard plays neither of the damage cues")
+			"direct":
+				ordinary_stop = main.hit_stop
+				_expect(game.hero.hp == 40 and ordinary_stop > 0.0 and hurt.playing,
+					"a direct hit freezes the fight and plays hurt")
+			"noodles":
+				_expect(game.hero.hp == 60 and main.hit_stop == ordinary_stop and hurt.playing,
+					"same-step noodle healing preserves the direct hit sound and freeze")
+				hurt.stop()
+				await physics_frame
+				_expect(main.hit_stop > 0.0 and not hurt.playing, "hit-stop does not replay hurt")
+			"fatal", "fatal_guard":
+				var guarded: bool = scenario == "fatal_guard"
+				_key(KEY_SHIFT, false)
+				_expect(game.state == "lost" and lost.playing and hurt.playing != guarded
+					and chip.playing == guarded and not retry.playing,
+					"the correct lethal cue stays audible when loss music starts: " + scenario)
+				if guarded:
+					_expect(main.hit_stop == 0.0 and main._shake() == 0.0 and main._damage != null
+						and main._damage.blocked and main._damage.hp_before - main._damage.hp_after == 3,
+						"fatal chip shows the last three HP without a hit-stop or shake")
+					chip.stop()
+					await physics_frame
+					_expect(not chip.playing, "fatal chip does not repeat")
+				await _tap_key(KEY_C)
+				await physics_frame
+				_expect(game.state == "fight" and not lost.playing and not hurt.playing and not chip.playing
+					and main._damage == null
+					and main.hit_stop == 0.0 and retry.playing and retry.bus == &"Combat",
+					"C clears loss audio and hit-stop and plays the continue cue")
+
+
 func _defense_keys(main: Node, game: Combat) -> void:
 	if await _fresh_encounter(game) == null:
 		return
@@ -418,6 +481,10 @@ func _defense_keys(main: Node, game: Combat) -> void:
 		await physics_frame
 	_expect(not main.paused and game.grabbed == null and game.team_time < 0 and game.energy == 8,
 		"tapping I and L while paused leaves no action on resume")
+	main.sound.set_quiet(false)
+	var chip := main.sound.get_node_or_null("guard_chip") as AudioStreamPlayer
+	if chip != null:
+		chip.stop()
 	var origin := game.hero.pos
 	_key(KEY_SHIFT, true)
 	for frame in 15:
@@ -428,6 +495,8 @@ func _defense_keys(main: Node, game: Combat) -> void:
 	await physics_frame
 	_expect(game.hero.hp == hp - 5 and game.guard_flash > 0 and not game.perfect_guard and main.impact == 0,
 		"a late block halves box damage and shows guard feedback without a hurt flash")
+	_expect(chip != null and chip.bus == &"Combat" and chip.playing and main.hit_stop == 0.0,
+		"a late block plays guard_chip without freezing the fight")
 	_key(KEY_SHIFT, false)
 	await physics_frame
 	_expect(game.hero.pose != "guard", "releasing Shift stops guarding")

@@ -1,6 +1,6 @@
 extends Node
 
-enum Voice { PULSE, IMPACT, BRASS, WIND, BAT, BELL, STRIKE, RESONANCE, EXPLOSION, SPRAY, PAPER, RADIO, FROST }
+enum Voice { PULSE, IMPACT, BRASS, WIND, BAT, BELL, STRIKE, RESONANCE, EXPLOSION, SPRAY, PAPER, RADIO, FROST, HURT }
 
 const SAMPLE_RATE: int = 22050
 const MUSIC_RATE: int = 12000
@@ -233,7 +233,10 @@ func _ready() -> void:
 	], Voice.WIND), &"Combat")
 	_register_player("team_impact", _effect([Vector3(105, 38, 0.65)], Voice.BAT), &"Combat")
 	_players["team_impact"].volume_db = -13.0
-	_register("hurt", [Vector3(185, 65, 0.21)])
+	_register_player("hurt", _effect([Vector3(164, 51, 0.22)], Voice.HURT), &"Combat")
+	_players["hurt"].volume_db = -13.0
+	_register_player("guard_chip", _effect([Vector3(358, 208, 0.115)], Voice.RESONANCE), &"Combat")
+	_players["guard_chip"].volume_db = -17.0
 	_register("station_warn", [Vector3(659, 620, 0.12), Vector3(880, 790, 0.15)])
 	_register("station_whoosh", [Vector3(135, 405, 0.13)])
 	_register("perfect_dodge", [Vector3(880, 1319, 0.055), Vector3(1760, 1661, 0.105)])
@@ -252,7 +255,10 @@ func _ready() -> void:
 	_register("street_pulse", [Vector3(165, 66, 0.28)])
 	_register("station_defeat", [Vector3(440, 104, 0.10), Vector3(200, 78, 0.15)])
 	_register_player("special_burst", _effect([Vector3(215, 52, 0.16)], Voice.IMPACT), &"Combat")
-	_register("power_up", [Vector3(440, 660, 0.055), Vector3(880, 1320, 0.115)])
+	_register_player("power_up", _effect([
+		Vector3(220, 440, 0.07), Vector3(440, 880, 0.16),
+	], Voice.BRASS), &"Combat")
+	_players["power_up"].volume_db = -17.0
 	_register("punch_ready", [Vector3(587, 880, 0.06), Vector3(1175, 1397, 0.10)])
 	_register("jump", [Vector3(260, 680, 0.13)])
 	_register("clear", [Vector3(523, 523, 0.09), Vector3(784, 784, 0.18)])
@@ -261,6 +267,10 @@ func _ready() -> void:
 		Vector3(330, 330, 0.28), Vector3(294, 294, 0.28),
 		Vector3(247, 247, 0.38), Vector3(196, 196, 1.02),
 	], &"Music")
+	_register_player("continue", _effect([
+		Vector3(523, 523, 0.075), Vector3(784, 784, 0.075), Vector3(1047, 1047, 0.19),
+	], Voice.BELL), &"Combat")
+	_players["continue"].volume_db = -15.0
 	_register("rest", [Vector3(587, 587, 0.1), Vector3(880, 880, 0.24)])
 	_register("paid", [Vector3(880, 880, 0.08), Vector3(1319, 1319, 0.17)])
 	_register("declined", [Vector3(196, 135, 0.13)])
@@ -941,6 +951,14 @@ func _effect(notes: Array[Vector3], voice: Voice = Voice.PULSE) -> AudioStreamWA
 					var body := 0.65 * sine + 0.23 * sin(2.0 * phase)
 					pulse = tanh(1.65 * body + 0.65 * snap * exp(-t * 95.0))
 					envelope = minf(t / 0.0006, 1.0) * fade
+				Voice.HURT:
+					# A rough midrange crunch falls away before the low thud.
+					var t := float(frame) / SAMPLE_RATE
+					rumble = lerpf(rumble, sin(frame * frame * 0.31), 0.32)
+					var crunch := 2.4 * rumble * exp(-t * 30.0)
+					var body := 1.1 * sine + 0.52 * sin(3.18 * phase) * fade
+					pulse = tanh(body + crunch)
+					envelope = minf(t / 0.0008, 1.0) * fade
 				Voice.EXPLOSION:
 					# Bright debris dies away first, leaving a low, rough-edged boom.
 					var t := float(frame) / SAMPLE_RATE
