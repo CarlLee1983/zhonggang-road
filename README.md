@@ -527,3 +527,19 @@ pnpm node tools/split_pack.mjs build/web
 ```
 
 腳本將每片限制在 95,000,000 位元組以下，依 SHA-256 命名，按順序讀回核對完整 PCK 雜湊後，才將檔名與長度寫入 `index.html`。每次重新匯出後再執行一次。重新整理網站，確認下載分片、斷線重試、啟動與分頁鎖都正常。部署時只帶入本次首頁列出的 `pack-*.bin` 分片，保留遠端舊版 `index.pck` 以支援快取中的舊首頁，不要用本機完整包覆蓋它。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。
+
+`gh-pages` 只保留一個 commit，避免每次約 300 MB 的遊戲包累積在歷史裡。線上保留新版與前一版的分片，供快取中的舊首頁使用，也能退回前一版。站台總量須低於 GitHub Pages 的 1 GB 上限。發布前先把線上那筆部署的紀錄補到[部署紀錄](docs/deploy-history.md)，再用暫存 worktree 整理檔案，以新的單一 commit 覆寫分支。
+
+```sh
+git fetch origin gh-pages
+old=$(git rev-parse origin/gh-pages)
+site=$(mktemp -d)/gh-pages
+git worktree add --detach "$site" "$old"
+# 將本次匯出的檔案複製到 $site，移除前一版以前的分片，並把部署說明寫入 deploy-message.txt。
+git -C "$site" add -A
+new=$(git commit-tree "$(git -C "$site" write-tree)" -F deploy-message.txt)
+git push --force-with-lease=gh-pages:"$old" origin "$new":refs/heads/gh-pages
+git worktree remove --force "$site"
+```
+
+`--force-with-lease` 會在遠端已被別人更新時拒絕覆寫。遇到拒絕時，先重新讀取遠端內容再整理一次。
