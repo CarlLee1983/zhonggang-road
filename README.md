@@ -436,6 +436,8 @@ route.gd 的 ORDER 決定行進順序，STOPS 以固定站點編號索引地點�
 
 阿豪的地面第一拳使用[六格左直拳圖集](assets/hero-jab.png)，依序播放預備、蓄力、出拳、伸直、收拳和回防。地面第二拳使用[八格右直拳圖集](assets/hero-cross.png)，沉肩、轉腰後出拳。兩拳命中時，傷害和音效維持原時機，火花在手臂伸直時（約 50 毫秒後）出現。地面第三拳使用[十二格上勾拳圖集](assets/hero-hook.png)，第七格開始出現[向上的橘色碎光](assets/fx/hero-hook-hit.png)與短暫震屏。跳躍中按 J 打出的第一拳使用[八格空中直拳](assets/hero-air-jab.png)，收膝轉肩後斜向下出拳。命中時，[金橘碎光](assets/fx/hero-air-jab-hit.png)在第 4 格從拳端散開。第一拳命中後，在空中接 J 會以[八格空中右直拳](assets/hero-air-cross.png)轉肩向前出拳，第 4 格從拳端散出[右直拳碎光](assets/fx/hero-cross-hit.png)。第二拳命中後，在空中再按 J 會收膝轉腰，接[十二格空中上勾拳](assets/hero-air-hook.png)。命中時，第 6 格帶起弧光，第 7 格從拳端散出橘色碎光並短暫震屏。三拳落地時都會接續相同進度的地面拳姿。其他原有動作沿用[戰鬥動作圖集](assets/hero-actions.png)與 [16 格跑步圖集](assets/hero-run.png)。
 
+阿豪的表情跟著動作變化。出拳前咬牙，打出去時張口喊聲，重踢、上勾拳和衝拳會大吼。蓄力越久咬得越緊，受擊時表情吃痛。跑步時維持原本的神情。
+
 連續命中的前兩拳分別有白色火花和[金橘色像素碎光](assets/fx/hero-cross-hit.png)，上勾拳有向上爆開的橘色弧光。地面命中停頓依序以 30、30、50、60、90 毫秒為目標，依物理更新頻率取整。最後一擊清場後仍可立即移動。
 
 [十二格地面蓄力衝拳](assets/hero-charge.png)從沉肩蓄力到蹬地前衝，再收拳回防。按住 J 移動時，阿豪會抬高重心，依實際移動距離切換[八格蓄力步伐](assets/hero-charge-walk.png)，停穩後回到原地蓄力姿勢。[聚光](assets/fx/hero-charge-gather.png)在蓄滿後轉為金橘色，衝刺時的殘影和[拳風](assets/fx/hero-charge-trail.png)依實際距離縮短。沿途命中時，[碎光](assets/fx/hero-charge-hit.png)從接觸處往前散開，阿豪繼續前衝。最後一拳打中時才有重擊停頓。
