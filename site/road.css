@@ -1,0 +1,257 @@
+.road {
+  padding-block: clamp(56px, 7vw, 96px);
+  background: var(--ink);
+  color: var(--paper);
+  --road-line: #394967;
+  --road-gap: clamp(32px, 5vw, 80px);
+}
+.road [hidden] { display: none }
+.road > .wrap { container-type: inline-size }
+.road :is(ol, ul, dl, .fight, .special) { min-width: 0 }
+.road :is(p, h2, h3, figure, ol, ul, dl, dd) { margin: 0 }
+.road p:not(.overline), .road li, .road dt {
+  color: var(--soft);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+.road h2, .road h3 {
+  font-family: Road, "PingFang TC", "Microsoft JhengHei", sans-serif;
+  font-weight: 800;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.road h2 {
+  margin-top: 12px;
+  font-size: clamp(1.75rem, 1rem + 2.6vw, 3.25rem);
+}
+.road h3 { font-size: clamp(1.375rem, 1rem + 1vw, 2rem) }
+.road img { display: block; width: 100%; height: auto }
+.road kbd {
+  display: inline-block;
+  min-width: 1.75em;
+  padding: 2px 8px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 3px #8591aa;
+  border-radius: 4px;
+  font: bold 1em/1.35 system-ui, sans-serif;
+  text-align: center;
+}
+.story-layout, .chapter, .route-intro, .fight {
+  display: grid;
+  align-items: center;
+  gap: var(--road-gap);
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+}
+#story { background: radial-gradient(ellipse at 80% 64%, #232245, transparent 58%), var(--ink) }
+#story h2 { font-size: clamp(2rem, 1.25rem + 3vw, 4rem); margin-bottom: 24px }
+#story h2 span { color: var(--gold) }
+#story p + p { margin-top: 16px }
+.road-shot {
+  padding: 8px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--road-line), 8px 8px #080b1a;
+  transform: rotate(1.5deg);
+}
+.road-shot > div { position: relative }
+.road-shot > div::after {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 3px solid var(--paper);
+  mask: linear-gradient(#000 0 0) left top, linear-gradient(#000 0 0) right top,
+        linear-gradient(#000 0 0) left bottom, linear-gradient(#000 0 0) right bottom;
+  mask-size: 20px 20px;
+  mask-repeat: no-repeat;
+}
+.road-shot figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 8px 8px;
+  font-size: .875rem;
+}
+.road-shot figcaption span { margin-left: auto; color: var(--soft) }
+.road-shot b, .chapter b { color: var(--mint); font-variant-numeric: tabular-nums }
+#route { background: var(--panel) }
+.route-intro { grid-template-columns: 1fr 1fr; align-items: end }
+.route-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 32px;
+}
+.route-nav button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  min-height: 44px;
+  padding: 0;
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid #8290ac;
+  cursor: pointer;
+  font: 800 1rem/1.2 system-ui, sans-serif;
+}
+.route-nav [role=tablist] {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  flex: 1;
+  padding: 8px 0 12px;
+  background: linear-gradient(#8290ac, #8290ac) center/100% 3px no-repeat;
+}
+.route-nav [role=tab] {
+  min-width: 0;
+  font-size: clamp(.8125rem, 5vw, 1rem);
+  width: 100%;
+  max-width: 44px;
+  margin-inline: auto;
+  font-variant-numeric: tabular-nums;
+}
+.route-nav [role=tab] span, .route-status { display: none }
+@media (min-width: 48rem) {
+  .route-nav [role=tab] { max-width: 4rem; padding: 8px 0; gap: 4px }
+  .route-nav [role=tab] span { display: block; font-size: .875rem; line-height: 1.4 }
+}
+@media (max-width: 33rem) {
+  .route-nav {
+    display: grid;
+    grid-template-columns: 44px 1fr 44px;
+    justify-items: center;
+  }
+  .route-nav :is(.prev, .next) { width: 44px }
+  .route-status { display: block; font-weight: bold; letter-spacing: .08em }
+  .route-nav [role=tablist] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: clamp(100%, 352px, 100vw - 8px);
+  }
+}
+.route-nav button:not([aria-selected=true]):hover { color: var(--mint); border-color: currentColor }
+.route-nav button:active { transform: translateY(2px) }
+.route-nav [aria-selected=true] {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+  box-shadow: 0 4px #aa661c;
+  position: relative;
+}
+.route-nav [aria-selected=true]::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  border: 8px solid transparent;
+  left: calc(50% - 8px);
+  border-top-color: var(--gold);
+}
+@media (forced-colors: active) {
+  .route-nav [aria-selected=true] { border: 4px solid Highlight }
+}
+.route-nav button:focus-visible { outline: 3px solid var(--mint); outline-offset: -5px }
+.route-nav [aria-selected=true]:focus-visible { outline-color: var(--ink) }
+.chapter { scroll-margin-top: 9rem; margin-top: 24px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) }
+.chapter:focus-visible { outline: 3px solid var(--mint); outline-offset: 6px }
+.chapter img { box-shadow: 0 4px 0 var(--ink) }
+.culture-link {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 12px;
+}
+.culture-link span { text-wrap: balance }
+.culture-link .icon, .culture-link:hover { color: var(--mint) }
+.culture-link:hover span { text-decoration: underline; text-underline-offset: .25em }
+.chapter h3 { font-size: clamp(1.75rem, 1.25rem + 1.5vw, 2.5rem) }
+.chapter small {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 1rem;
+  color: var(--gold);
+  letter-spacing: .12em;
+}
+.chapter p, .special > p { margin-top: 16px }
+.chapter ol, .keys {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 16px;
+  list-style: none;
+  padding: 24px 0 0;
+  margin-top: 24px;
+  border-top: 1px solid var(--road-line);
+}
+.chapter li { display: flex; align-items: baseline; gap: 12px }
+.fight { grid-template-columns: 1fr 1fr; align-items: start; margin-top: 32px }
+.combo { padding-top: 12px }
+.combo h3 { min-height: 1.55em }
+.road .steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+  gap: 8px;
+  margin-top: 16px;
+}
+.steps li { text-align: center }
+.steps kbd { margin-right: 4px }
+.steps img {
+  max-width: 180px;
+  margin: 0 auto 12px;
+  image-rendering: pixelated;
+  filter: drop-shadow(4px 6px 0 #080915);
+}
+@media (max-width: 23rem) {
+  .steps kbd { display: block; width: fit-content; margin: 0 auto 8px }
+}
+.combo kbd, .special kbd { background: var(--gold); box-shadow: 0 4px #ae651e }
+.combo p { margin-top: 16px }
+.keys li { display: flex; gap: 12px; align-items: baseline }
+.road .keys { row-gap: 16px; margin-top: 24px }
+.special { padding-top: 12px }
+.special dl { margin-top: 20px }
+.special dl div {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  padding: 16px 12px;
+  border-top: 1px solid var(--road-line);
+}
+.special dt { color: var(--mint); font-weight: bold }
+.special dt span { display: block; color: var(--soft); font-weight: normal }
+.special dd { font-size: 1.125rem; font-weight: bold; line-height: 1.5 }
+.special dd p { margin-top: 4px; font-weight: normal }
+.road-launch { display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center; margin-top: 48px }
+@media (max-width: 60rem) {
+  .chapter { grid-template-columns: 1fr 1fr }
+  .fight { grid-template-columns: minmax(0, 1fr) }
+  .road-shot { transform: none }
+}
+@media (max-width: 48rem) {
+  .story-layout, .route-intro, .chapter { grid-template-columns: 1fr }
+  .route-intro { gap: 16px }
+  .route-nav { gap: 8px; margin-top: 20px }
+  .chapter { gap: 24px; margin-top: 16px }
+  .chapter ol { gap: 8px }
+  .chapter li, .keys li { gap: 8px }
+  .road-launch { margin-top: 32px }
+}
+@media (max-width: 30rem) {
+  .keys li { flex-direction: column; gap: 4px }
+  .special dl div { grid-template-columns: 6.5rem 1fr }
+  .chapter li { gap: 4px }
+}
+@container (width < 16em) {
+  .chapter ol, .fight .keys, .fight .special dl div { grid-template-columns: minmax(0, 1fr) }
+  .fight .special dl div { gap: 8px; padding-inline: 8px }
+  .fight .keys li { flex-direction: row; gap: 12px; flex-wrap: wrap }
+  .fight .power { grid-template-columns: minmax(0, 1fr); gap: 8px }
+  .fight .power-meter { grid-row: 2 }
+  .fight :is(.power-preview, .power [role="status"]) { grid-area: 4 / 1 / 5 / -1 }
+  .fight .power { overflow-wrap: anywhere }
+  .road .steps { grid-template-columns: 1fr; gap: 12px }
+  .road .steps li { display: flex; flex-wrap: wrap; align-items: center; text-align: left; gap: 8px }
+  .road .steps img { width: 30%; margin: 0 }
+  .road .steps kbd { margin: 0 }
+  .route-nav [role=tab] { font-size: .8rem }
+}

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 63" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#fff7bc"/>
+      <stop offset=".29" stop-color="#fff7bc"/><stop offset=".29" stop-color="#ffe778"/>
+      <stop offset=".57" stop-color="#ffe778"/><stop offset=".57" stop-color="#ffda52"/>
+      <stop offset=".81" stop-color="#ffda52"/><stop offset=".81" stop-color="#ffae36"/>
+    </linearGradient>
+    <!-- Five hand-lettered glyphs on a pixel grid. -->
+    <g id="type" fill-rule="evenodd">
+      <path d="M1 4H9V0H14V4H22V18H14V23H9V18H1ZM5 8V14H9V8ZM14 8V14H18V8Z"/>
+      <g transform="translate(25)">
+        <path d="M0 1H3V2H5V6H2V5H0ZM0 8H3V9H5V13H2V12H0ZM0 19H1V17H2V15H5V19H4V21H3V23H0Z"/>
+        <path d="M6 2H9V0H13V2H17V0H21V2H23V5H21V7H24V10H20V11H22V12H24V16H21V15H20V18H12V20H21V19H24V22H23V23H9V22H8V15H16V14H9V15H8V16H6V12H8V11H10V10H6V7H9V5H6ZM13 5V7H17V5ZM13 10V11H12V12H18V11H17V10Z"/>
+      </g>
+      <path id="straight" transform="translate(52)" d="M0 2H9V0H14V2H23V5H14V6H21V20H23V23H0V20H2V6H9V5H0ZM6 9V11H17V9ZM6 13V15H17V13ZM6 17V20H17V17Z"/>
+      <use href="#straight" x="26"/>
+      <g transform="translate(104)">
+        <path d="M0 4H3V0H7V4H9V7H7V10H9V14H7V22H6V23H0V20H3V16H0V12H2V11H3V7H0Z"/>
+        <path d="M10 1H24V4H19V6H23V9H19V11H24V14H10V11H15V9H11V6H15V4H10ZM11 15H15V16H19V15H23V16H25V19H23V23H19V19H15V21H14V23H9V21H10V20H11V19H9V16H11Z"/>
+      </g>
+    </g>
+    <path id="star" d="M0 -3H1V-1H2V0H4V1H2V2H1V4H0V2H-1V1H-3V0H-1V-1H0Z"/>
+    <pattern id="windows" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path fill="#61bfb8" d="M0 0H2V1H0Z"/>
+    </pattern>
+  </defs>
+  <!-- Station clock, tiled roof and the city beyond. -->
+  <g fill="#354774">
+    <path d="M19 28V21H25V16H31V19H35V11H37V8H38V11H42V21H46V14H53V22H99V16H106V9H108V7H112V9H114V20H117V13H123V19H130V23H136V28Z"/>
+    <path fill="url(#windows)" d="M26 18H30V26H26ZM36 13H41V26H36ZM47 16H52V26H47ZM107 11H113V26H107ZM118 15H122V26H118Z"/>
+    <path fill="#ff9360" d="M37 7H38V8H37ZM109 5H111V6H109ZM36 16H38V17H36ZM108 12H110V13H108ZM120 16H122V17H120Z"/>
+  </g>
+  <path fill="#151831" stroke="#151831" stroke-width="2" d="M43 25V21H47V19H51V17H66V15H69V13H72V10H75V7H77V3H79V7H81V10H84V13H87V15H90V17H105V19H109V21H113V25Z"/>
+  <path fill="#58c4be" d="M44 22H47V20H51V18H67V22H89V18H105V20H109V22H112V24H44Z"/>
+  <path fill="#68ffe0" d="M48 20H51V18H68V19H52V21H48ZM88 18H105V20H108V21H104V19H88Z"/>
+  <path fill="#ff8960" d="M65 25V18H68V16H71V14H74V12H82V14H85V16H88V18H91V25Z"/>
+  <path fill="#ffda52" d="M77 4H79V8H81V10H83V12H73V10H75V8H77Z"/>
+  <path fill="#ffedb3" d="M63 19H66V17H69V15H72V13H75V11H81V13H84V15H87V17H90V19H93V21H89V19H86V17H83V15H73V17H70V19H67V21H63Z"/>
+  <path fill="#151831" d="M73 17H75V15H81V17H83V23H73Z"/>
+  <path fill="#fff3c4" d="M75 18H76V17H80V18H81V22H80V23H76V22H75Z"/>
+  <path fill="#151831" d="M77 18H78V20H80V21H77Z"/>
+  <g transform="translate(13 25)">
+    <use href="#type" x="1" y="2" fill="#b64a32" stroke="#151831" stroke-width="5"/>
+    <use href="#type" stroke="#151831" stroke-width="4"/>
+    <use href="#type" x="1" y="2" fill="#ab3f31"/>
+    <use href="#type" y="1" fill="#f47e30"/>
+    <use href="#type" fill="url(#gold)"/>
+  </g>
+  <path fill="#227c88" d="M13 54H137V58H13Z"/>
+  <path fill="#68ffe0" d="M13 53H137V54H13ZM13 57H137V58H13ZM136 50H141V52H144V54H147V57H144V59H141V61H136V59H139V57H142V54H139V52H136Z"/>
+  <path stroke="#fff4b3" stroke-dasharray="5 4" d="M16 55.5H136"/>
+  <g fill="#68ffe0"><use href="#star" x="12" y="19"/><use href="#star" x="144" y="16"/></g>
+  <g fill="#ffda52"><use href="#star" x="56" y="9"/><use href="#star" x="150" y="42"/></g>
+</svg>

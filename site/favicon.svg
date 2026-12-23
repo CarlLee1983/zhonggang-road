@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#212849"/>
+      <stop offset="100%" stop-color="#0c1025"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff7bc"/>
+      <stop offset="29%" stop-color="#fff7bc"/>
+      <stop offset="29%" stop-color="#ffe778"/>
+      <stop offset="57%" stop-color="#ffe778"/>
+      <stop offset="57%" stop-color="#ffda52"/>
+      <stop offset="81%" stop-color="#ffda52"/>
+      <stop offset="81%" stop-color="#ffae36"/>
+      <stop offset="100%" stop-color="#ffae36"/>
+    </linearGradient>
+    <path id="zhong" fill-rule="evenodd" d="M6 6H14V2H18V6H26V18H18V23H14V18H6ZM10 10V14H14V10ZM18 10V14H22V10Z"/>
+  </defs>
+  <rect width="32" height="32" rx="6" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="5.5" fill="none" stroke="#354774" stroke-width="1"/>
+  <rect x="4" y="3" width="2" height="2" fill="#68ffe0"/>
+  <rect x="26" y="3" width="2" height="2" fill="#ffda52"/>
+  <g>
+    <use href="#zhong" x="1" y="1" fill="#151831" stroke="#151831" stroke-width="2"/>
+    <use href="#zhong" fill="#151831" stroke="#151831" stroke-width="2"/>
+    <use href="#zhong" x="1" y="1" fill="#ab3f31"/>
+    <use href="#zhong" y="1" fill="#f47e30"/>
+    <use href="#zhong" fill="url(#gold)"/>
+  </g>
+  <rect x="4" y="25" width="20" height="4" fill="#227c88"/>
+  <rect x="4" y="25" width="20" height="1" fill="#68ffe0"/>
+  <rect x="4" y="28" width="20" height="1" fill="#68ffe0"/>
+  <path fill="#68ffe0" d="M23 24H25V25H27V26H28V28H27V29H25V30H23V29H25V28H26V26H25V25H23Z"/>
+  <path fill="#fff4b3" d="M6 26.5H10V27.5H6ZM13 26.5H17V27.5H13ZM20 26.5H23V27.5H20Z"/>
+</svg>
