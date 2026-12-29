@@ -1,10 +1,12 @@
 extends CanvasLayer
 
 const Layout = preload("res://touch_layout.gd")
+const FADE_SECONDS := 0.1
 
 var canvas := Node2D.new()
 var fingers := {}
 var held := {}
+var _afterglow := {}
 var _web_cancel: JavaScriptObject
 
 
@@ -50,17 +52,22 @@ func _cancel_finger(index: int) -> void:
 
 
 func cancel_all() -> void:
+	_afterglow.clear()
 	for index: int in fingers.keys():
 		_release(index, true)
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	for action: String in _afterglow.keys():
+		_afterglow[action] -= dt / FADE_SECONDS
+		if _afterglow[action] <= 0.0:
+			_afterglow.erase(action)
 	if visible:
 		canvas.queue_redraw()
 
 
 func _paint() -> void:
-	Layout.paint(canvas, get_parent(), Layout.buttons(get_parent()), held.keys())
+	Layout.paint(canvas, get_parent(), Layout.buttons(get_parent()), held.keys(), _afterglow)
 
 
 func _input(event: InputEvent) -> void:
@@ -72,13 +79,13 @@ func _input(event: InputEvent) -> void:
 			_press(event.index, event.position)
 		elif fingers.has(event.index):
 			var finger: Dictionary = fingers[event.index]
-			_release(event.index, event.position.distance_to(finger.center) > finger.radius)
+			_release(event.index, not finger.pad and event.position.distance_to(finger.center) > finger.radius)
 	elif event is InputEventScreenDrag and fingers.has(event.index):
 		var finger: Dictionary = fingers[event.index]
-		if event.position.distance_to(finger.center) > finger.radius:
-			_release(event.index, true)
-		elif finger.pad:
+		if finger.pad:
 			_steer(event.index, event.position, true)
+		elif event.position.distance_to(finger.center) > finger.radius:
+			_release(event.index, true)
 
 
 func _press(index: int, pos: Vector2) -> void:
@@ -118,8 +125,11 @@ func _steer(index: int, pos: Vector2, sliding := false) -> void:
 
 func _release(index: int, canceled := false) -> void:
 	for action: String in fingers[index].actions:
-		if canceled and held[action] == 1:
-			get_parent().cancel_touch(action)
+		if held[action] == 1:
+			if canceled:
+				get_parent().cancel_touch(action)
+			elif not fingers[index].pad:
+				_afterglow[action] = 1.0
 		_set_key(action, false)
 	fingers.erase(index)
 
@@ -127,6 +137,7 @@ func _release(index: int, canceled := false) -> void:
 func _set_key(action: String, pressed: bool, sliding := false) -> void:
 	var count: int = held.get(action, 0) + (1 if pressed else -1)
 	if count > 0:
+		_afterglow.erase(action)
 		held[action] = count
 	else:
 		held.erase(action)

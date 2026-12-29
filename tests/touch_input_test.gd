@@ -58,16 +58,30 @@ func _drag(index: int, pos: Vector2) -> void:
 	Input.flush_buffered_events()
 
 
+func _walk(main, direction: Vector2, label: String) -> void:
+	for frame in 8:
+		var x: float = main.game.hero.pos.x
+		await process_frame
+		if Input.get_vector("west", "east", "north", "south") != direction \
+				or signf(main.game.hero.pos.x - x) != direction.x or main.game.hero.pose == "dodge":
+			_expect(false, "%s frame %d: x %f -> %f, pose %s" % [label, frame, x, main.game.hero.pos.x, main.game.hero.pose])
+			return
+
+
 func _combat(main) -> void:
 	var right := Vector2(232, 540)
 	var guard := Vector2(935, 602)
 	_touch(1, right, true)
+	await _walk(main, Vector2.RIGHT, "stationary hold")
+	_drag(1, Vector2(450, 540))
+	await _walk(main, Vector2.RIGHT, "outside pad")
+	_drag(1, Vector2(140, 540))
+	await _walk(main, Vector2.ZERO, "return to center")
+	_drag(1, Vector2(10, 540))
+	await _walk(main, Vector2.LEFT, "reverse outside pad")
 	_drag(1, Vector2(208, 472))
 	await process_frame
 	_expect(Input.is_action_pressed("east") and Input.is_action_pressed("north"), "slide diagonally")
-	_drag(1, Vector2(140, 540))
-	await process_frame
-	_expect(Input.get_vector("west", "east", "north", "south") == Vector2.ZERO, "dead zone")
 	_drag(1, right)
 	_touch(2, guard, true)
 	_touch(3, guard, true)
@@ -77,8 +91,9 @@ func _combat(main) -> void:
 	_expect(main.game.hero.pose == "guard" and Input.is_action_pressed("east"), "second finger keeps guard while steering")
 	_touch(3, guard, false)
 	_drag(1, Vector2(450, 450))
-	await process_frame
-	_expect(not Input.is_action_pressed("east") and not Input.is_action_pressed("guard"), "leaving pad releases movement")
+	_touch(1, Vector2(450, 450), false)
+	await _walk(main, Vector2.ZERO, "release outside pad")
+	_expect(not Input.is_action_pressed("guard"), "last guard finger released")
 	for down in [true, false]:
 		var key := InputEventKey.new()
 		key.physical_keycode = KEY_D
@@ -154,6 +169,19 @@ func _combat(main) -> void:
 	_expect(main.paused, "pause")
 	await _tap(pause)
 	_expect(not main.paused, "resume")
+	_touch(1, right, true)
+	_drag(1, Vector2(450, 540))
+	_touch(2, special, true)
+	await process_frame
+	_expect(Input.is_action_pressed("east") and Input.is_action_pressed("special"), "steer and charge before blur")
+	main.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await process_frame
+	_expect(main.paused and not Input.is_action_pressed("east") and not Input.is_action_pressed("special"),
+		"focus loss cancels both fingers")
+	_touch(1, right, false)
+	_touch(2, special, false)
+	await _tap(pause)
+	_expect(not main.paused and main.game.power_time == 0.0, "no cast on return from blur")
 	await _tap(special)
 	_expect(main.game.power_time > 0.0, "normal release activates special")
 	for enemy in main.game.enemies:

@@ -16,7 +16,7 @@
 
 將手機轉成橫向。若還沒看到按鈕，先輕點畫面。用左下方向盤上下選單、左右選存檔，點右下確認。已有進度時，在標題選「繼續遊戲」就能讀取最近一欄。
 
-- 左手按住方向移動，滑動換方向，快速連點兩下左或右可衝刺。右手可以同時出拳、踢、跳、抓取或按住防禦。
+- 左手從方向盤內按住移動，滑出外圈仍可換方向，回到中央或放開就停步。快速連點兩下左或右可衝刺。右手可以同時出拳、踢、跳、抓取或按住防禦。
 - 點拳出快拳，長按到金光亮起再放開出衝拳。點必殺可爆氣，長按看段數，放開施放。想取消蓄力就滑出按鈕。
 - 點右上暫停，能調音量或回標題。戰敗後點接關。按鈕會隨商店、對話、競速和射氣球切換。
 
@@ -355,6 +355,7 @@ godot --headless --script tests/street_events_test.gd
 godot --headless --fixed-fps 60 --script tests/session_test.gd
 godot --headless --fixed-fps 60 --script tests/menu_test.gd
 godot --headless --fixed-fps 60 --script tests/touch_input_test.gd
+godot --mute-audio --fixed-fps 60 --script tests/touch_feedback_visual_test.gd
 godot --headless --script tests/run_records_test.gd
 godot --headless --script tests/camera_test.gd
 godot --headless --script tests/route_test.gd

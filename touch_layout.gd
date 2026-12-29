@@ -113,7 +113,7 @@ static func _race_buttons(main, layout: Dictionary) -> void:
 		layout.hop = [ABOVE, "紅茶"]
 
 
-static func paint(canvas: Node2D, main, buttons: Dictionary, pressed: Array) -> void:
+static func paint(canvas: Node2D, main, buttons: Dictionary, pressed: Array, afterglow: Dictionary) -> void:
 	if has_pad(main):
 		_draw_pad(canvas, main, pressed)
 	for action: String in buttons:
@@ -122,9 +122,15 @@ static func paint(canvas: Node2D, main, buttons: Dictionary, pressed: Array) -> 
 		var active := action in pressed
 		var accent: Color = main.GOLD if action in ["punch", "checkpoint", "interact", "special"] else main.MINT
 		var ink: Color = main.INK
-		canvas.draw_circle(center, RADIUS, accent if active else Color(ink, 0.60))
-		canvas.draw_arc(center, RADIUS - 2, 0, TAU, 48, ink, 6, true)
-		canvas.draw_arc(center, RADIUS - 2, 0, TAU, 48, accent, 3, true)
+		var glow: float = 1.0 if active else afterglow.get(action, 0.0)
+		var radius := RADIUS + 3.0 * glow
+		if glow > 0.0:
+			var charge := _charge(main, action) if active else 0.0
+			canvas.draw_arc(center, 61, 0, TAU, 64, Color(accent, glow * (0.18 + 0.22 * charge)), 18, true)
+			canvas.draw_arc(center, 60, 0, TAU, 64, Color(accent, glow * (0.42 + 0.32 * charge)), 4 + 4 * charge, true)
+		canvas.draw_circle(center, radius, accent if active else Color(ink, 0.60))
+		canvas.draw_arc(center, radius - 2, 0, TAU, 48, ink, 6, true)
+		canvas.draw_arc(center, radius - 2, 0, TAU, 48, accent, 3, true)
 		var key := "Esc" if action == "back" else OS.get_keycode_string(main.KEYS[action][0])
 		var show_key := not action.begins_with("item")
 		var pos := center + Vector2(-50, 4 if show_key else 11)
@@ -134,6 +140,17 @@ static func paint(canvas: Node2D, main, buttons: Dictionary, pressed: Array) -> 
 		canvas.draw_string(main.font, pos, label, HORIZONTAL_ALIGNMENT_CENTER, 100, size, ink if active else Color.WHITE)
 		if show_key:
 			canvas.draw_string(main.font, center + Vector2(-50, 29), key, HORIZONTAL_ALIGNMENT_CENTER, 100, 18, ink if active else accent)
+
+
+static func _charge(main, action: String) -> float:
+	match action:
+		"punch":
+			return clampf(main._punch_hold / main.CHARGE_TIME, 0, 1)
+		"special":
+			return clampf(main._special_hold / main.Combat.ULTIMATE_HOLD, 0, 1)
+		"race_drift":
+			return clampf(main.race.p.charge / 1.4, 0, 1)
+	return 0.0
 
 
 static func _draw_pad(canvas: Node2D, main, pressed: Array) -> void:
@@ -151,6 +168,8 @@ static func _draw_pad(canvas: Node2D, main, pressed: Array) -> void:
 		var side := direction.orthogonal() * 19
 		var base := tip - direction * 21
 		var arrow := PackedVector2Array([base + side, tip, base - side])
+		if action in pressed:
+			canvas.draw_polyline(arrow, Color(main.GOLD, 0.36), 28, true)
 		canvas.draw_polyline(arrow, main.INK, 16, true)
 		canvas.draw_polyline(arrow, main.GOLD if action in pressed else main.MINT, 9, true)
 		if action in pressed:
