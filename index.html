@@ -205,9 +205,70 @@
 
   <script defer src="index.js"></script>
   <script>
-    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":295486088,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
-    const PACK_PARTS = [["pack-eebc180547b5a5255a8e0d90c001a163cab37d2a559a112a889da8625046e9cf.bin",73871522],["pack-584483da3026bbbabc3890d76c1602e922bb191e4c6c91efbd7479b203ad3ee5.bin",73871522],["pack-02113308dba245a2cd7de35cacebb0da3394d448ee908adbab10d9694ebf45cb.bin",73871522],["pack-bcdf683a475d7e1ccfb6be8d1111adb823f503f49670809da94016d7088bb3b5.bin",73871522]];
+    const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":295496440,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const PACK_PARTS = [];
+    const CHAPTER_PACKS = {"core":[["pack-08176b47543bec5a2112b34313a7f5f1d8167068ecb15d3b0fe9605dacc24779.bin",9570096]],"shared":[["pack-a1ff1b651ce620c5fad9b39095b026a9e5bc5654bd5222beaa7dc4c590a5843d.bin",29387928]],"late_shared":[["pack-3b3ea2ed7879e4068001d32fb8b2ca3cc2d0cc77b359399c559b1021ae63dc41.bin",29664812]],"city":[["pack-7ba3469a86e9a2d10f42e6a625b7b4e47a55a0475760977b0cad7037294ee1df.bin",14770020]],"deferred":[["pack-c80eb0514e8d4b1b4c78f92102d5c30cda800b41fcfed057f4ac8f6ecf2a97ef.bin",54299444]],"egg":[["pack-ed05f4a8e65ad54d2d39b2aa8e33cf0e46915de3e21e39307d7339936a9764b7.bin",19277636]],"records":[["pack-65948f09cae5cff8b36d10771c6e64d2c067f69f626a6d3c2d4a8a87d95518dc.bin",6673308]],"chapter_01":[["pack-b6f97be15bef541c03c8d81d9205bb51a3a7ce70b408c126b8d1c6105049eb2c.bin",28374412]],"chapter_02":[["pack-2ca09e4e73c3fd41c894c5bb80c5cc869840eba6b7cad57d2f9e345771b49821.bin",9348076]],"chapter_03":[["pack-37d5c234cd92375152633e2156499398f07763eabd05f4f1eff1c52b6447416c.bin",10237308]],"chapter_04":[["pack-8ce0072b8a45fd6cad97be8175b3be098028db2defab78e7f8e6af76b818e87a.bin",12232452]],"chapter_05":[["pack-47a0ffdee09ee0b82bd194d4deb51be53660e56aa9015229c1cd5a8660928f57.bin",17329760]],"chapter_06":[["pack-d6825ed2e8ab1684d5d8b76a8b6e87437cd995ed95f382795727b41e10a26fa8.bin",16218756]],"chapter_07":[["pack-60d369e9c14bc13609b366786af8b1456a757a7296f79a1c0e8c9f8ea35b6e46.bin",11510732]],"chapter_08":[["pack-37fa79bd7af7601773cbee3cc1c9e822c4532feb06c4a3e8214e0340231ce060.bin",21866824]],"ending":[["pack-d509089d2cfe96504bf6137243923714ce27d40a8ac10efd13ae124771a352c7.bin",4736616]]};
     const GODOT_THREADS_ENABLED = false;
+
+    async function fetchPart(url, size, onBytes) {
+      // Storage may be disabled, full or unresponsive. Never touch the save database.
+      async function tryCache(operation) {
+        let timer;
+        try {
+          const timeout = new Promise(resolve => { timer = setTimeout(resolve, 5000); });
+          return await Promise.race([operation(), timeout]);
+        } catch {
+          return undefined;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      async function valid(bytes) {
+        if (bytes.length !== size) return false;
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+        return url === 'pack-' + hash + '.bin';
+      }
+
+      let cache;
+      const hit = await tryCache(async () => {
+        cache = await caches.open('zhonggang-road-parts');
+        const response = await cache.match(url);
+        if (response) return new Uint8Array(await response.arrayBuffer());
+      });
+      if (hit && await valid(hit)) {
+        onBytes(size);
+        return hit;
+      }
+
+      const controller = new AbortController();
+      const stop = () => controller.abort();
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      let timer = setTimeout(stop, 30000);
+      try {
+        const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(url + ' HTTP ' + response.status);
+        const reader = response.body.getReader();
+        while (true) {
+          clearTimeout(timer);
+          timer = setTimeout(stop, 30000);
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (offset + value.length > size) throw new Error('Oversized part: ' + url);
+          bytes.set(value, offset);
+          offset += value.length;
+          onBytes(offset);
+        }
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+      }
+      if (offset !== size || !await valid(bytes)) throw new Error('Invalid part: ' + url);
+      if (cache) await tryCache(() => cache.put(url, new Response(bytes)));
+      return bytes;
+    }
 
     document.addEventListener('DOMContentLoaded', async () => {
       const loader = document.getElementById('loader');
@@ -245,7 +306,131 @@
           return;
         }
 
+        async function startChapters() {
+          if (!globalThis.crypto?.subtle) {
+            showError('分章載入需要安全連線。請使用 HTTPS 或本機 localhost 開啟。');
+            return;
+          }
+          const canvas = document.getElementById('canvas');
+          const sizes = GODOT_CONFIG.fileSizes;
+          const sizeOf = name => CHAPTER_PACKS[name].reduce((sum, part) => sum + part[1], 0);
+          const total = sizes['index.wasm'] + sizeOf('core') + sizeOf('shared');
+          const bytes = { wasm: 0, core: 0, shared: 0 };
+          const update = () => showProgress(bytes.wasm + bytes.core + bytes.shared, total);
+          const engine = new Engine({
+            ...GODOT_CONFIG, canvas,
+            onProgress(current) { bytes.wasm = current; update(); }
+          });
+
+          async function download(name, progressChanged) {
+            const parts = CHAPTER_PACKS[name];
+            const pack = parts.length > 1 ? new Uint8Array(sizeOf(name)) : null;
+            let offset = 0;
+            for (const [url, size] of parts) {
+              for (let attempt = 1; ; attempt++) {
+                try {
+                  const data = await fetchPart(url, size, n => progressChanged(offset + n));
+                  if (!pack) return data.buffer;
+                  pack.set(data, offset);
+                  offset += size;
+                  break;
+                } catch (error) {
+                  if (attempt === 4) throw error;
+                  progressChanged(offset);
+                  await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+              }
+            }
+            return pack.buffer;
+          }
+
+          function copy(name, buffer) {
+            engine.copyToFS(name + '.pck', buffer);
+            buffer.transfer?.(0);
+          }
+
+          const init = Engine.load(GODOT_CONFIG.executable, sizes['index.wasm'])
+            .then(() => engine.init(GODOT_CONFIG.executable));
+          await Promise.all(['core', 'shared'].map(async name => {
+            const [, buffer] = await Promise.all([init, download(name, n => { bytes[name] = n; update(); })]);
+            copy(name, buffer);
+          }));
+
+          const titles = ['舊城風雲', '不夜商圈', '七期暗潮', '朝馬暴走', '東海夜行', '大肚山之巔', '海線狂潮', '港口決戰'];
+          const jobs = new Map();
+          const retry = document.querySelector('#error .retry');
+          const packTitles = {
+            late_shared: '後續章節共用素材', city: '街景與配樂', records: '紀錄與海景',
+            egg: '逢甲射氣球', deferred: '第一廣場與舊城後段', ending: '結局',
+          };
+          const title = name => packTitles[name] ?? titles[Number(name.slice(-2)) - 1];
+          function render() {
+            const pending = [...jobs.values()].filter(job => job.blocking && !job.mounted);
+            const current = pending.find(job => job.failed) || pending[0];
+            if (!current) {
+              loader.remove();
+              canvas.focus();
+              return;
+            }
+            if (!loader.isConnected) document.body.append(loader);
+            document.getElementById('boot').hidden = false;
+            document.getElementById('error').hidden = true;
+            if (current.failed) {
+              retry.textContent = '重試';
+              retry.onclick = event => {
+                event.preventDefault();
+                jobs.delete(current.name);
+                return window.requestChapter(current.name, true);
+              };
+              showError(title(current.name) + '載入失敗，請檢查網路連線後重試。');
+              return;
+            }
+            showProgress(current.bytes, sizeOf(current.name));
+            const chapter = pending.find(job => job.name.startsWith('chapter_') || ['deferred', 'ending'].includes(job.name));
+            status.textContent = '正在載入' + title(chapter?.name ?? current.name);
+          }
+          window.chapterReady = name => name === 'enabled' || jobs.get(name)?.ready === true;
+          window.chapterMounted = (name, success) => {
+            if (name === 'shared') {
+              if (success) loader.remove();
+              else showError('無法開啟遊戲，請重新載入。');
+              return;
+            }
+            const job = jobs.get(name);
+            job.mounted = success;
+            job.failed = !success;
+            job.ready = success;
+            if (job.blocking) render();
+          };
+          window.requestChapter = (name, blocking) => {
+            let job = jobs.get(name);
+            if (!job) {
+              job = { name, bytes: 0, blocking };
+              jobs.set(name, job);
+              job.promise = download(name, n => {
+                job.bytes = n;
+                if (job.blocking) render();
+              }).then(buffer => {
+                copy(name, buffer);
+                job.ready = true;
+              }).catch(error => {
+                console.warn('Chapter download failed', name, error);
+                job.failed = true;
+                if (job.blocking) render();
+              });
+            }
+            if (blocking && !job.mounted) {
+              job.blocking = true;
+              render();
+            }
+            return job.promise;
+          };
+          showProgress(1, 1);
+          await engine.start({ args: ['--main-pack', 'core.pck', ...GODOT_CONFIG.args] });
+        }
+
         async function start() {
+          if (CHAPTER_PACKS) return startChapters();
           if (!PACK_PARTS.length) {
             const engine = new Engine(GODOT_CONFIG);
             await engine.startGame({ canvas: document.getElementById('canvas'), onProgress: showProgress });
