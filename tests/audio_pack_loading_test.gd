@@ -46,7 +46,11 @@ func _test_audio(sound: Node) -> bool:
 	if music.stream == null or music.stream.resource_path != "res://assets/audio/museum_intro.ogg":
 		push_error("Museum boss intro did not load")
 		return false
-	await create_timer(0.1).timeout
+	await create_timer(0.5).timeout
+	for file in ["station_ambience", "peritune/battle_fun", "peritune/battle_fun_accent", "peritune/battle_fun_pulse"]:
+		if ResourceLoader.has_cached("res://assets/audio/%s.ogg" % file):
+			push_error("Museum retained station audio: " + file)
+			return false
 	if not _mount("late_shared") or not _mount("chapter_02"):
 		return false
 	sound.set_scene(2, "sogo")

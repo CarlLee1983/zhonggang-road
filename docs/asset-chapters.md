@@ -89,4 +89,4 @@ Godot 應列出 `Chapter packs: 402 assets and main scene loaded` 和 `Audio pac
 
 Web release 範本拒絕以命令列指定場景。專案從 `chapter_boot.tscn` 啟動，分章版先掛載 shared 再載入主場景，完整包直接進主場景。第一章街景等由 DistrictTextures 按需讀取，離開車站清除裁切圖。後續區域才需要的街景與貨物也改在繪製時讀取。`chapter_loader.gd` 在章末預載、過站或選檔時掛載所需包。每包同一頁只掛一次，第二章以後與結局共用 late_shared。
 
-音訊按站準備，跨章清除舊配樂、環境音和廣播引用，淡出中的聲音與勝利短曲保留到播完。港口變奏也供幽靈船使用。網頁複製分片至 Godot 虛擬檔案系統後，支援 transfer 的瀏覽器會解除下載緩衝區。掛載的 PCK 仍留在該分頁內。Cache Storage 儲存已驗證分片，與 IndexedDB 存檔分開。
+音訊按站準備。切換場景時釋放上一站的配樂與環境音引用，同場重試沿用原本的混音。播放器保留仍在淡出的聲音與勝利短曲，跨章再清除廣播和共用音效引用。港口變奏也供幽靈船使用。網頁複製分片至 Godot 虛擬檔案系統後，支援 transfer 的瀏覽器會解除下載緩衝區。掛載的 PCK 仍留在該分頁內。Cache Storage 儲存已驗證分片，與 IndexedDB 存檔分開。

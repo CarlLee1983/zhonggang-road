@@ -506,6 +506,9 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		if key != _scene_key:
 			_finale.stream = null
 			_finale = null
+	if key != _scene_key:
+		# Outgoing music and victory players keep their streams until playback ends.
+		_city.clear()
 	_music.pitch_scale = 1.0
 	_scene_key = key
 	_city_stop = stop if city else ""
@@ -562,7 +565,6 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 
 
 func _release_chapter_audio() -> void:
-	_city.clear()
 	_tracks.clear()
 	if _reprise_fade == 0.0:
 		_reprise.stream = null
