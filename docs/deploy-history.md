@@ -226,3 +226,19 @@ SHA-256 a4f849ef271249e459a09f0782e4768bbe8c31c427c3dab4dfd0956bd41c4cf7
 87 項遊戲測試與 11 項 Web 測試通過。已驗證四片重組，以及 Chrome 開局、蓄力與衝拳畫面。
 
 🤖 Generated with Claude Code
+
+## 2026-12-23 18:05 發布阿豪出拳、踢擊、蓄力與受擊的表情
+
+原 commit `c99c4f32f069b6be3e0872bdf2bdab4518aa4a25`
+
+讓網頁玩家看見咬牙、喊聲、大吼與吃痛的表情，必殺特寫同步更新。保留現行版分片與舊 index.pck，官網 site/ 不變。為符合站台容量，已移除更早版本的分片。
+
+遊戲來源 main 3fbb753a95177a351ca7fce0452c636b933cef61
+Godot 4.8 Web PCK 295486088 bytes
+SHA-256 a4f849ef271249e459a09f0782e4768bbe8c31c427c3dab4dfd0956bd41c4cf7
+
+87 項遊戲測試與 11 項 Web 測試通過。已驗證四片重組，以及 Chrome 開局、蓄力與衝拳畫面。
+
+本分支只保留最新部署，較早的部署紀錄見 main 的 docs/deploy-history.md。
+
+🤖 Generated with Claude Code
