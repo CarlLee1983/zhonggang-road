@@ -2,7 +2,8 @@ extends RefCounted
 
 const Textures := preload("res://district_textures.gd")
 const Station := preload("res://station.gd")
-const SCREENS := preload("res://assets/streets/streetscape.png")
+static var SCREENS: Texture2D:
+	get: return Textures.art("res://assets/streets/streetscape.png")
 # Original architecture above each curb. The longer entrances also keep the
 # eastern end of the original panoramas. The two plazas share one texture.
 const ENTRANCE := {

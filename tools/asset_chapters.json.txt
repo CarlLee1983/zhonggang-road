@@ -76,7 +76,7 @@
   "assets/audio/peritune/battle_fun_accent.ogg": ["core", "1", "4", "5", "7"],
   "assets/audio/peritune/battle_fun_pulse.ogg": ["core", "1", "4", "5", "7"],
   "assets/audio/peritune/chinatown.ogg": ["1", "2", "3", "4", "5", "6", "7", "8"],
-  "assets/audio/peritune/crane_reprise.ogg": ["8"],
+  "assets/audio/peritune/crane_reprise.ogg": ["8", "ending"],
   "assets/audio/peritune/cyberpunk_city.ogg": ["1", "2", "3", "5", "6", "8", "ending"],
   "assets/audio/peritune/cyberpunk_city_accent.ogg": ["1", "2", "3", "5", "6", "8", "ending"],
   "assets/audio/peritune/cyberpunk_city_pulse.ogg": ["1", "2", "3", "5", "6", "8", "ending"],

@@ -43,8 +43,8 @@ const SCORES := {
 	}},
 }
 const PA_DELAY := 0.6
-const PA_WELCOME = preload("res://assets/audio/station_foley/pa.wav")
-const PA_TRAIN = preload("res://assets/audio/station_foley/pa_train.wav")
+var _pa_welcome: AudioStream
+var _pa_train: AudioStream
 const STATION_FOLEY_DB := {
 	"tile_1": -25.0, "tile_2": -25.0, "asphalt_1": -24.0, "asphalt_2": -24.0,
 	"tunnel_1": -24.0, "tunnel_2": -24.0,
@@ -115,6 +115,8 @@ var _finale_blend := 0.0
 var _egg_score := AudioStreamSynchronized.new()
 var _city: Dictionary[String, Dictionary] = {}
 var _city_stop := ""
+var _chapter := 0
+var _score_refs: Dictionary[String, WeakRef] = {}
 var _pending_music: Array[AudioStream] = []
 var _fade := 0.0
 var _outgoing_db := 0.0
@@ -239,11 +241,11 @@ func _ready() -> void:
 	_register("station_whoosh", [Vector3(135, 405, 0.13)])
 	_register("perfect_dodge", [Vector3(880, 1319, 0.055), Vector3(1760, 1661, 0.105)])
 	_register("station_dodge", [Vector3(697, 982, 0.10)])
-	_register_player("station_pa", PA_WELCOME, &"Ambience")
+	_register_player("station_pa", null, &"Ambience")
 	_players["station_pa"].max_polyphony = 1
 	for clip: String in STATION_FOLEY_DB:
 		var id := "station_" + clip
-		_register_player(id, load("res://assets/audio/station_foley/%s.wav" % clip), &"Combat")
+		_register_player(id, null, &"Combat")
 		_players[id].volume_db = STATION_FOLEY_DB[clip]
 		_players[id].max_polyphony = 1
 	_prepare_district_foley()
@@ -326,10 +328,6 @@ func _prepare_city_score(stop: String) -> void:
 		var track: Dictionary = SCORES[name]
 		if not track.bars.has(stop):
 			continue
-		var master := _score_audio(name)
-		var is_rest := name == "chinatown"
-		var accent := _score_audio(name + "_accent") if not is_rest else null
-		var pulse := _score_audio(name + "_pulse") if not is_rest else null
 		var bar_seconds: float = 240.0 / track.bpm
 		var start_bar: int = track.bars[stop]
 		var retry_bar := 20 if stop == "shalu" else start_bar + 4
@@ -339,20 +337,28 @@ func _prepare_city_score(stop: String) -> void:
 			"retry_position": retry_bar * bar_seconds,
 			"trim_db": track.trim_db,
 		}
-		if is_rest:
-			entry.stream = master
+		if name == "chinatown":
+			entry.stream = _score_audio(name)
 		else:
-			var score := AudioStreamSynchronized.new()
-			score.stream_count = 3
-			score.set_sync_stream(SCORE_MASTER, master)
-			score.set_sync_stream(SCORE_ACCENT, accent)
-			score.set_sync_stream(SCORE_PULSE, pulse)
+			# Retry can reuse a mix still held by a listener without pinning its stems.
+			var score: AudioStreamSynchronized
+			if _score_refs.has(stop):
+				score = _score_refs[stop].get_ref()
+			if score == null:
+				score = AudioStreamSynchronized.new()
+				score.stream_count = 3
+				score.set_sync_stream(SCORE_MASTER, _score_audio(name))
+				score.set_sync_stream(SCORE_ACCENT, _score_audio(name + "_accent"))
+				score.set_sync_stream(SCORE_PULSE, _score_audio(name + "_pulse"))
+				_score_refs[stop] = weakref(score)
 			entry.stream = score
 		if stop in BOSS_STOPS:
 			entry.intro = _city_audio(stop, "intro")
 			var id := stop + "_victory"
-			_register_player(id, _city_audio(stop, "victory"), &"Music")
-			_players[id].volume_db = CITY_VOLUME_DB
+			if not _players.has(id):
+				_register_player(id, null, &"Music")
+				_players[id].volume_db = CITY_VOLUME_DB
+			entry.victory = _city_audio(stop, "victory")
 		_city[stop] = entry
 		return
 
@@ -379,6 +385,8 @@ func _process(dt: float) -> void:
 		_reprise_fade = maxf(0.0, _reprise_fade - dt)
 		if _reprise_fade == 0.0:
 			_reprise.stop()
+			if _chapter != 8:
+				_reprise.stream = null
 		else:
 			_reprise.volume_db = _outgoing_reprise_db + linear_to_db(_reprise_fade / TRANSITION_SECONDS)
 	elif _reprise.playing or _reprise_blend > 0.0:
@@ -386,6 +394,7 @@ func _process(dt: float) -> void:
 	if _fade == 0.0 and _cue_duck_db == 0.0 and _victory_duck_db == 0.0:
 		return
 	if _victory != null and not _victory.playing:
+		_victory.stream = null
 		_victory = null
 	if _victory == null:
 		_victory_duck_db = move_toward(_victory_duck_db, 0.0, dt * -VICTORY_DUCK_DB / VICTORY_RELEASE_SECONDS)
@@ -415,6 +424,8 @@ func cue(id: String) -> void:
 	var player: AudioStreamPlayer = _players.get(id)
 	if player == null or (_quiet and player.bus != &"Music"):
 		return
+	if player.stream == null and id.trim_prefix("station_") in STATION_FOLEY_DB:
+		player.stream = load("res://assets/audio/station_foley/%s.wav" % id.trim_prefix("station_"))
 	if player in _district_foley and (_paused or player.playing):
 		return
 	if id in ["punch", "kick", "heavy_hit", "boss_hit"]:
@@ -460,6 +471,8 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	if key == _scene_key and not retry:
 		return
 	if retry or mode in ["title", "lost", "won"]:
+		if _victory != null:
+			_victory.stream = null
 		_victory = null
 		_victory_duck_db = 0.0
 		for player: AudioStreamPlayer in _players.values():
@@ -504,6 +517,10 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	_cue_duck_db = 0.0
 	_shop_open = false
 	_ambience.stop()
+	_ambience.stream = null
+	if _chapter != chapter or mode == "title":
+		_release_chapter_audio()
+		_chapter = chapter
 	if city:
 		if not _city.has(stop):
 			_prepare_city_score(stop)
@@ -542,6 +559,18 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_music.play()
 	_music.stream_paused = _paused
 	_apply_music_volume()
+
+
+func _release_chapter_audio() -> void:
+	_city.clear()
+	_tracks.clear()
+	if _reprise_fade == 0.0:
+		_reprise.stream = null
+	_pa_welcome = null
+	_pa_train = null
+	_players["station_pa"].stream = null
+	for clip: String in STATION_FOLEY_DB:
+		_players["station_" + clip].stream = null
 
 
 func _fade_score() -> void:
@@ -604,9 +633,13 @@ func _update_announcement(active: bool, cleared: int, dt: float) -> void:
 	var pa := _players["station_pa"]
 	var announcement: AudioStream
 	if cleared < 3:
-		announcement = PA_WELCOME
+		if _pa_welcome == null:
+			_pa_welcome = load("res://assets/audio/station_foley/pa.wav")
+		announcement = _pa_welcome
 	elif cleared >= 6 and cleared < 9:
-		announcement = PA_TRAIN
+		if _pa_train == null:
+			_pa_train = load("res://assets/audio/station_foley/pa_train.wav")
+		announcement = _pa_train
 	if announcement == null:
 		_pa_wait = PA_DELAY
 		if pa.playing:
@@ -699,8 +732,9 @@ func boss_victory() -> void:
 	_pending_music.clear()
 	_fade_score()
 	if _victory != null:
-		_victory.stop()
+		_victory.stream = null
 	_victory = _players[_city_stop + "_victory"]
+	_victory.stream = _city[_city_stop].victory
 	# Keep the fanfare audible if the next stop begins before it finishes.
 	_victory_duck_db = VICTORY_DUCK_DB
 	_victory.play()

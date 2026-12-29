@@ -30,12 +30,11 @@ const StationLuggageView = preload("res://station_luggage_view.gd")
 const Station = preload("res://station.gd")
 const Route = preload("res://route.gd")
 const DistrictView = preload("res://district_view.gd")
-const STREET = preload("res://assets/station-street.png")
 const STATION_BLOCKS := [
-	STREET,
-	preload("res://assets/station-arcade.png"),
-	preload("res://assets/station-transit.png"),
-	preload("res://assets/station-sunset.png"),
+	"res://assets/station-street.png",
+	"res://assets/station-arcade.png",
+	"res://assets/station-transit.png",
+	"res://assets/station-sunset.png",
 ]
 const FOLIAGE_FRAMES := [
 	Rect2i(43, 22, 687, 326), Rect2i(806, 22, 688, 322),
@@ -289,7 +288,7 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 		for i in STATION_BLOCKS.size():
 			var x := i * (BLOCK_WIDTH - OVERLAP) - 12.0 - skyline
 			if x < Station.VIEW_WIDTH and x + BLOCK_WIDTH > 0:
-				_station_block(canvas, STATION_BLOCKS[i], x, i > 0)
+				_station_block(canvas, Textures.art(STATION_BLOCKS[i]), x, i > 0)
 	elif stop in [1, 4]:
 		var blocks := PLAZA_BLOCKS if stop == 1 else NIGHT_BLOCKS
 		for i in blocks.size():
@@ -335,14 +334,30 @@ func street(canvas: CanvasItem, offset: float, time: float, stop: int, title := 
 		_station_lights(canvas, skyline, time)
 
 
+static func release_cutouts() -> void:
+	if _foliage.is_empty():
+		return
+	_foliage.clear()
+	_loader_fall.clear()
+	StationPorterView.release_cutouts()
+	preload("res://station_cels.gd").release_cutouts()
+	preload("res://throw_fx.gd").release_cutouts()
+	OldCityView.release_cutouts()
+	StationHumansView.release_cutouts()
+
+
 static func prepare() -> void:
+	if not _foliage.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	StationPorterView.prepare()
+	preload("res://station_cels.gd").prepare()
+	preload("res://throw_fx.gd").prepare()
 	OldCityView.prepare_falls()
 	StationHumansView.prepare()
-	if _foliage.is_empty() and DisplayServer.get_name() != "headless":
-		_loader_fall = preload("res://station_cels.gd")._cutout(
-				load("res://assets/characters/station_loader_fall.png"), LOADER_FALL_FRAMES)
-		_foliage = preload("res://station_cels.gd")._cutout(
-				preload("res://assets/props/station_branches.png"), FOLIAGE_FRAMES)
+	_loader_fall = preload("res://station_cels.gd")._cutout(
+			load("res://assets/characters/station_loader_fall.png"), LOADER_FALL_FRAMES)
+	_foliage = preload("res://station_cels.gd")._cutout(
+			preload("res://assets/props/station_branches.png"), FOLIAGE_FRAMES)
 
 
 func _station_wind(canvas: CanvasItem, offset: float, time: float) -> void:
@@ -378,7 +393,7 @@ func _station_road(canvas: CanvasItem, offset: float) -> void:
 	const WIDTH := 1971.0
 	var x := -fposmod(offset + 33.0, WIDTH)
 	while x < Station.VIEW_WIDTH:
-		canvas.draw_texture_rect_region(STATION_BLOCKS[1], Rect2(x, 512, WIDTH, 220), ASPHALT)
+		canvas.draw_texture_rect_region(Textures.art(STATION_BLOCKS[1]), Rect2(x, 512, WIDTH, 220), ASPHALT)
 		x += WIDTH
 
 

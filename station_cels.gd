@@ -29,6 +29,12 @@ static var _traveler: Array[ImageTexture] = []
 static var _walker: Array[ImageTexture] = []
 
 
+static func release_cutouts() -> void:
+	_bags.clear()
+	_traveler.clear()
+	_walker.clear()
+
+
 static func prepare() -> void:
 	if not _bags.is_empty() or DisplayServer.get_name() == "headless":
 		return

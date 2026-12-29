@@ -26,6 +26,11 @@ static func _cutout(sheet: Texture2D) -> ImageTexture:
 	return ImageTexture.create_from_image(body)
 
 
+static func release_cutouts() -> void:
+	poses = null
+	falls = null
+
+
 static func prepare() -> void:
 	if poses == null and DisplayServer.get_name() != "headless":
 		poses = _cutout(load("res://assets/characters/station_porter.png"))

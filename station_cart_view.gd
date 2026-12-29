@@ -1,7 +1,9 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Station = preload("res://station.gd")
-const SHEET := preload("res://assets/characters/station_cart.png")
+static var SHEET: Texture2D:
+	get: return Textures.art("res://assets/characters/station_cart.png")
 const DEFEAT_TIME := 1.12
 const DECK := Vector2(0, -40)
 const WHEELS := [Vector2(-60, -23), Vector2(13, -19)]

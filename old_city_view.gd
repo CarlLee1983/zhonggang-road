@@ -61,6 +61,10 @@ static var _falls := {}
 const CELL := Vector2(256, 208)
 
 
+static func release_cutouts() -> void:
+	_falls.clear()
+
+
 static func prepare_falls() -> void:
 	if not _falls.is_empty() or DisplayServer.get_name() == "headless":
 		return

@@ -1,10 +1,12 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const MachineFx = preload("res://mob_machine_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
-const SHEET := preload("res://assets/characters/plaza_speaker.png")
+static var SHEET: Texture2D:
+	get: return Textures.art("res://assets/characters/plaza_speaker.png")
 const CELL := Vector2(256, 192)
 const DEFEAT_TIME := 0.82
 # Midpoint of the two cones in frames 4–6.

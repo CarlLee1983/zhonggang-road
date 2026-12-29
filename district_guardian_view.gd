@@ -5,7 +5,8 @@ const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const Moves = preload("res://district_guardians.gd")
 const StreetEnemiesView = preload("res://street_enemies_view.gd")
-const CARGO = preload("res://assets/props/district_cargo.png")
+static var CARGO: Texture2D:
+	get: return Textures.art("res://assets/props/district_cargo.png")
 const CELL := Vector2(352, 240)
 const ANCHOR := Vector2(176, 232)
 # Keep the original jump, slap and split cels addressable in a lethal contact snapshot.

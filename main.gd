@@ -78,6 +78,8 @@ const KEYS = {
 }
 
 var save_directory := "user://saves"
+var chapters := preload("res://chapter_loader.gd").new()
+var _after_load: Callable
 var session: RunSession
 var menu := StartMenu.new()
 var shake_enabled := true
@@ -201,10 +203,6 @@ var _race_audio := RaceAudio.new()
 var _race_held: Array[String] = []
 
 func _ready() -> void:
-	StationView.StationPorterView.prepare()
-	preload("res://station_cels.gd").prepare()
-	StationView.prepare()
-	ThrowFx.prepare()
 	add_child(sound)
 	add_child(_race_audio)
 	add_child(scenery)
@@ -343,17 +341,26 @@ func _track_dash(event: InputEventKey) -> void:
 	_tap_remaining = DASH_TAP_WINDOW
 
 
+func _prefetch_after_boss() -> void:
+	if game.stage == Route.FINAL_STAGE:
+		chapters.prefetch("ending")
+	elif game.is_chapter_end():
+		chapters.prefetch("chapter_%02d" % Route.STOPS[Route.next_stage(game.stage)].chapter)
+
+
 func _set_scene_music(retry: bool = false) -> void:
 	if game.ghost_room >= 0:
 		sound.set_scene(8, "boss" if game.ghost_room >= 4 else "outlet", retry)
 		return
 	var stop: Dictionary = Route.STOPS[game.stage]
+	if stop.type == "boss" and game.traffic == null:
+		_prefetch_after_boss()
 	var mode: String = stop.get("music", stop.type)
 	sound.set_scene(stop.chapter, mode, retry)
 
 
 func _input(event: InputEvent) -> void:
-	if menu.page != "":
+	if menu.page != "" or chapters.waiting != "":
 		return
 	for action: String in _race_held.duplicate():
 		if event.is_action_released(action) and not Input.is_action_pressed(action):
@@ -522,7 +529,25 @@ func show_title() -> void:
 	sound.set_scene(1, "station", true)
 
 
+func _wait_for_pack(pack: String, resume: Callable) -> bool:
+	if chapters.require(pack):
+		return false
+	_after_load = resume
+	_touch.cancel_all()
+	_touch.set_process_input(false)
+	_reset_combat_input()
+	return true
+
+
 func begin_slot(slot: int, resume: bool) -> bool:
+	var pack := "chapter_01"
+	if resume:
+		var run: Dictionary = session.slots[slot - 1]
+		if not session.can_resume(slot):
+			return false
+		pack = "ending" if run.checkpoint.won or run.chapter == 9 else "chapter_%02d" % run.chapter
+	if _wait_for_pack(pack, begin_slot.bind(slot, resume)):
+		return true
 	var opened := session.resume_run(self, slot) if resume else session.start(self, slot)
 	if opened:
 		_reset_camera()
@@ -534,7 +559,20 @@ func begin_slot(slot: int, resume: bool) -> bool:
 	return opened
 
 
+func _start_ending() -> void:
+	session.finish_port_load()
+	sound.set_scene(8, "won")
+
+
 func _physics_process(dt: float) -> void:
+	if chapters.waiting != "":
+		if chapters.poll():
+			_touch.set_process_input(true)
+			wait_for_release = _combat_key_held()
+			var resume := _after_load
+			_after_load = Callable()
+			resume.call()
+		return
 	if menu.step(self, dt):
 		_focus.visible = false
 		if session.active == 0:
@@ -547,6 +585,8 @@ func _physics_process(dt: float) -> void:
 		return
 	var before := elapsed
 	_play_frame(dt)
+	if chapters.waiting != "":
+		return
 	if elapsed > before and game.station != null and Station.has_segments(game.stage):
 		station_view.update_station(game, roundf(camera_x) - _shake(), dt)
 	_update_street_zoom(dt)
@@ -912,6 +952,8 @@ func _play_frame(dt: float) -> void:
 	if game.hero.pose in ["dodge", "hurt", "knocked_down"] or damage != null or stage != game.stage:
 		_dash_direction = 0
 	var crossed := crossing and game.traffic == null
+	if crossed:
+		_prefetch_after_boss()
 	if room != game.ghost_room:
 		_fallen = null
 		_set_scene_music()
@@ -1118,7 +1160,10 @@ func _play_frame(dt: float) -> void:
 		sound.cue("jump")
 	# Changing to the ending score stops existing cues. Start the final hit afterwards.
 	if previous != game.state and game.state == "won":
-		sound.set_scene(Route.STOPS[game.stage].chapter, game.state)
+		if _wait_for_pack("ending", _start_ending):
+			session.observe(self, true)
+			return
+		_start_ending()
 	var hit_shown := false
 	var contact_delay := 0.0
 	# The last movement tick can sweep one foe and land the finishing punch on another.
@@ -1174,7 +1219,12 @@ func _play_frame(dt: float) -> void:
 			station_view.puppet_exit(game.street_events.puppet_stop_pos, game.street_events.puppet_broken)
 			if game.street_events.puppet_broken:
 				sound.cue("station_defeat")
-	if first_step and game.started or stage != game.stage:
+	if stage != game.stage and Route.STOPS[stage].chapter != Route.STOPS[game.stage].chapter:
+		# Commit the new entrance even if the browser reloads during the download.
+		session.observe(self)
+		if not _wait_for_pack("chapter_%02d" % Route.STOPS[game.stage].chapter, _set_scene_music):
+			_set_scene_music()
+	elif first_step and game.started or stage != game.stage:
 		_set_scene_music()
 	# Switching to the defeat score stops active players, including the final hit.
 	if previous != game.state and game.state == "lost":
@@ -1740,9 +1790,15 @@ func _sync_textures() -> void:
 	if menu.page != "" and session.active == 0:
 		mode = "egg" if menu.page == "egg" else "menu"
 	DistrictTextures.sync_stage(game.stage, mode)
+	if game.stage == 0 and mode.is_empty():
+		StationView.prepare()
+	else:
+		StationView.release_cutouts()
 
 
 func _draw_scenery() -> void:
+	if chapters.waiting != "":
+		return
 	_sync_textures()
 	if menu.page != "" and session.active == 0:
 		station_view.street(scenery, 100, elapsed + 5, 0, true)
@@ -1967,6 +2023,8 @@ func _draw_port_ending() -> void:
 
 
 func _draw() -> void:
+	if chapters.waiting != "":
+		return
 	_sync_textures()
 	if menu.page != "" and session.active == 0:
 		_draw_hero(self, game.hero.pos)
@@ -2412,6 +2470,8 @@ func _draw_intro() -> void:
 
 
 func _draw_chief() -> void:
+	if chapters.waiting != "":
+		return
 	if intro == null or intro.time >= BossIntro.FIGHT:
 		chief.transform = Transform2D.IDENTITY
 	if game.boss_stun > 0.0 and not game.enemies.is_empty():

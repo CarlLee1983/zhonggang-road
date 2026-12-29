@@ -1,9 +1,11 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const HumanFx = preload("res://mob_human_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
-const SHEET := preload("res://assets/characters/plaza_kingpin.png")
+static var SHEET: Texture2D:
+	get: return Textures.art("res://assets/characters/plaza_kingpin.png")
 const CELL := Vector2(256, 192)
 const WALK := [2, 3, 4, 1]
 const DEFEAT_TIME := 1.1

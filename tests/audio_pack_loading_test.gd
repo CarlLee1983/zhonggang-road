@@ -36,6 +36,8 @@ func _test_audio(sound: Node) -> bool:
 		if ResourceLoader.has_cached("res://assets/audio/%s.ogg" % file):
 			push_error("Station loaded later audio: " + file)
 			return false
+	sound.set_street_mix(false, 0, 1.0, 1.0, false, 12)
+	sound.cue("station_parcel")
 	await create_timer(0.1).timeout
 	sound.set_scene(1, "museum")
 	var music := sound.get_node("Music") as AudioStreamPlayer
@@ -43,13 +45,23 @@ func _test_audio(sound: Node) -> bool:
 		push_error("Museum boss intro did not load")
 		return false
 	await create_timer(0.1).timeout
-	if not _mount("chapter_02"):
+	if not _mount("late_shared") or not _mount("chapter_02"):
 		return false
 	sound.set_scene(2, "sogo")
 	if ambience.stream == null or ambience.stream.resource_path != "res://assets/audio/sogo_ambience.ogg":
 		push_error("SOGO ambience did not load on entry")
 		return false
-	await create_timer(0.1).timeout
+	await create_timer(0.5).timeout
+	for file in ["station_ambience.ogg", "station_foley/pa.wav", "station_foley/parcel.wav",
+			"museum_ambience.ogg", "museum_intro.ogg", "museum_victory.ogg"]:
+		if ResourceLoader.has_cached("res://assets/audio/" + file):
+			push_error("Chapter 2 retained chapter 1 audio: " + file)
+			return false
+	sound.set_scene(1, "museum")
+	if not music.playing or music.stream.resource_path != "res://assets/audio/museum_intro.ogg" \
+			or not ambience.playing or ambience.stream.resource_path != "res://assets/audio/museum_ambience.ogg":
+		push_error("Revisiting museum did not restore its intro and ambience")
+		return false
 	if not _mount("chapter_08"):
 		return false
 	sound.set_scene(8, "boss")
@@ -65,5 +77,11 @@ func _test_audio(sound: Node) -> bool:
 		if not ResourceLoader.has_cached("res://assets/audio/%s.ogg" % file):
 			push_error("Missing ending audio: " + file)
 			return false
-	print("Audio packs: station, SOGO, crane and ending passed")
+	sound.set_scene(1, "title", true)
+	await create_timer(0.5).timeout
+	for file in ["crane_ambience", "crane_intro", "crane_victory", "peritune/crane_reprise", "ending_score", "ending_coda"]:
+		if ResourceLoader.has_cached("res://assets/audio/%s.ogg" % file):
+			push_error("Title retained final chapter audio: " + file)
+			return false
+	print("Audio packs: station, SOGO, crane, ending and chapter release passed")
 	return true

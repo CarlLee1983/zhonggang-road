@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -62,7 +64,7 @@ test('routes imported data and metadata together, keeping boot files in core', t
   }
   assert.deepEqual(names('core'), ['res://.godot/uid_cache.bin', 'res://main.gdc', 'res://assets/font.ttf']);
   assert.deepEqual(names('chapter_01'), ['res://.godot/imported/a.ctex', 'res://assets/a.png.import']);
-  assert.deepEqual(names('shared'), ['res://assets/b.ogg']);
+  assert.deepEqual(names('late_shared'), ['res://assets/b.ogg']);
   assert.deepEqual(names('ending'), ['res://assets/end.png']);
   assert.ok(readFileSync(join(dir, 'chapter_01.pck')).includes('pixel'));
 });
@@ -74,4 +76,50 @@ test('fails before writing on missing or invalid mappings and never overwrites a
   assert.throws(() => splitChapters(asset, { 'assets/x.png': ['9'] }, dir), /assets\/x.png/);
   splitChapters(fixture({ 'docs/impact-reference.png': 'ref' }), {}, dir);
   assert.throws(() => splitChapters(asset, { 'assets/x.png': ['1'] }, dir), /EEXIST/);
+});
+
+function webExport(t, files) {
+  const dir = output(t);
+  mkdirSync(dir);
+  const pack = fixture(files);
+  const html = `const GODOT_CONFIG = {"fileSizes":{"index.pck":${pack.length}}};
+const PACK_PARTS = [];
+const CHAPTER_PACKS = null;`;
+  writeFileSync(join(dir, 'index.pck'), pack);
+  writeFileSync(join(dir, 'index.html'), html);
+  return { dir, html };
+}
+
+test('chapter export lists verified parts per PCK without enabling full-pack downloads', t => {
+  const expected = {
+    core: 'main.gdc', shared: 'assets/vendor.png', late_shared: 'assets/bosses/black_swan.png',
+    chapter_01: 'assets/river.png', chapter_02: 'assets/sogo-night.png',
+    chapter_03: 'assets/props/errand_10.png', chapter_04: 'assets/chaoma-street.png',
+    chapter_05: 'assets/district3.png', chapter_06: 'assets/dadu-night.png',
+    chapter_07: 'assets/props/coast.png', chapter_08: 'assets/fx/crane_vfx.png',
+    ending: 'assets/ghost-ship/wrath.png',
+  };
+  const { dir } = webExport(t, Object.fromEntries(Object.values(expected).map(path => [path, 'x'])));
+  execFileSync(process.execPath, ['tools/split_pack.mjs', dir, '--chapters']);
+  const page = readFileSync(join(dir, 'index.html'), 'utf8');
+  assert.ok(page.includes('const PACK_PARTS = [];'));
+  const packs = JSON.parse(page.match(/const CHAPTER_PACKS = (.*);/)[1]);
+  assert.deepEqual(Object.keys(packs).sort(), Object.keys(expected).sort());
+  for (const [group, parts] of Object.entries(packs)) {
+    const data = Buffer.concat(parts.map(([name, size]) => {
+      const part = readFileSync(join(dir, name));
+      assert.equal(part.length, size);
+      assert.ok(size < 95_000_000);
+      assert.equal(name, `pack-${createHash('sha256').update(part).digest('hex')}.bin`);
+      return part;
+    }));
+    assert.deepEqual(inventory(data).resources.map(row => row.path), ['res://' + expected[group]]);
+  }
+});
+
+test('an incomplete chapter export fails without changing the original page', t => {
+  const { dir, html } = webExport(t, { 'main.gdc': 'script', 'assets/vendor.png': 'shared' });
+  assert.throws(() => execFileSync(process.execPath, ['tools/split_pack.mjs', dir, '--chapters'],
+    { stdio: 'pipe' }), /Missing.*chapter_01/);
+  assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), html);
 });

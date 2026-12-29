@@ -1,8 +1,10 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Station = preload("res://station.gd")
 const Machine = preload("res://street_machine_view.gd")
-const ART := preload("res://assets/characters/night_stall.png")
+static var ART: Texture2D:
+	get: return Textures.art("res://assets/characters/night_stall.png")
 const DEFEAT_TIME := 1.24
 # Coordinates in the original painting. The wheel contact line is y=1240.
 const FRAME := Rect2(0, 0, 1254, 1254)

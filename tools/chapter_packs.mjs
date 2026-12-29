@@ -15,7 +15,8 @@ function destination(row, chapters) {
     throw new Error('Missing or invalid chapter mapping for ' + key);
   }
   if (usage.includes('core')) return 'core';
-  if (usage.length > 1 || usage[0] === 'shared') return 'shared';
+  if (usage.includes('shared')) return 'shared';
+  if (usage.length > 1) return usage.includes('1') ? 'shared' : 'late_shared';
   if (usage[0] === 'ending') return 'ending';
   return 'chapter_0' + usage[0];
 }
@@ -39,6 +40,10 @@ function encode(pack, entries) {
     start += aligned(data.length);
   }
   return output;
+}
+
+export function loadChapters() {
+  return JSON.parse(readFileSync(new URL('./asset_chapters.json.txt', import.meta.url), 'utf8'));
 }
 
 export function splitChapters(pack, chapters, dir) {
@@ -68,6 +73,6 @@ export function splitChapters(pack, chapters, dir) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , input, dir] = process.argv;
   if (!dir) throw new Error('Usage: pnpm node tools/chapter_packs.mjs build/web/index.pck NEW_DIR');
-  const chapters = JSON.parse(readFileSync(new URL('./asset_chapters.json.txt', import.meta.url), 'utf8'));
+  const chapters = loadChapters();
   console.log(JSON.stringify(splitChapters(readFileSync(input), chapters, dir), null, 2));
 }

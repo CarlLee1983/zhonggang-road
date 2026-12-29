@@ -114,7 +114,7 @@ func _items(m) -> Array:
 			if run.is_empty():
 				return ["返回", "刪除存檔"]
 			var items := ["重新開始", "刪除存檔", "返回"]
-			if run.ending == "":
+			if m.session.can_resume(slot):
 				items.push_front("繼續遊戲")
 			return items
 		"confirm": return ["取消", action]
@@ -295,7 +295,7 @@ func _draw_slots(m) -> void:
 		m.draw_texture_rect_region(m.SHEET, Rect2(x + 25, y + 85, 82, 82), Rect2(87, 7, 181, 181))
 		_text(m, "第 %d 章" % run.chapter, x + 127, y + 115, 22, AQUA)
 		_text(m, run.location, x + 127, y + 154, 26, PAPER, 222)
-		var done: bool = run.ending != ""
+		var done: bool = not m.session.can_resume(i + 1)
 		_text(m, ENDINGS[run.ending] if done else "進行中", x + 26, y + 212, 25, GOLD)
 		_text(m, ("通關時間" if done else "遊玩時間") + "    " + _duration(run.seconds), x + 26, y + 258)
 		_text(m, "$%d       線索  %d" % [run.cash, run.clues], x + 26, y + 299)

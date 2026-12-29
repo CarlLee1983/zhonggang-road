@@ -1,11 +1,13 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
 const HumanFx = preload("res://mob_human_fx.gd")
 const BossVfx = preload("res://boss_vfx.gd")
 const StationCels = preload("res://station_cels.gd")
-const SHIELD := preload("res://assets/characters/station_shield.png")
+static var SHIELD: Texture2D:
+	get: return Textures.art("res://assets/characters/station_shield.png")
 # Full cels bounded at alpha 115. Use each stance's planted hips, not the panel's center.
 const SHIELD_FRAMES := [
 	Rect2i(94, 16, 196, 229), Rect2i(468, 17, 212, 228), Rect2i(858, 17, 201, 228), Rect2i(1233, 33, 200, 212),
@@ -16,11 +18,16 @@ const SHIELD_FRAMES := [
 const SHIELD_HIPS := [85, 83, 83, 85, 81, 60, 76, 87, 117, 115, 128, 93, 86, 87, 125, 145]
 const SHIELD_EDGE := [Vector2(28, -73), Vector2(-58, -105), Vector2(126, -93), Vector2(106, -76)]
 static var _shield: Array[ImageTexture] = []
-const KID := preload("res://assets/characters/station_kid.png")
-const BIG := preload("res://assets/characters/station_big.png")
-const DRIVER := preload("res://assets/characters/station_driver.png")
-const BOARD := preload("res://assets/characters/driver_board.png")
-const CLOSED := preload("res://assets/characters/driver_closed.png")
+static var KID: Texture2D:
+	get: return Textures.art("res://assets/characters/station_kid.png")
+static var BIG: Texture2D:
+	get: return Textures.art("res://assets/characters/station_big.png")
+static var DRIVER: Texture2D:
+	get: return Textures.art("res://assets/characters/station_driver.png")
+static var BOARD: Texture2D:
+	get: return Textures.art("res://assets/characters/driver_board.png")
+static var CLOSED: Texture2D:
+	get: return Textures.art("res://assets/characters/driver_closed.png")
 # Right-facing grip centers measured from the soles, in atlas order through stagger.
 const DRIVER_GRIPS := [
 	Vector2(48, -65), Vector2(48, -65), Vector2(61, -62), Vector2(54, -66),
@@ -29,12 +36,17 @@ const DRIVER_GRIPS := [
 	Vector2(50, -61), Vector2(59, -112),
 ]
 const BOARD_GRIP := Vector2(48, 90)
-const SANDAL := preload("res://assets/characters/kid_sandal.png")
+static var SANDAL: Texture2D:
+	get: return Textures.art("res://assets/characters/kid_sandal.png")
 const CONTACT := preload("res://assets/fx/mob_contact_vfx.png")
 # Fist centers in the two wind-up and two strike frames (8–11), relative to the soles.
 const KID_HANDS := [Vector2(-31, -75), Vector2(-27, -107), Vector2(76, -79), Vector2(28, -63)]
 const BIG_HANDS := [Vector2(-54, -52), Vector2(-43, -139), Vector2(96, -104), Vector2(54, -71)]
 const DEFEAT_TIME := 0.82
+
+
+static func release_cutouts() -> void:
+	_shield.clear()
 
 
 static func prepare() -> void:

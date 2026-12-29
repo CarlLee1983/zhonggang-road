@@ -56,14 +56,23 @@ work=$(mktemp -d)
 packs="$work/packs"
 pnpm node tools/chapter_packs.mjs build/web/index.pck "$packs" &&
 (
-  cd "$work" &&
+  cd "$work" || exit 1
+  set -e
   godot --headless --main-pack "$packs/core.pck" --script "$root/tests/chapter_packs_test.gd" -- "$packs" "$root/tools/asset_chapters.json.txt" &&
   godot --headless --main-pack "$packs/core.pck" --script "$root/tests/audio_pack_loading_test.gd" -- "$packs"
+  godot --headless --fixed-fps 60 --main-pack "$packs/core.pck" --script "$root/tests/isolated_pack_test.gd" -- "$packs"
+  for name in chapter_01 chapter_02 chapter_03 chapter_04 chapter_05 chapter_06 chapter_07 chapter_08 ending; do
+    godot --mute-audio --fixed-fps 60 --main-pack "$packs/core.pck" --script "$root/tests/isolated_pack_test.gd" -- "$packs" "$name"
+  done
 )
 ```
 
-逐筆保留原路徑、內容、大小、MD5 欄位與旗標，改寫位移與目錄，寫完讀回核對。匯入檔和其 `.import` 同包。含 core 標記者優先進核心包，腳本、UID 快取與原有的 docs/impact-reference.png 也在核心包。其餘共用或跨章檔進 shared，單一章節或結局自成一包。新增素材須同步更新用途表。匯出結果只供本機驗證，不會改動載入頁或取代現行發布用的四分片。
+逐筆保留原路徑、內容、大小、MD5 欄位與旗標，改寫位移與目錄，寫完讀回核對。匯入檔和其 `.import` 同包。含 core 標記者優先進核心包，腳本、UID 快取與原有的 docs/impact-reference.png 也在核心包。標記 shared 或含第一章的跨章檔進 shared，僅後續章節共用的 29 項素材進 late_shared。單一章節或結局自成一包。新增素材須同步更新用途表。這組命令只驗證 PCK。要讓網頁使用 12 個包，請照 README 的 `--chapters` 流程產生分片與清單。
 
-Godot 應列出 `Chapter packs: 402 assets and main scene loaded` 和 `Audio packs: station, SOGO, crane and ending passed`。同時檢查輸出無 SCRIPT ERROR 或 ERROR。單看退出碼可能漏掉相依腳本編譯失敗。前者按順序累積掛載，檢查過早可見及資源讀取，無法證明每章可獨立續玩。
+Godot 應列出 `Chapter packs: 402 assets and main scene loaded` 和 `Audio packs: station, SOGO, crane, ending and chapter release passed`。音訊測試用正常時鐘，固定幀率可能在音訊執行緒釋放播放物件前就檢查快取。逐章測試各自啟動新程序，確認 31 站和六個幽靈船房間可以續玩。另檢查輸出無 SCRIPT ERROR 或 ERROR，單看退出碼可能漏掉相依腳本編譯失敗。
 
-現在 `pearl_sealer_view.gd` 和 `executive_boss_fx.gd` 透過 DistrictTextures 在繪製時取圖。`sound.gd` 在各站首次播放前準備配樂、環境音及頭目音訊，勝利時才讀結局曲與尾奏。完整安裝保留原先的港口變奏預備行為。分包版在尚未掛載第八章時延至吊櫃機登場才取用。各站音源仍會留在快取，記憶體釋放另依 P2 驗證。
+## 分章啟動與釋放
+
+Web release 範本拒絕以命令列指定場景。專案從 `chapter_boot.tscn` 啟動，分章版先掛載 shared 再載入主場景，完整包直接進主場景。第一章街景等由 DistrictTextures 按需讀取，離開車站清除裁切圖。後續區域才需要的街景與貨物也改在繪製時讀取。`chapter_loader.gd` 在章末預載、過站或選檔時掛載所需包。每包同一頁只掛一次，第二章以後與結局共用 late_shared。
+
+音訊按站準備，跨章清除舊配樂、環境音和廣播引用，淡出中的聲音與勝利短曲保留到播完。港口變奏也供幽靈船使用。網頁複製分片至 Godot 虛擬檔案系統後，支援 transfer 的瀏覽器會解除下載緩衝區。掛載的 PCK 仍留在該分頁內。Cache Storage 儲存已驗證分片，與 IndexedDB 存檔分開。

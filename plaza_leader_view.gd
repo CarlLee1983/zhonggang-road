@@ -1,9 +1,13 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
-const SHEET := preload("res://assets/characters/plaza_leader.png")
-const FALL_SHEET := preload("res://assets/characters/plaza_leader_fall.png")
-const ARCADE := preload("res://assets/props/plaza_arcade.png")
+static var SHEET: Texture2D:
+	get: return Textures.art("res://assets/characters/plaza_leader.png")
+static var FALL_SHEET: Texture2D:
+	get: return Textures.art("res://assets/characters/plaza_leader_fall.png")
+static var ARCADE: Texture2D:
+	get: return Textures.art("res://assets/props/plaza_arcade.png")
 const CELL := Vector2(288, 224)
 const ANCHOR := Vector2(144, 220)
 const ARCADE_CELL := Vector2(160, 160)

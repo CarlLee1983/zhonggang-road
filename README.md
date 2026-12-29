@@ -522,12 +522,16 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory build/web
 
 在瀏覽器開啟 http://127.0.0.1:8080/，確認載入進度、繁中、鍵盤和轉場。車站音樂在首次遊戲操作後啟動，切換分頁會暫停，返回後按 P 或點觸控按鈕繼續。手機版另用兩指同時移動與蓄力，交換放開順序，再試滑出、旋轉和切換分頁，確認沒有卡鍵或誤放招。戰敗後接關，重新整理後從標題續玩。暫時阻擋 `index.js` 後重新整理，應顯示失敗提示。解除阻擋並重試應能進入遊戲。
 
-一般匯出用 Godot 的 `startGame` 載入 `index.pck`。測完後，在另一個終端機執行下列指令，將這次匯出切換為分片版。
+一般匯出用 Godot 的 `startGame` 載入 `index.pck`。測完後，在另一個終端機執行下列指令，將新的完整匯出切換為分章載入。移除 `--chapters` 則使用舊版整包分片。切換模式前需重新匯出。
 
 ```sh
-pnpm node --test tests/web_pack.test.mjs
-pnpm node tools/split_pack.mjs build/web
+pnpm node --test tests/*.test.mjs
+godot --headless --fixed-fps 60 --script tests/chapter_loading_test.gd
+godot --mute-audio --fixed-fps 60 --script tests/station_texture_lifetime_test.gd
+pnpm node tools/split_pack.mjs build/web --chapters
 ```
+
+分章版需 HTTPS 或 localhost 的安全環境供 Web Crypto 核對 SHA-256。手機測試請使用 HTTPS。檢查瀏覽器網路面板，選單只取 core、shared，新遊戲再取第一章。從第二章存檔續玩應只加載 late_shared 與第二章。阻擋第二章的分片，確認出現重試，解除阻擋後點重試，應保留進度。重新整理後確認相同雜湊的分片命中快取。冷啟動重測只刪除 Cache Storage 的 `zhonggang-road-parts`，保留 IndexedDB 存檔。離線拆包與逐章驗證見[素材清單](docs/asset-chapters.md#離線分包原型)。
 
 腳本將每片限制在 95,000,000 位元組以下，依 SHA-256 命名，按順序讀回核對完整 PCK 雜湊後，才將檔名與長度寫入 `index.html`。每次重新匯出後再執行一次。重新整理網站，確認下載分片、斷線重試、啟動與分頁鎖都正常。部署時只帶入本次首頁列出的 `pack-*.bin` 分片，保留遠端舊版 `index.pck` 以支援快取中的舊首頁，不要用本機完整包覆蓋它。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。
 

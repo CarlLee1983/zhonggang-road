@@ -184,11 +184,16 @@ func _can_discard(slot: int) -> bool:
 	return not _pending.has(key) and not _pending.has("records")
 
 
+func can_resume(slot: int) -> bool:
+	var run: Dictionary = slots[slot - 1]
+	return not run.is_empty() and (run.ending == "" or (run.ending == "port" and run.get("pending_port") == true))
+
+
 func latest() -> int:
 	var slot := 0
 	for i in slots.size():
 		var run: Dictionary = slots[i]
-		if not run.is_empty() and run.ending == "" and (slot == 0 or run.updated > slots[slot - 1].updated):
+		if can_resume(i + 1) and (slot == 0 or run.updated > slots[slot - 1].updated):
 			slot = i + 1
 	return slot
 
@@ -219,7 +224,7 @@ func start(main: Node, slot: int) -> bool:
 
 func _enter(main: Node, slot: int) -> bool:
 	var run: Dictionary = slots[slot - 1]
-	if run.is_empty() or run.ending != "":
+	if not can_resume(slot):
 		return false
 	main.reset_run()
 	if not main.game.resume_checkpoint(run.checkpoint):
@@ -230,6 +235,8 @@ func _enter(main: Node, slot: int) -> bool:
 	main._deck_started_at = run.deck
 	active = slot
 	result = {}
+	if run.erase("pending_port"):
+		result = Records.apply(records.duplicate(true), run)
 	_rating = main.game.rating
 	_previous = _events(main.game)
 	return true
@@ -299,7 +306,12 @@ func _discover(game: Combat, run: Dictionary) -> bool:
 	return true
 
 
-func observe(main: Node) -> void:
+func finish_port_load() -> void:
+	if active > 0 and slots[active - 1].erase("pending_port"):
+		_write("slot%d" % active, slots[active - 1])
+
+
+func observe(main: Node, waiting_for_ending := false) -> void:
 	if active == 0 or not main.game.started or slots[active - 1].ending != "":
 		return
 	var game: Combat = main.game
@@ -347,6 +359,9 @@ func observe(main: Node) -> void:
 			run.ending = "true" if game.all_clues() else "ghost"
 		elif not game.can_board():
 			run.ending = "port"
+			# Keep the completed save readable by older builds while allowing replay after a reload.
+			if waiting_for_ending:
+				run.pending_port = true
 		# Compute the presentation now, but publish only after this slot commits.
 		result = Records.apply(records.duplicate(true), run)
 	_write("slot%d" % active, run)

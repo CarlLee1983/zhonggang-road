@@ -9,8 +9,10 @@ func _initialize() -> void:
 func _owner(usage: Array) -> String:
 	if "core" in usage:
 		return "core"
-	if "shared" in usage or usage.size() > 1:
+	if "shared" in usage:
 		return "shared"
+	if usage.size() > 1:
+		return "shared" if "1" in usage else "late_shared"
 	if usage == ["ending"]:
 		return "ending"
 	return "chapter_%02d" % int(usage[0])
@@ -25,8 +27,8 @@ func _test_packs() -> bool:
 	if not manifest is Dictionary or manifest.size() != 402:
 		push_error("Expected 402 mapped assets")
 		return false
-	var packs := ["core", "shared"]
-	for chapter in range(1, 9):
+	var packs := ["core", "shared", "chapter_01", "late_shared"]
+	for chapter in range(2, 9):
 		packs.append("chapter_%02d" % chapter)
 	packs.append("ending")
 

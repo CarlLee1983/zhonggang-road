@@ -1,9 +1,11 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const FIXTURES = preload("res://assets/props/fixtures.png")
 const StrikeInk = preload("res://strike_ink.gd")
 const CARGO = preload("res://assets/props/cargo.png")
-const NIGHT_WAGON := preload("res://assets/props/night_wagon.png")
+static var NIGHT_WAGON: Texture2D:
+	get: return Textures.art("res://assets/props/night_wagon.png")
 const STACK := Rect2(36, 878, 346, 311)
 const STACK_LOW := Rect2(447, 987, 348, 202)
 const BROKEN := Rect2(854, 966, 368, 250)
@@ -32,6 +34,11 @@ static var supply: Array[ImageTexture] = []
 static var crates: Array[ImageTexture] = []
 var station_scale := false
 var impacts: Array[Dictionary] = []
+
+
+static func release_cutouts() -> void:
+	supply.clear()
+	crates.clear()
 
 
 static func prepare() -> void:

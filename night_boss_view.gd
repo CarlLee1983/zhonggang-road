@@ -1,10 +1,14 @@
 extends RefCounted
 
-const COUNTER := preload("res://assets/props/night_counter.png")
+const Textures = preload("res://district_textures.gd")
+static var COUNTER: Texture2D:
+	get: return Textures.art("res://assets/props/night_counter.png")
 const COUNTER_CELL := Vector2(240, 192)
 const Combat = preload("res://combat.gd")
-const SHEET := preload("res://assets/characters/night_boss.png")
-const FALL := preload("res://assets/characters/night_boss_fall.png")
+static var SHEET: Texture2D:
+	get: return Textures.art("res://assets/characters/night_boss.png")
+static var FALL: Texture2D:
+	get: return Textures.art("res://assets/characters/night_boss_fall.png")
 const CELL := Vector2(352, 240)
 const Station = preload("res://station.gd")
 const FALL_TIME := Station.STALL_GUARDIAN_FALL_TIME

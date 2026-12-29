@@ -1,9 +1,12 @@
 extends RefCounted
 
+const Textures = preload("res://district_textures.gd")
 const Combat = preload("res://combat.gd")
 const Station = preload("res://station.gd")
-const MAKER := preload("res://assets/characters/clockmaker.png")
-const FALL := preload("res://assets/characters/clockmaker_fall.png")
+static var MAKER: Texture2D:
+	get: return Textures.art("res://assets/characters/clockmaker.png")
+static var FALL: Texture2D:
+	get: return Textures.art("res://assets/characters/clockmaker_fall.png")
 const CELL := Vector2(352, 240)
 
 
@@ -61,7 +64,7 @@ static func _maker(canvas: CanvasItem, feet: Vector2, facing: int, sheet: Textur
 
 
 static func clockwork(canvas: CanvasItem, feet: Vector2, frame: int, alpha := 1.0) -> void:
-	const DOLL := preload("res://assets/props/clockwork.png")
+	var DOLL := Textures.art("res://assets/props/clockwork.png")
 	const SIZE := Vector2(192, 152)
 	canvas.draw_set_transform(feet.round(), 0, Vector2(-1, 1))
 	var source := Rect2(Vector2(frame % 4, frame >> 2) * SIZE, SIZE)
@@ -70,7 +73,7 @@ static func clockwork(canvas: CanvasItem, feet: Vector2, frame: int, alpha := 1.
 
 
 static func exhibit(canvas: CanvasItem, feet: Vector2, frame: int) -> void:
-	const DISPLAY := preload("res://assets/props/exhibit.png")
+	var DISPLAY := Textures.art("res://assets/props/exhibit.png")
 	const SIZE := Vector2(232, 216)
 	var source := Rect2(Vector2(frame % 2, frame >> 1) * SIZE, SIZE)
 	canvas.draw_texture_rect_region(DISPLAY, Rect2(feet.round() - Vector2(116, 210), SIZE), source)

@@ -89,6 +89,11 @@ func _run() -> void:
 	Textures.prepare_next(10, 0.2)
 	Textures.prepare_next(10, 0.7)
 	_expect(10, ["2", "3"], "only one scheduled load per process frame")
+	scene.queue_free()
+	await process_frame
+	# Let the audio thread retire streams before shutting down the renderer.
+	OS.delay_msec(150)
+	await process_frame
 	print("District textures: %d failures" % failures)
 	quit(int(failures > 0))
 
