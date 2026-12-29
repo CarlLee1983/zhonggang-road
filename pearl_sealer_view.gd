@@ -1,6 +1,8 @@
 extends RefCounted
 
-const ATLAS := preload("res://assets/pearl-sealer.png")
+const Textures = preload("res://district_textures.gd")
+static var ATLAS: Texture2D:
+	get: return Textures.art("res://assets/pearl-sealer.png")
 const FRAME_SIZE := Vector2(168, 144)
 const FRAME_ORIGIN := Vector2(-68, -140)
 const COLUMNS := 4

@@ -2,7 +2,9 @@ extends RefCounted
 
 const NightView = preload("res://night_view.gd")
 const BossVfx = preload("res://boss_vfx.gd")
-const FX_SHEET = preload("res://assets/fx/executive_vfx.png")
+const Textures = preload("res://district_textures.gd")
+static var FX_SHEET: Texture2D:
+	get: return Textures.art("res://assets/fx/executive_vfx.png")
 const Props = preload("res://boss_props.gd")
 const ExecutiveBoss = preload("res://executive_boss.gd")
 const HeroView = preload("res://hero_view.gd")

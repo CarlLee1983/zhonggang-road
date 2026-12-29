@@ -498,6 +498,8 @@ pnpm dlx --allow-build=esbuild --allow-build=workerd wrangler@4.176.0 pages depl
 
 發布後檢查首頁兩個遊戲按鈕、海報、八章、文化文章、影片拖曳、遊戲啟動及重新載入。確認所有遊戲和影音請求都在官網網域內，影片分段回應為 206。若需回復，從 Cloudflare Pages 選取上一次成功部署，並核對該版與來源站檔案相容。
 
+章節分包仍在本機驗證。請參考[素材盤點與離線分包測試](docs/asset-chapters.md#離線分包原型)。
+
 ## GitHub Pages
 
 原始碼在 main，公開網站使用 gh-pages 分支根目錄。請使用 Godot 4.8 stable 與對應的 Web 匯出範本。網頁使用單執行緒與 WebGL 2，手機請橫向遊玩。

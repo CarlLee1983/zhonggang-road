@@ -116,8 +116,6 @@ var _egg_score := AudioStreamSynchronized.new()
 var _city: Dictionary[String, Dictionary] = {}
 var _city_stop := ""
 var _pending_music: Array[AudioStream] = []
-var _ending_score: AudioStreamOggVorbis
-var _ending_coda: AudioStreamOggVorbis
 var _fade := 0.0
 var _outgoing_db := 0.0
 var _low_health := false
@@ -159,15 +157,15 @@ func _ready() -> void:
 	_egg_score.set_sync_stream_volume(1, SILENT_DB)
 	_egg_score.set_sync_stream(0, preload("res://assets/audio/fengchia/lanterns.ogg"))
 	_egg_score.set_sync_stream(1, preload("res://assets/audio/fengchia/festival.ogg"))
-	_prepare_city_scores()
 	for id in ["station_finale", "district_finale"]:
 		_register_player(id, null, &"Music")
 		_players[id].max_polyphony = 1
-	_register_player("crane_reprise", _score_audio("crane_reprise"), &"Music")
+	_register_player("crane_reprise", null, &"Music")
 	_reprise = _players["crane_reprise"]
 	_reprise.max_polyphony = 1
-	_ending_score = _city_audio("ending", "score")
-	_ending_coda = _city_audio("ending", "coda")
+	# Full installations have the reprise ready at startup. Split packs mount it later.
+	if ResourceLoader.exists("res://assets/audio/peritune/crane_reprise.ogg"):
+		_reprise.stream = _score_audio("crane_reprise")
 	for i in MIX_BUSES.size():
 		set_volume(i, _volumes[i])
 	_apply_music_volume()
@@ -320,40 +318,43 @@ func _ready() -> void:
 	_register("won", [Vector3(523, 523, 0.10), Vector3(659, 659, 0.10), Vector3(784, 784, 0.10), Vector3(1047, 1047, 0.24)])
 
 
-# Load compressed scores before gameplay so stage entry and enrage never synthesize
-# or load audio on the same frame as a visual transition.
-func _prepare_city_scores() -> void:
+# Resolve each stop once, after its pack is mounted and before playback starts.
+func _prepare_city_score(stop: String) -> void:
+	if stop == "crane" and _reprise.stream == null:
+		_reprise.stream = _score_audio("crane_reprise")
 	for name: String in SCORES:
 		var track: Dictionary = SCORES[name]
+		if not track.bars.has(stop):
+			continue
 		var master := _score_audio(name)
 		var is_rest := name == "chinatown"
 		var accent := _score_audio(name + "_accent") if not is_rest else null
 		var pulse := _score_audio(name + "_pulse") if not is_rest else null
 		var bar_seconds: float = 240.0 / track.bpm
-		for stop: String in track.bars:
-			var start_bar: int = track.bars[stop]
-			var retry_bar := 20 if stop == "shalu" else start_bar + 4
-			var entry := {
-				"ambience": _city_audio("tunghai_market" if stop == "bridge" else stop, "ambience"),
-				"start_position": start_bar * bar_seconds,
-				"retry_position": retry_bar * bar_seconds,
-				"trim_db": track.trim_db,
-			}
-			if is_rest:
-				entry.stream = master
-			else:
-				var score := AudioStreamSynchronized.new()
-				score.stream_count = 3
-				score.set_sync_stream(SCORE_MASTER, master)
-				score.set_sync_stream(SCORE_ACCENT, accent)
-				score.set_sync_stream(SCORE_PULSE, pulse)
-				entry.stream = score
-			if stop in BOSS_STOPS:
-				entry.intro = _city_audio(stop, "intro")
-				var id := stop + "_victory"
-				_register_player(id, _city_audio(stop, "victory"), &"Music")
-				_players[id].volume_db = CITY_VOLUME_DB
-			_city[stop] = entry
+		var start_bar: int = track.bars[stop]
+		var retry_bar := 20 if stop == "shalu" else start_bar + 4
+		var entry := {
+			"ambience": _city_audio("tunghai_market" if stop == "bridge" else stop, "ambience"),
+			"start_position": start_bar * bar_seconds,
+			"retry_position": retry_bar * bar_seconds,
+			"trim_db": track.trim_db,
+		}
+		if is_rest:
+			entry.stream = master
+		else:
+			var score := AudioStreamSynchronized.new()
+			score.stream_count = 3
+			score.set_sync_stream(SCORE_MASTER, master)
+			score.set_sync_stream(SCORE_ACCENT, accent)
+			score.set_sync_stream(SCORE_PULSE, pulse)
+			entry.stream = score
+		if stop in BOSS_STOPS:
+			entry.intro = _city_audio(stop, "intro")
+			var id := stop + "_victory"
+			_register_player(id, _city_audio(stop, "victory"), &"Music")
+			_players[id].volume_db = CITY_VOLUME_DB
+		_city[stop] = entry
+		return
 
 
 func _score_audio(name: String) -> AudioStreamOggVorbis:
@@ -504,6 +505,8 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 	_shop_open = false
 	_ambience.stop()
 	if city:
+		if not _city.has(stop):
+			_prepare_city_score(stop)
 		var entry: Dictionary = _city[stop]
 		var score := entry.stream as AudioStreamSynchronized
 		var boss := entry.has("intro")
@@ -529,8 +532,8 @@ func set_scene(chapter: int, mode: String, retry: bool = false) -> void:
 		_ambience.play()
 		_ambience.stream_paused = _paused
 	elif key == "8/won":
-		_music.stream = _players["crane_victory"].stream
-		_pending_music.assign([_ending_score, _ending_coda])
+		_music.stream = _city_audio("crane", "victory")
+		_pending_music.assign([_city_audio("ending", "score"), _city_audio("ending", "coda")])
 		_music.play()
 	elif mode not in ["title", "lost"]:
 		if not _tracks.has(key):
