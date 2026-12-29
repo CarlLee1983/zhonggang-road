@@ -159,6 +159,8 @@ func _accept(m) -> void:
 		return
 	var selected: String = _items(m)[cursor]
 	if page == "title" and released.has(selected):
+		if selected == "台中彩蛋" and m._wait_for_pack("egg", released[selected]):
+			return
 		released[selected].call()
 		return
 	match selected:
@@ -167,6 +169,8 @@ func _accept(m) -> void:
 			page = "slots"
 		"繼續遊戲": m.begin_slot(m.session.latest() if page == "title" else slot, true)
 		"破關紀錄":
+			if not m.session.records.get("endings", {}).is_empty() and m._wait_for_pack("records", _accept.bind(m)):
+				return
 			journal_open = false
 			journal_page = 0
 			page = "records"

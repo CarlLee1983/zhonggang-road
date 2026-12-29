@@ -359,7 +359,11 @@
           const titles = ['舊城風雲', '不夜商圈', '七期暗潮', '朝馬暴走', '東海夜行', '大肚山之巔', '海線狂潮', '港口決戰'];
           const jobs = new Map();
           const retry = document.querySelector('#error .retry');
-          const title = name => name === 'late_shared' ? '後續章節共用素材' : name === 'ending' ? '結局' : titles[Number(name.slice(-2)) - 1];
+          const packTitles = {
+            late_shared: '後續章節共用素材', city: '街景與配樂', records: '紀錄與海景',
+            egg: '逢甲射氣球', deferred: '第一廣場與舊城後段', ending: '結局',
+          };
+          const title = name => packTitles[name] ?? titles[Number(name.slice(-2)) - 1];
           function render() {
             const pending = [...jobs.values()].filter(job => job.blocking && !job.mounted);
             const current = pending.find(job => job.failed) || pending[0];
@@ -382,7 +386,7 @@
               return;
             }
             showProgress(current.bytes, sizeOf(current.name));
-            const chapter = pending.find(job => job.name !== 'late_shared');
+            const chapter = pending.find(job => job.name.startsWith('chapter_') || ['deferred', 'ending'].includes(job.name));
             status.textContent = '正在載入' + title(chapter?.name ?? current.name);
           }
           window.chapterReady = name => name === 'enabled' || jobs.get(name)?.ready === true;

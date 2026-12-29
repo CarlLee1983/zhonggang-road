@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readEntries } from './pack_inventory.mjs';
 
-function destination(row, chapters) {
+export const extraPacks = ['city', 'deferred', 'egg', 'records'];
+const defaultOverrides = JSON.parse(readFileSync(new URL('./pack_overrides.json.txt', import.meta.url), 'utf8'));
+
+function destination(row, chapters, overrides) {
   const key = row.source.slice('res://'.length).replace(/\.import$/, '');
   const usage = chapters[key];
   if (!usage && (key === 'docs/impact-reference.png' ||
@@ -13,6 +16,10 @@ function destination(row, chapters) {
   if (!Array.isArray(usage) || !usage.length ||
       usage.some(label => typeof label !== 'string' || !/^(core|shared|ending|[1-8])$/.test(label))) {
     throw new Error('Missing or invalid chapter mapping for ' + key);
+  }
+  if (Object.hasOwn(overrides, key)) {
+    if (!extraPacks.includes(overrides[key])) throw new Error('Invalid pack override for ' + key);
+    return overrides[key];
   }
   if (usage.includes('core')) return 'core';
   if (usage.includes('shared')) return 'shared';
@@ -46,9 +53,9 @@ export function loadChapters() {
   return JSON.parse(readFileSync(new URL('./asset_chapters.json.txt', import.meta.url), 'utf8'));
 }
 
-export function splitChapters(pack, chapters, dir) {
+export function splitChapters(pack, chapters, dir, overrides = defaultOverrides) {
   const entries = readEntries(pack);
-  const groups = Map.groupBy(entries, row => destination(row, chapters));
+  const groups = Map.groupBy(entries, row => destination(row, chapters, overrides));
   const remaining = new Map(entries.map(row => [row.path, row]));
   const packs = {};
   mkdirSync(dir);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { loadChapters, splitChapters } from './chapter_packs.mjs';
+import { extraPacks, loadChapters, splitChapters } from './chapter_packs.mjs';
 
 const [, , dir, mode] = process.argv;
 if (!dir || (mode !== undefined && mode !== '--chapters') || process.argv.length > 4) {
@@ -47,7 +47,7 @@ function writeChapters() {
   try {
     const target = join(temp, 'packs');
     const { packs } = splitChapters(pack, loadChapters(), target);
-    const required = ['core', 'shared', 'late_shared', ...Array.from({ length: 8 }, (_, i) => 'chapter_0' + (i + 1)), 'ending'];
+    const required = ['core', 'shared', 'late_shared', ...extraPacks, ...Array.from({ length: 8 }, (_, i) => 'chapter_0' + (i + 1)), 'ending'];
     const missing = required.filter(name => !packs[name]);
     if (missing.length) throw new Error('Missing packs: ' + missing.join(', '));
     const manifest = {};

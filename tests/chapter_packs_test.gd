@@ -27,14 +27,19 @@ func _test_packs() -> bool:
 	if not manifest is Dictionary or manifest.size() != 402:
 		push_error("Expected 402 mapped assets")
 		return false
-	var packs := ["core", "shared", "chapter_01", "late_shared"]
+	var overrides_path := args[1].get_base_dir().path_join("pack_overrides.json.txt")
+	var overrides = JSON.parse_string(FileAccess.get_file_as_string(overrides_path))
+	if not overrides is Dictionary:
+		push_error("Expected asset pack overrides")
+		return false
+	var packs := ["core", "shared", "chapter_01", "late_shared", "city", "deferred", "egg", "records"]
 	for chapter in range(2, 9):
 		packs.append("chapter_%02d" % chapter)
 	packs.append("ending")
 
 	var pending := {}
 	for source: String in manifest:
-		pending["res://" + source] = _owner(manifest[source])
+		pending["res://" + source] = overrides.get(source, _owner(manifest[source]))
 	for pack: String in packs:
 		if pack != "core" and not ProjectSettings.load_resource_pack(args[0].path_join(pack + ".pck")):
 			push_error("Cannot mount " + pack)

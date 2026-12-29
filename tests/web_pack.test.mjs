@@ -95,7 +95,7 @@ test('public game links and share metadata stay on the official domain', () => {
 function chapterPage() {
   const packs = {};
   const data = {};
-  for (const name of ['core', 'shared', 'chapter_01', 'chapter_02']) {
+  for (const name of ['core', 'shared', 'chapter_01', 'chapter_02', 'deferred', 'city', 'egg', 'records']) {
     const url = 'pack-' + createHash('sha256').update(name).digest('hex') + '.bin';
     data[url] = name;
     packs[name] = [[url, name.length]];
@@ -142,4 +142,27 @@ test('interrupted chapter retries in place without restarting the game or downlo
   assert.equal(window.chapterReady('chapter_02'), true);
   assert.equal(files['chapter_02.pck'], 'chapter_02');
   assert.deepEqual(requests.filter(name => name !== 'chapter_02').sort(), ['core', 'shared']);
+});
+
+test('station prefetch stays in the background and a failed exit can retry just the missing pack', async () => {
+  const { data, page } = chapterPage();
+  const requests = [];
+  let online = false;
+  const { window, elements } = await boot(page, url => {
+    const name = data[url];
+    requests.push(name);
+    return new Response(name === 'deferred' && !online ? 'short' : name);
+  });
+  const next = ['city', 'records', 'deferred'];
+  await Promise.all(next.map(name => window.requestChapter(name, false)));
+  assert.equal(elements['error-message'], undefined);
+  await Promise.all(next.map(name => window.requestChapter(name, true)));
+  assert.match(elements['error-message'].textContent, /第一廣場/);
+  online = true;
+  await elements.retry.onclick({ preventDefault() {} });
+  for (const name of next) {
+    assert.equal(window.chapterReady(name), true);
+    window.chapterMounted(name, true);
+  }
+  assert.deepEqual(requests.filter(name => name !== 'deferred').sort(), ['city', 'core', 'records', 'shared']);
 });

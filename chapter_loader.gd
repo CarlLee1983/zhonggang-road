@@ -16,14 +16,26 @@ func _init() -> void:
 
 func _needed(pack: String) -> Array[String]:
 	var packs: Array[String] = []
-	if window != null and not _mounted.has(pack):
-		if pack != "chapter_01" and not _mounted.has("late_shared"):
-			packs.append("late_shared")
-		packs.append(pack)
+	if window == null or _mounted.has(pack):
+		return packs
+	var dependencies: Array[String] = []
+	if pack == "deferred":
+		# A later first-chapter save still needs the old-city sprites in chapter_01.
+		dependencies = ["chapter_01", "city", "records"]
+	elif pack == "ending":
+		dependencies = ["city", "late_shared", "records"]
+	elif pack.begins_with("chapter_") and pack != "chapter_01":
+		dependencies = ["city", "late_shared"]
+	for dependency in dependencies:
+		if not _mounted.has(dependency):
+			packs.append(dependency)
+	packs.append(pack)
 	return packs
 
 
 func prefetch(pack: String) -> void:
+	if window == null or _requested.has(pack):
+		return
 	for name in _needed(pack):
 		if not _requested.has(name):
 			_requested[name] = true

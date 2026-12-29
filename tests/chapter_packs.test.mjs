@@ -78,6 +78,15 @@ test('fails before writing on missing or invalid mappings and never overwrites a
   assert.throws(() => splitChapters(asset, { 'assets/x.png': ['1'] }, dir), /EEXIST/);
 });
 
+test('special packs cannot bypass usage checks or write to arbitrary destinations', t => {
+  const dir = output(t);
+  const key = 'assets/river.png';
+  const asset = fixture({ [key]: 'river' });
+  assert.throws(() => splitChapters(asset, {}, dir), /river.png/);
+  assert.throws(() => splitChapters(asset, { [key]: ['9'] }, dir), /river.png/);
+  assert.throws(() => splitChapters(asset, { [key]: ['1'] }, dir, { [key]: 'unknown' }), /river.png/);
+});
+
 function webExport(t, files) {
   const dir = output(t);
   mkdirSync(dir);
@@ -92,8 +101,10 @@ const CHAPTER_PACKS = null;`;
 
 test('chapter export lists verified parts per PCK without enabling full-pack downloads', t => {
   const expected = {
-    core: 'main.gdc', shared: 'assets/vendor.png', late_shared: 'assets/bosses/black_swan.png',
-    chapter_01: 'assets/river.png', chapter_02: 'assets/sogo-night.png',
+    core: 'main.gdc', shared: 'assets/fx/museum_vfx.png', late_shared: 'assets/bosses/black_swan.png',
+    egg: 'assets/fengchia/sheet.png', records: 'assets/ghost-ship/sea.png',
+    city: 'assets/museum-outlet.png', deferred: 'assets/river.png',
+    chapter_01: 'assets/station-transit.png', chapter_02: 'assets/sogo-night.png',
     chapter_03: 'assets/props/errand_10.png', chapter_04: 'assets/chaoma-street.png',
     chapter_05: 'assets/district3.png', chapter_06: 'assets/dadu-night.png',
     chapter_07: 'assets/props/coast.png', chapter_08: 'assets/fx/crane_vfx.png',

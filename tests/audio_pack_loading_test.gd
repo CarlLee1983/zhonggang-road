@@ -39,6 +39,8 @@ func _test_audio(sound: Node) -> bool:
 	sound.set_street_mix(false, 0, 1.0, 1.0, false, 12)
 	sound.cue("station_parcel")
 	await create_timer(0.1).timeout
+	if not _mount("city") or not _mount("deferred"):
+		return false
 	sound.set_scene(1, "museum")
 	var music := sound.get_node("Music") as AudioStreamPlayer
 	if music.stream == null or music.stream.resource_path != "res://assets/audio/museum_intro.ogg":

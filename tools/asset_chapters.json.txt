@@ -281,7 +281,7 @@
   "assets/fx/mob_contact_vfx.png": ["shared"],
   "assets/fx/mob_human_vfx.png": ["shared"],
   "assets/fx/mob_machine_vfx.png": ["shared"],
-  "assets/fx/museum_vfx.png": ["1"],
+  "assets/fx/museum_vfx.png": ["1", "7"],
   "assets/fx/spirit_vfx.png": ["3", "6"],
   "assets/ghost-bridge.png": ["5"],
   "assets/ghost-ship/captain.png": ["ending"],

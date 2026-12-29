@@ -531,7 +531,7 @@ godot --mute-audio --fixed-fps 60 --script tests/station_texture_lifetime_test.g
 pnpm node tools/split_pack.mjs build/web --chapters
 ```
 
-分章版需 HTTPS 或 localhost 的安全環境供 Web Crypto 核對 SHA-256。手機測試請使用 HTTPS。檢查瀏覽器網路面板，選單只取 core、shared，新遊戲再取第一章。從第二章存檔續玩應只加載 late_shared 與第二章。阻擋第二章的分片，確認出現重試，解除阻擋後點重試，應保留進度。重新整理後確認相同雜湊的分片命中快取。冷啟動重測只刪除 Cache Storage 的 `zhonggang-road-parts`，保留 IndexedDB 存檔。離線拆包與逐章驗證見[素材清單](docs/asset-chapters.md#離線分包原型)。
+分章版需 HTTPS 或 localhost 的安全環境供 Web Crypto 核對 SHA-256。手機測試請使用 HTTPS。檢查瀏覽器網路面板，標題只取 core、shared，新遊戲再取 chapter_01。首次在車站移動時應背景下載 city、records 和 deferred，不遮住遊戲。中斷 deferred 後從車站離開，應先保存第一廣場進度，再顯示重試。從第一廣場續玩應自動補齊這三包及 chapter_01。從第二章存檔續玩應只加載 city、late_shared 與第二章。阻擋第二章的分片，確認出現重試，解除阻擋後點重試，應保留進度。重新整理後確認相同雜湊的分片命中快取。冷啟動重測只刪除 Cache Storage 的 `zhonggang-road-parts`，保留 IndexedDB 存檔。離線拆包與逐章驗證見[素材清單](docs/asset-chapters.md#離線分包原型)。
 
 腳本將每片限制在 95,000,000 位元組以下，依 SHA-256 命名，按順序讀回核對完整 PCK 雜湊後，才將檔名與長度寫入 `index.html`。每次重新匯出後再執行一次。重新整理網站，確認下載分片、斷線重試、啟動與分頁鎖都正常。部署時只帶入本次首頁列出的 `pack-*.bin` 分片，保留遠端舊版 `index.pck` 以支援快取中的舊首頁，不要用本機完整包覆蓋它。沿用舊站的授權檔前，確認匯出範本版本相同。更換引擎時同步更新 [Godot 授權](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt)與[第三方聲明](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt)。在部署提交中記錄 `main` 的來源 SHA。推送 `main` 不會自行更新網站。
 

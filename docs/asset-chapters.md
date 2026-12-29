@@ -40,7 +40,7 @@ pnpm node tools/pack_inventory.mjs build/web/index.pck tools/asset_chapters.json
 ## 容易漏掉的跨章引用
 
 - 科博館前廣場和 Outlet 共用 museum-outlet；地標圖依站號整除 4 取圖，district1、2、4、5 分別跨 2–3、3–4、6–7、7–8 章（`district_view.gd:15–35,136–149,258–265`）。綠川競速另用 race 目錄及 props/road、fixtures（`main.gd:1437–1460`、`race_view.gd:8–11`、`race_scenery.gd:6–10`）。
-- 區域敵人按波次、種類與招式選圖（`district_streets.gd:5–177`、`station.gd:308–324,443–459`、`old_city_view.gd:14–18`、`local_humans_view.gd:80–93`）。例如第 2、3、4、7、8 章的 guard 會用 seventh_people。第 3、6 章共用 spirit_vfx（`chapter_boss_fx.gd:17–22`）。低血量掉落的補血籃會用 port_extras（`combat.gd:2233–2256`、`district_prop_view.gd:11–12,56–61`）。各章街道路面會觸發 station_foley 腳步（`main.gd:939–954,1029–1033,1291–1299`）。
+- 區域敵人按波次、種類與招式選圖（`district_streets.gd:5–177`、`station.gd:308–324,443–459`、`old_city_view.gd:14–18`、`local_humans_view.gd:80–93`）。例如第 2、3、4、7、8 章的 guard 會用 seventh_people。第 1、7 章共用 museum_vfx。第 3、6 章共用 spirit_vfx（`chapter_boss_fx.gd:17–22`）。低血量掉落的補血籃會用 port_extras（`combat.gd:2233–2256`、`district_prop_view.gd:11–12,56–61`）。各章街道路面會觸發 station_foley 腳步（`main.gd:939–954,1029–1033,1291–1299`）。
 - 第 1 章第一廣場倒影就要用幽靈船海景（`station_view.gd:440–452`）。港口演出重用第 8 章街景、逃跑角色與道具（`ending_view.gd:7–11,66–80`）。幽靈船重用前八章頭目、舞者、線索和主角圖（`ghost_enemy.gd:5,21–22`、`ghost_view.gd:12–27,134`、`ghost_ending.gd:47–49`）。
 - 幽靈船依房間沿用第 8 章 outlet 或 boss 音樂（`main.gd:346–352`）。勝利先播 crane_victory，再接 ending_score 和 ending_coda（`sound.gd:531–534`）。即使從結局存檔直接進入，也要能取得這些跨章資源。
 
@@ -67,9 +67,23 @@ pnpm node tools/chapter_packs.mjs build/web/index.pck "$packs" &&
 )
 ```
 
-逐筆保留原路徑、內容、大小、MD5 欄位與旗標，改寫位移與目錄，寫完讀回核對。匯入檔和其 `.import` 同包。含 core 標記者優先進核心包，腳本、UID 快取與原有的 docs/impact-reference.png 也在核心包。標記 shared 或含第一章的跨章檔進 shared，僅後續章節共用的 29 項素材進 late_shared。單一章節或結局自成一包。新增素材須同步更新用途表。這組命令只驗證 PCK。要讓網頁使用 12 個包，請照 README 的 `--chapters` 流程產生分片與清單。
+逐筆保留原路徑、內容、大小、MD5 欄位與旗標，改寫位移與目錄，寫完讀回核對。匯入檔和其 `.import` 同包。先套用[細分包清單](../tools/pack_overrides.json.txt)，其餘含 core 標記者進核心包，腳本、UID 快取與原有的 docs/impact-reference.png 也在核心包。標記 shared 或含第一章的跨章檔進 shared，僅後續章節共用的 29 項素材進 late_shared。單一章節或結局自成一包。新增素材須同步更新用途表。這組命令只驗證 PCK。要讓網頁使用 16 個包，請照 README 的 `--chapters` 流程產生分片與清單。
 
 Godot 應列出 `Chapter packs: 402 assets and main scene loaded` 和 `Audio packs: station, SOGO, crane, ending and chapter release passed`。音訊測試用正常時鐘，固定幀率可能在音訊執行緒釋放播放物件前就檢查快取。逐章測試各自啟動新程序，確認 31 站和六個幽靈船房間可以續玩。另檢查輸出無 SCRIPT ERROR 或 ERROR，單看退出碼可能漏掉相依腳本編譯失敗。
+
+## 車站、第一章後段與選單
+
+[用途表](../tools/asset_chapters.json.txt)記錄素材由哪些章節使用。[細分包清單](../tools/pack_overrides.json.txt)另列出 102 個需要調整下載時機的檔案。修改清單時，同步檢查 [Godot 的掛載依賴](../chapter_loader.gd)與實際使用點。完整包不經此流程。
+
+| 包 | 內容與載入時機 |
+|---|---|
+| chapter_01 | 新遊戲或續玩第一章時載入。包含車站和舊城共用角色。 |
+| deferred | 第一廣場至科博館的專用圖片與音效，含競速。車站開始操作後，與 city、records 一起預載。 |
+| city | 第一章後段及後續章節共用的配樂與街景。從第二章以後或結局直達時，與 late_shared 一起載入。 |
+| records | 進入已有結局的破關紀錄、第一廣場倒影及結局所需的三張圖。空白紀錄不下載。 |
+| egg | 開啟台中彩蛋才載入的逢甲圖片。靜態預載音檔仍在核心包。 |
+
+從車站離開時先保存第一廣場入口。若預載未完成，網頁顯示進度，可在失敗後重試。重新整理後由存檔所在站決定所需包，命中有效快取時不重抓。測試時確認第一章後段續玩不必重打車站，後續章節不要求下載 chapter_01 或 deferred。
 
 ## 分章啟動與釋放
 

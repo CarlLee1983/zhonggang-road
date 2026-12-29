@@ -49,9 +49,36 @@ func _key(code: Key) -> void:
 		await process_frame
 
 
+func _deliver(web: WebPacks, packs: Array) -> void:
+	for pack in packs:
+		web.ready = pack
+		await process_frame
+
+
 func _run() -> void:
 	var web := WebPacks.new()
 	var main := _open(web)
+	await process_frame
+	await _key(KEY_DOWN)
+	await _key(KEY_J)
+	_expect(main.menu.page == "records" and web.requests.is_empty(), "locked records need no artwork")
+	await _key(KEY_ESCAPE)
+	main.session.records.endings = {"port": {"date": "2026-12-29", "seconds": 60, "deaths": 0, "assisted": false}}
+	main.session.records.unlocks = ["台中彩蛋"]
+	await _key(KEY_J)
+	_expect(main.menu.page == "title" and web.requests == [["records", true]], "wait for unlocked artwork")
+	await _deliver(web, ["records"])
+	_expect(main.menu.page == "records", "open records after mounting")
+	await _key(KEY_ESCAPE)
+	await _key(KEY_DOWN)
+	await _key(KEY_DOWN)
+	await _key(KEY_J)
+	_expect(main.menu.page == "title" and web.requests.back() == ["egg", true], "wait for the egg artwork")
+	await _deliver(web, ["egg"])
+	_expect(main.menu.page == "egg", "open the unlocked minigame after mounting")
+	main.free()
+	web = WebPacks.new()
+	main = _open(web)
 	await process_frame
 	await _key(KEY_J)
 	_expect(web.requests.is_empty(), "title and file selection need no chapter")
@@ -69,8 +96,42 @@ func _run() -> void:
 	await process_frame
 	_expect(main.session.active == 1 and main.game.stage == 0 and web.reports.back() == ["chapter_01", true],
 		"successful retry starts the chosen file")
-	# Exit through the park and plaza so the museum checkpoint has a valid shop.
+	await _key(KEY_RIGHT)
+	await _key(KEY_RIGHT)
+	_expect(web.requests == [["chapter_01", true], ["city", false], ["records", false], ["deferred", false]]
+		and main.chapters.waiting == "", "station play starts one nonblocking prefetch")
 	var game = main.game
+	game.station.cleared = game.station.waves.size()
+	game.station.active = false
+	game.enemies.clear()
+	game.state = "clear"
+	game.hero.pos.x = game.station.exit_x
+	var held := InputEventKey.new()
+	held.physical_keycode = KEY_RIGHT
+	held.pressed = true
+	Input.parse_input_event(held)
+	Input.flush_buffered_events()
+	await process_frame
+	_expect(main.chapters.waiting == "deferred" and main.session.slots[0].checkpoint.stage == 1,
+		"save the plaza entrance before waiting for the station download")
+	# The web retry button can receive the keyup instead of the canvas.
+	await _deliver(web, ["city", "records", "deferred"])
+	_expect(not Input.is_action_pressed("east") and not main.wait_for_release,
+		"lost keyup at retry does not block the first fresh direction")
+	held.pressed = false
+	Input.parse_input_event(held)
+	Input.flush_buffered_events()
+	main.free()
+	web = WebPacks.new()
+	main = _open(web)
+	await process_frame
+	await _key(KEY_J)
+	_expect(web.requests == [["chapter_01", true], ["city", true], ["records", true], ["deferred", true]],
+		"reloading the plaza fetches its dependencies without visiting the station")
+	await _deliver(web, ["chapter_01", "city", "records", "deferred"])
+	_expect(main.game.stage == 1 and main.chapters.waiting == "", "resume at the plaza")
+	# Exit through the park and plaza so the museum checkpoint has a valid shop.
+	game = main.game
 	game.station = null
 	for previous in [4, 28]:
 		game.stage = previous
@@ -83,9 +144,8 @@ func _run() -> void:
 	main = _open(web)
 	await process_frame
 	await _key(KEY_J)
-	web.ready = "chapter_01"
-	await process_frame
-	_expect(main.game.stage == 6 and web.requests == [["chapter_01", true], ["late_shared", false], ["chapter_02", false]],
+	await _deliver(web, ["chapter_01", "city", "records", "deferred"])
+	_expect(main.game.stage == 6 and web.requests == [["chapter_01", true], ["city", true], ["records", true], ["deferred", true], ["late_shared", false], ["chapter_02", false]],
 		"resuming the museum preloads SOGO")
 	await process_frame
 	game = main.game
@@ -102,7 +162,8 @@ func _run() -> void:
 	main = _open(web)
 	await process_frame
 	await _key(KEY_J)
-	_expect(web.requests == [["late_shared", true], ["chapter_02", true]], "reload jumps straight to the saved chapter")
+	_expect(web.requests == [["city", true], ["late_shared", true], ["chapter_02", true]], "reload jumps straight to the saved chapter")
+	await _deliver(web, ["city"])
 	web.ready = "late_shared"
 	await process_frame
 	web.ready = "chapter_02"
@@ -137,12 +198,13 @@ func _run() -> void:
 	main = _open(web)
 	await process_frame
 	await _key(KEY_J)
+	await _deliver(web, ["city"])
 	web.ready = "late_shared"
 	await process_frame
 	web.ready = "chapter_08"
 	await process_frame
 	await process_frame
-	_expect(web.requests == [["late_shared", true], ["chapter_08", true], ["ending", false]], "port boss preloads the ending")
+	_expect(web.requests == [["city", true], ["late_shared", true], ["chapter_08", true], ["records", false], ["ending", false]], "port boss preloads the ending")
 	game = main.game
 	_expect(game.stage == 27, "resume at the final boss")
 	if game.stage == 27:
@@ -158,9 +220,11 @@ func _run() -> void:
 		main = _open(web)
 		await process_frame
 		await _key(KEY_J)
-		_expect(web.requests == [["late_shared", true], ["ending", true]], "reopen the ending without a boss rematch")
+		_expect(web.requests == [["city", true], ["late_shared", true], ["records", true], ["ending", true]], "reopen the ending without a boss rematch")
+		await _deliver(web, ["city"])
 		web.ready = "late_shared"
 		await process_frame
+		await _deliver(web, ["records"])
 		web.ready = "ending"
 		await process_frame
 		_expect(main.game.state == "won" and main.session.latest() == 0 and main.session.records.get("total") == 1,

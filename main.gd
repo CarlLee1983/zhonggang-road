@@ -159,6 +159,7 @@ var boss_hit_flash: bool:
 			return spark_progress >= 0.0 and impact > 0.0 and _impact_duration - impact < HeroView.KICK_CONTACT_TIME + 0.08
 		return boss_hit_direction == 0 and impact > 0.08
 var transition := 0.0
+const COMBAT_ACTIONS := ["west", "east", "north", "south", "punch", "kick", "hop", "special", "grab", "guard"]
 var wait_for_release := false
 var _photo_exchange := -1.0
 var buffered := {"punch": 0.0, "kick": 0.0, "hop": 0.0}
@@ -539,13 +540,20 @@ func _wait_for_pack(pack: String, resume: Callable) -> bool:
 	return true
 
 
+func _stage_pack(stage: int) -> String:
+	var chapter: int = Route.STOPS[stage].chapter
+	if chapter == 1 and stage != 0:
+		return "deferred"
+	return "chapter_%02d" % chapter
+
+
 func begin_slot(slot: int, resume: bool) -> bool:
 	var pack := "chapter_01"
 	if resume:
 		var run: Dictionary = session.slots[slot - 1]
 		if not session.can_resume(slot):
 			return false
-		pack = "ending" if run.checkpoint.won or run.chapter == 9 else "chapter_%02d" % run.chapter
+		pack = "ending" if run.checkpoint.won or run.chapter == 9 else _stage_pack(run.checkpoint.stage)
 	if _wait_for_pack(pack, begin_slot.bind(slot, resume)):
 		return true
 	var opened := session.resume_run(self, slot) if resume else session.start(self, slot)
@@ -567,8 +575,12 @@ func _start_ending() -> void:
 func _physics_process(dt: float) -> void:
 	if chapters.waiting != "":
 		if chapters.poll():
+			# Key releases can go to the browser's retry button instead of the canvas.
+			for action in COMBAT_ACTIONS:
+				if Input.is_action_pressed(action):
+					Input.action_release(action)
 			_touch.set_process_input(true)
-			wait_for_release = _combat_key_held()
+			wait_for_release = false
 			var resume := _after_load
 			_after_load = Callable()
 			resume.call()
@@ -947,6 +959,8 @@ func _play_frame(dt: float) -> void:
 	var was_cart := game.cargo_is_cart
 	var was_carrying := game.carrying_parcel
 	game.step(dt, move, punch, kick, jump, camera_x, charged, holding and _punch_hold > 0.0, repeat_kick, controls)
+	if stage == 0 and game.stage == 0 and game.started and (first_step or move != Vector2.ZERO or punch or kick or jump):
+		chapters.prefetch("deferred")
 	# A pickup can restore more HP than the hit removed in this same step.
 	var damage := game.hero_damage
 	if game.hero.pose in ["dodge", "hurt", "knocked_down"] or damage != null or stage != game.stage:
@@ -1219,10 +1233,10 @@ func _play_frame(dt: float) -> void:
 			station_view.puppet_exit(game.street_events.puppet_stop_pos, game.street_events.puppet_broken)
 			if game.street_events.puppet_broken:
 				sound.cue("station_defeat")
-	if stage != game.stage and Route.STOPS[stage].chapter != Route.STOPS[game.stage].chapter:
+	if stage != game.stage and _stage_pack(stage) != _stage_pack(game.stage):
 		# Commit the new entrance even if the browser reloads during the download.
 		session.observe(self)
-		if not _wait_for_pack("chapter_%02d" % Route.STOPS[game.stage].chapter, _set_scene_music):
+		if not _wait_for_pack(_stage_pack(game.stage), _set_scene_music):
 			_set_scene_music()
 	elif first_step and game.started or stage != game.stage:
 		_set_scene_music()
@@ -1385,7 +1399,7 @@ func _update_street_zoom(dt: float) -> void:
 
 
 func _combat_key_held() -> bool:
-	for action in ["west", "east", "north", "south", "punch", "kick", "hop", "special", "grab", "guard"]:
+	for action in COMBAT_ACTIONS:
 		if Input.is_action_pressed(action):
 			return true
 	return false
